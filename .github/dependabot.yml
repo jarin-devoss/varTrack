@@ -107,6 +107,8 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 4
+      # A new Go is a security release more often than not, and CI fails until the images have it.
+      exclude: ["golang"]
     ignore:
       - dependency-name: "python"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
