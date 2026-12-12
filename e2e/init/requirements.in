@@ -1,0 +1,9 @@
+# What the e2e's seed and test runner import. Installed by e2e/init/Dockerfile (python:3.14-slim).
+# Change a line here, then: sh scripts/lock-python.sh
+boto3
+botocore
+kazoo
+paramiko
+pymongo
+redis
+requests
