@@ -1,0 +1,29 @@
+# Contributing
+
+## Python dependencies
+
+Each Python lock in the repository is compiled from an input, and is never edited by hand:
+
+| Lock | Input | Installed by |
+|---|---|---|
+| `orchestrator-service/requirements.txt`, `requirements-dev.txt` | `orchestrator-service/pyproject.toml` | the orchestrator image; CI |
+| `e2e/init/requirements.txt` | `e2e/init/requirements.in` | the e2e's seed image |
+| `demo/seed/requirements.txt` | `demo/seed/requirements.in` | the demo's seed image |
+| `docs/requirements.txt` | `docs/requirements.in` | the documentation jobs |
+
+Change the input, then rebuild the locks with [uv](https://docs.astral.sh/uv/):
+
+```sh
+sh scripts/lock-python.sh
+```
+
+Versions already in a lock stay as they are. `sh scripts/lock-python.sh --upgrade-package NAME` moves one package.
+
+## Before a push
+
+`sh scripts/check-before-push.sh` runs, on what is committed, the checks CI runs that compare a generated or
+locked file with its source, and then the first tests.
+
+## Reporting a vulnerability
+
+Privately, as [`SECURITY.md`](SECURITY.md) says.
