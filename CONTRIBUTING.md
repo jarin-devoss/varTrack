@@ -24,6 +24,11 @@ Versions already in a lock stay as they are. `sh scripts/lock-python.sh --upgrad
 Dependabot's grouped pull requests are merged each week, once CI is green. One that fails is fixed that week, not
 left open: an update that is not merged keeps every fix in it from shipping.
 
+## The Go version
+
+The images name it, in the tag of the golang image in their Dockerfiles, and nothing else does: CI's `govulncheck`
+and the release read it from there (`sh scripts/go-version.sh`). Move all the Dockerfiles together.
+
 ## Before a push
 
 `sh scripts/check-before-push.sh` runs, on what is committed, the checks CI runs that compare a generated or
