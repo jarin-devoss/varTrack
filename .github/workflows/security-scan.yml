@@ -216,12 +216,12 @@ jobs:
         run: buf generate
 
       # A failing input is written to testdata/fuzz/<target>/ under the module: it is in the log below, and
-      # becomes a regular test once it is committed.
-      # -fuzzminimizetime bounds the time Go spends shrinking an input (up to 60 s each by default, which
-      # makes a 30 s run look stuck on a target that evaluates CUE).
+      # becomes a regular test once it is committed. scripts/fuzz.sh says what is not a failure.
+      # -fuzzminimizetime (in the script) bounds the time Go spends shrinking an input (up to 60 s each by
+      # default, which makes a 30 s run look stuck on a target that evaluates CUE).
       - name: Fuzz for 30 seconds
         working-directory: ${{ matrix.module }}
-        run: go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 30s -fuzzminimizetime 5s ${{ matrix.package }}
+        run: sh "$GITHUB_WORKSPACE/scripts/fuzz.sh" '${{ matrix.target }}' ${{ matrix.package }}
 
       - name: Keep the failing input
         if: failure()
