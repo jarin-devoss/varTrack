@@ -1,0 +1,3 @@
+# What builds the documentation site. Installed by the docs jobs of ci.yml and docs.yml (Python 3.12).
+# Change a line here, then: sh scripts/lock-python.sh
+mkdocs-material
