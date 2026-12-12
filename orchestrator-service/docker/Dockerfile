@@ -20,7 +20,7 @@ RUN buf generate
 # versions of the libraries CUE depends on (golang.org/x/net, …): `go install …@vX`
 # would build with the libraries CUE's own go.mod asks for, which only move when CUE
 # makes a release. CI builds the same module, so it checks files with this binary.
-FROM golang:1.27-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS cue-builder
+FROM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS cue-builder
 WORKDIR /src/tools/cue
 COPY tools/cue/go.mod tools/cue/go.sum ./
 RUN go mod download
@@ -31,7 +31,7 @@ RUN CGO_ENABLED=0 go build -trimpath -o /out/cue cuelang.org/go/cmd/cue
 # the watcher do (libs/go/bundle): one CUE evaluation, one set of shorthands and renamed
 # options, one strict parse against the protos. The orchestrator is handed its output
 # and does not read config.cue with rules of its own.
-FROM golang:1.27-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS bundle-builder
+FROM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS bundle-builder
 WORKDIR /src/libs/go
 COPY libs/go/go.mod libs/go/go.sum ./
 RUN go mod download
