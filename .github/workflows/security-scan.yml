@@ -3,7 +3,7 @@ name: Security scan
 # What CI runs on every pull request after the images build (ci.yml calls this file), and what runs
 # on main by itself: a vulnerability published after the last change is found without waiting for one.
 #
-#   trivy         each image: every fixable vulnerability goes to the Security tab; a fixable CRITICAL or HIGH fails
+#   trivy         each image: every fixable vulnerability goes to the Security tab; a fixable CRITICAL, HIGH or unrated one fails
 #   govulncheck   the Go modules, under the newest Go: reports only what the code can reach
 #   fuzz          the readers of what other people send (webhook bodies, signatures, config.cue), 30 s each
 #
@@ -94,15 +94,16 @@ jobs:
           sarif_file: trivy-${{ matrix.service }}.sarif
           category: trivy-${{ matrix.service }}
 
-      # A vulnerability that has a fix and is CRITICAL or HIGH fails the run, with the table in its log.
+      # A vulnerability that has a fix and is CRITICAL, HIGH or not rated yet (UNKNOWN) fails the run, with the table
+      # in its log. An advisory can be days old before it gets a rating.
       # One that has no fix yet never does: nobody can act on it.
-      - name: Trivy gate, no fixable CRITICAL or HIGH
+      - name: Trivy gate, no fixable CRITICAL, HIGH or unrated
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ matrix.service }}:scan
           format: table
           output: trivy-gate.txt
-          severity: CRITICAL,HIGH
+          severity: CRITICAL,HIGH,UNKNOWN
           ignore-unfixed: true
           exit-code: ${{ steps.scope.outputs.gate == 'true' && '1' || '0' }}
 
@@ -113,7 +114,7 @@ jobs:
         run: |
           cat trivy-gate.txt
           if [ "$GATE" = false ] && grep -q 'Total:' trivy-gate.txt; then
-            echo "::warning::fixable CRITICAL or HIGH findings, not failed: this pull request does not change what the image is built from"
+            echo "::warning::fixable CRITICAL, HIGH or unrated findings, not failed: this pull request does not change what the image is built from"
             { echo '### Trivy findings (not failed on this pull request)'; echo '```'; cat trivy-gate.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
 

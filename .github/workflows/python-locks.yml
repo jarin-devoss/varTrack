@@ -47,7 +47,7 @@ jobs:
         run: sh scripts/scan-gate.sh ${{ matrix.lock }}
 
       # The same steps as for the images: everything that has a fix goes to the Security tab, and a
-      # fixable CRITICAL or HIGH fails the run where the gate applies.
+      # fixable CRITICAL, HIGH or not yet rated one fails the run where the gate applies.
       - name: Trivy scan, for the Security tab
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -65,7 +65,7 @@ jobs:
           sarif_file: trivy-${{ matrix.name }}.sarif
           category: trivy-lock-${{ matrix.name }}
 
-      - name: Trivy gate, no fixable CRITICAL or HIGH
+      - name: Trivy gate, no fixable CRITICAL, HIGH or unrated
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
@@ -73,7 +73,7 @@ jobs:
           scanners: vuln
           format: table
           output: trivy-gate.txt
-          severity: CRITICAL,HIGH
+          severity: CRITICAL,HIGH,UNKNOWN
           ignore-unfixed: true
           exit-code: ${{ steps.scope.outputs.gate == 'true' && '1' || '0' }}
 
@@ -84,6 +84,6 @@ jobs:
         run: |
           cat trivy-gate.txt
           if [ "$GATE" = false ] && grep -q 'Total:' trivy-gate.txt; then
-            echo "::warning::fixable CRITICAL or HIGH findings, not failed: this pull request does not change this lock"
+            echo "::warning::fixable CRITICAL, HIGH or unrated findings, not failed: this pull request does not change this lock"
             { echo '### Trivy findings (not failed on this pull request)'; echo '```'; cat trivy-gate.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
