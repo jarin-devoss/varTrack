@@ -1,16 +1,13 @@
 name: Python helper locks
 
 # The hash-pinned locks of the docs site and of the two seed images. None of them is in an image
-# security-scan.yml scans. This runs on a pull request and a push to main only when one of them
-# changes, so a vulnerability published for a docs tool never blocks unrelated work, and every week
-# by itself, which is what finds one published after the last change.
+# security-scan.yml scans. It runs on every pull request, so that code scanning can compare its results
+# with main's, and fails one only when it changes that lock (scripts/scan-gate.sh): a vulnerability
+# published for a docs tool never blocks unrelated work. On a push to main that changes a lock, and
+# every week by itself, any finding fails; the weekly run is what finds one published after the last change.
 on:
   pull_request:
-    paths:
-      - "docs/requirements.txt"
-      - "e2e/init/requirements.txt"
-      - "demo/seed/requirements.txt"
-      - ".github/workflows/python-locks.yml"
+    branches: [main]
   push:
     branches: [main]
     paths:
@@ -42,9 +39,15 @@ jobs:
           - {name: demo-seed, lock: demo/seed/requirements.txt}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
 
-      # The same two steps as for the images: everything that has a fix goes to the Security tab, and
-      # a fixable CRITICAL or HIGH fails the run.
+      - name: Does the pull request change this lock?
+        id: scope
+        run: sh scripts/scan-gate.sh ${{ matrix.lock }}
+
+      # The same steps as for the images: everything that has a fix goes to the Security tab, and a
+      # fixable CRITICAL or HIGH fails the run where the gate applies.
       - name: Trivy scan, for the Security tab
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -69,6 +72,18 @@ jobs:
           scan-ref: ${{ matrix.lock }}
           scanners: vuln
           format: table
+          output: trivy-gate.txt
           severity: CRITICAL,HIGH
           ignore-unfixed: true
-          exit-code: "1"
+          exit-code: ${{ steps.scope.outputs.gate == 'true' && '1' || '0' }}
+
+      - name: What the gate found
+        if: always() && hashFiles('trivy-gate.txt') != ''
+        env:
+          GATE: ${{ steps.scope.outputs.gate }}
+        run: |
+          cat trivy-gate.txt
+          if [ "$GATE" = false ] && grep -q 'Total:' trivy-gate.txt; then
+            echo "::warning::fixable CRITICAL or HIGH findings, not failed: this pull request does not change this lock"
+            { echo '### Trivy findings (not failed on this pull request)'; echo '```'; cat trivy-gate.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
