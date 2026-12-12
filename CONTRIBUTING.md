@@ -19,6 +19,11 @@ sh scripts/lock-python.sh
 
 Versions already in a lock stay as they are. `sh scripts/lock-python.sh --upgrade-package NAME` moves one package.
 
+## Dependency updates
+
+Dependabot's grouped pull requests are merged each week, once CI is green. One that fails is fixed that week, not
+left open: an update that is not merged keeps every fix in it from shipping.
+
 ## Before a push
 
 `sh scripts/check-before-push.sh` runs, on what is committed, the checks CI runs that compare a generated or
