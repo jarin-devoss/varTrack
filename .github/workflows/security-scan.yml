@@ -1,18 +1,22 @@
 name: Security scan
 
 # What CI runs on every pull request after the images build (ci.yml calls this file), and what runs
-# every week on main by itself: a vulnerability published after the last change is found without waiting
-# for one.
+# on main by itself: a vulnerability published after the last change is found without waiting for one.
 #
 #   trivy         each image: every fixable vulnerability goes to the Security tab; a fixable CRITICAL or HIGH fails
 #   govulncheck   the Go modules, under the newest Go: reports only what the code can reach
 #   fuzz          the readers of what other people send (webhook bodies, signatures, config.cue), 30 s each
+#
+# A pull request fails on a finding only when it changes what that scan reads (scripts/scan-gate.sh); on
+# main any finding fails. On its own, govulncheck runs every day and everything runs on Mondays.
 on:
   workflow_call:
   workflow_dispatch:
   schedule:
-    # Mondays, 05:17 UTC
+    # Mondays, 05:17 UTC: everything
     - cron: "17 5 * * 1"
+    # The other days: govulncheck only (the jobs below name this line)
+    - cron: "17 5 * * 0,2-6"
 
 permissions:
   contents: read
@@ -20,6 +24,7 @@ permissions:
 jobs:
   trivy:
     name: trivy (${{ matrix.service }})
+    if: github.event.schedule != '17 5 * * 0,2-6'
     runs-on: ubuntu-latest
     permissions:
       security-events: write
@@ -33,18 +38,28 @@ jobs:
           - service: gateway-service
             context: .
             dockerfile: gateway-service/Dockerfile
+            inputs: gateway-service/Dockerfile gateway-service/go.mod gateway-service/go.sum libs/go/go.mod libs/go/go.sum
           - service: watcher-service
             context: .
             dockerfile: watcher-service/Dockerfile
+            inputs: watcher-service/Dockerfile watcher-service/go.mod watcher-service/go.sum libs/go/go.mod libs/go/go.sum
           # The orchestrator generates its Python stubs from proto/, at the root.
           - service: orchestrator-service
             context: .
             dockerfile: orchestrator-service/docker/Dockerfile
+            inputs: orchestrator-service/docker/Dockerfile orchestrator-service/requirements.txt tools/cue/go.mod tools/cue/go.sum libs/go/go.mod libs/go/go.sum
           - service: ui
             context: ui
             dockerfile: ui/Dockerfile
+            inputs: ui/Dockerfile ui/package.json ui/package-lock.json
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+
+      - name: Does the pull request change what this image is built from?
+        id: scope
+        run: sh scripts/scan-gate.sh ${{ matrix.inputs }}
 
       - uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5 # v4.1.0
 
@@ -86,9 +101,21 @@ jobs:
         with:
           image-ref: ${{ matrix.service }}:scan
           format: table
+          output: trivy-gate.txt
           severity: CRITICAL,HIGH
           ignore-unfixed: true
-          exit-code: "1"
+          exit-code: ${{ steps.scope.outputs.gate == 'true' && '1' || '0' }}
+
+      - name: What the gate found
+        if: always() && hashFiles('trivy-gate.txt') != ''
+        env:
+          GATE: ${{ steps.scope.outputs.gate }}
+        run: |
+          cat trivy-gate.txt
+          if [ "$GATE" = false ] && grep -q 'Total:' trivy-gate.txt; then
+            echo "::warning::fixable CRITICAL or HIGH findings, not failed: this pull request does not change what the image is built from"
+            { echo '### Trivy findings (not failed on this pull request)'; echo '```'; cat trivy-gate.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   govulncheck:
     name: govulncheck (${{ matrix.module }})
@@ -96,9 +123,30 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [libs/go, gateway-service, watcher-service, cli]
+        include:
+          # The gateway and the watcher build against libs/go.
+          - {module: libs/go, also: ""}
+          - {module: gateway-service, also: libs/go}
+          - {module: watcher-service, also: libs/go}
+          - {module: cli, also: ""}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+
+      - name: Does the pull request change this module?
+        id: scope
+        env:
+          MODULE: ${{ matrix.module }}
+          ALSO: ${{ matrix.also }}
+        run: |
+          set -f
+          paths=""
+          for dir in $MODULE $ALSO; do
+            paths="$paths :(glob)$dir/**/*.go $dir/go.mod $dir/go.sum"
+          done
+          # shellcheck disable=SC2086  # split into one argument per path; set -f keeps the globs for git
+          sh scripts/scan-gate.sh $paths
 
       # The newest Go 1.27, not the one go.mod names: the standard library is part of what is scanned,
       # and the images are built with the newest too.
@@ -116,14 +164,28 @@ jobs:
       - name: Generate proto
         run: buf generate
 
+      # The installed program, not `go run`, which would turn its exit status 3 (vulnerabilities found)
+      # into the 1 of any other failure.
       - name: govulncheck
         working-directory: ${{ matrix.module }}
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+        env:
+          GATE: ${{ steps.scope.outputs.gate }}
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          rc=0
+          "$(go env GOPATH)/bin/govulncheck" ./... > "$RUNNER_TEMP/govulncheck.txt" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/govulncheck.txt"
+          if [ "$rc" -eq 3 ] && [ "$GATE" = false ]; then
+            echo "::warning::reachable vulnerabilities, not failed: this pull request does not change this module"
+            { echo '### govulncheck findings (not failed on this pull request)'; echo '```'; cat "$RUNNER_TEMP/govulncheck.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          exit "$rc"
 
   # Not on a pull request: they take a minute each, and what they find is a bug that was there before it.
   fuzz:
     name: fuzz (${{ matrix.target }})
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.event.schedule != '17 5 * * 0,2-6'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -154,12 +216,12 @@ jobs:
         run: buf generate
 
       # A failing input is written to testdata/fuzz/<target>/ under the module: it is in the log below, and
-      # becomes a regular test once it is committed.
-      # -fuzzminimizetime bounds the time Go spends shrinking an input (up to 60 s each by default, which
-      # makes a 30 s run look stuck on a target that evaluates CUE).
+      # becomes a regular test once it is committed. scripts/fuzz.sh says what is not a failure.
+      # -fuzzminimizetime (in the script) bounds the time Go spends shrinking an input (up to 60 s each by
+      # default, which makes a 30 s run look stuck on a target that evaluates CUE).
       - name: Fuzz for 30 seconds
         working-directory: ${{ matrix.module }}
-        run: go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 30s -fuzzminimizetime 5s ${{ matrix.package }}
+        run: sh "$GITHUB_WORKSPACE/scripts/fuzz.sh" '${{ matrix.target }}' ${{ matrix.package }}
 
       - name: Keep the failing input
         if: failure()

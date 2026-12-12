@@ -34,20 +34,50 @@ updates:
       go:
         patterns: ["*"]
 
-  # Python. Both locks of the orchestrator (requirements.txt for the image, requirements-dev.txt
-  # for CI) are updated in the same pull request.
+  # Python, one pull request per area, so that a major update in one never holds back another.
+  # Every lock is compiled from the input beside it (scripts/lock-python.sh).
+  #
+  # The orchestrator: both locks (requirements.txt for the image, requirements-dev.txt for CI) move
+  # in the same pull request. Only the locks: raising a floor in pyproject.toml is a change of our own.
   - package-ecosystem: "pip"
-    directories:
-      - "/orchestrator-service"
-      - "/e2e/init"
-      - "/demo/seed"
-      - "/docs"
+    directory: "/orchestrator-service"
+    versioning-strategy: "lockfile-only"
     schedule:
       interval: "weekly"
     cooldown:
       default-days: 4
+    commit-message:
+      prefix: "build(orchestrator)"
     groups:
-      python:
+      orchestrator:
+        patterns: ["*"]
+
+  # The two seed images, of the e2e and of the demo
+  - package-ecosystem: "pip"
+    directories:
+      - "/e2e/init"
+      - "/demo/seed"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 4
+    commit-message:
+      prefix: "build(seed)"
+    groups:
+      seed:
+        patterns: ["*"]
+
+  # The documentation site's tools
+  - package-ecosystem: "pip"
+    directory: "/docs"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 4
+    commit-message:
+      prefix: "build(docs)"
+    groups:
+      docs:
         patterns: ["*"]
 
   # The web UI

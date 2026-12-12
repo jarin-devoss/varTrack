@@ -23,11 +23,14 @@ there is one.
 
 ## Dependencies
 
-- A dependency is kept up to date by Dependabot, in one grouped pull request per ecosystem each week
+- A dependency is kept up to date by Dependabot, in grouped pull requests each week: one per ecosystem, and for
+  Python one each for the orchestrator, the seed images and the documentation tools
   ([`.github/dependabot.yml`](.github/dependabot.yml)).
 - CI scans the images it builds with Trivy and the Go code with `govulncheck` on every pull request, and fails when
-  it finds a vulnerability that has a fix and is rated critical or high. The same scans run every week on `main`, so a
-  vulnerability published after the last change is found as well.
+  it finds a vulnerability that has a fix and is rated critical or high in what the pull request changes. The Python
+  locks of the documentation tools and the seed images are scanned the same way, on a pull request that changes one.
+  On `main` any such finding fails the run, and the scans also run there by themselves, `govulncheck` every day and
+  the rest every week, so a vulnerability published after the last change is found as well.
 - A vulnerability that has no fix yet is not a CI failure; it is read and answered on the repository's
   code-scanning page until one exists.
 
