@@ -2559,9 +2559,14 @@
 <td>Section + key become <code>section.key</code>. Every value is text.</td>
 </tr>
 <tr>
-<td><code>.hcl</code></td>
+<td><code>.hcl</code>, <code>.tf</code></td>
 <td>HCL</td>
 <td>Terraform-style config files. Numbers and booleans keep their types.</td>
+</tr>
+<tr>
+<td><code>.tfvars</code></td>
+<td>Terraform variables</td>
+<td>HCL attributes. Lists and objects become dot-separated keys (<code>zones.0</code>, <code>tags.team</code>). Numbers and booleans keep their types.</td>
 </tr>
 <tr>
 <td><code>.xml</code></td>
@@ -2570,23 +2575,28 @@
 </tr>
 </tbody>
 </table>
-<p>A file's <strong>extension</strong> says its format before its name does: <code>settings.json</code> is JSON, <code>database.toml</code> is TOML and <code>variables.tf</code> is HCL, though <code>settings</code>, <code>database</code> and <code>variables</code> on their own stand for YAML. Only a name with no known extension keeps the format its name stands for (<code>.env.staging</code>, <code>application</code>). A <code>.tfvars</code> file is read as <code>key = "value"</code> lines (so a string's quotes are not in its value) and is not a format a file sink writes.</p>
+<p>A file's <strong>extension</strong> says its format before its name does: <code>settings.json</code> is JSON, <code>database.toml</code> is TOML and <code>variables.tf</code> is HCL, though <code>settings</code>, <code>database</code> and <code>variables</code> on their own stand for YAML. Only a name with no known extension keeps the format its name stands for (<code>.env.staging</code>, <code>application</code>).</p>
+<p>A <code>.tfvars</code> file is read as Terraform reads it. A file that is not HCL, such as one with an unquoted <code>region=us-east-1</code> line, is read as <code>key=value</code> lines instead, and every value in it is text.</p>
+<div class="admonition warning">
+<p class="admonition-title">Keys of a <code>.tfvars</code> file with lists or objects</p>
+<p>Such a file used to be read line by line, so <code>zones = ["a", "b"]</code> was one key <code>zones</code> holding that text. It is now the keys <code>zones.0</code> and <code>zones.1</code>. On the first sync, a sink that stores keys gets the new ones, and with pruning it removes the old one. Check any <code>variables_map</code> or CUE schema that names such a key.</p>
+</div>
 <p>Use <code>--format</code> on the <code>vt sync</code> command to override auto-detection.</p>
 <div class="admonition note">
 <p class="admonition-title">What a schema sees</p>
-<p>The <em>Flattened result</em> below is what a sink that stores text gets (every value a string). A <a href="../schema-registry/#cue-schemas">CUE schema</a> is shown each value <strong>as the file wrote it</strong>, next to the other form it can be read as: <code>database.port</code> is the int <code>27017</code> in a YAML, JSON, TOML or HCL file, and the text <code>"27017"</code> in a <code>.env</code>, INI or XML file or when quoted. <code>int</code>, <code>bool</code> and ranges work for both; see <a href="../schema-registry/#numbers-and-booleans">Numbers and booleans</a>.</p>
+<p>The <em>Flattened result</em> below is what a sink that stores text gets (every value a string). A <a href="../schema-registry/#cue-schemas">CUE schema</a> is shown each value <strong>as the file wrote it</strong>, next to the other form it can be read as: <code>database.port</code> is the int <code>27017</code> in a YAML, JSON, TOML, HCL or <code>.tfvars</code> file, and the text <code>"27017"</code> in a <code>.env</code>, INI or XML file or when quoted. <code>int</code>, <code>bool</code> and ranges work for both; see <a href="../schema-registry/#numbers-and-booleans">Numbers and booleans</a>.</p>
 </div>
 <hr />
 <h2 id="what-a-file-sink-writes">What a file sink writes<a class="headerlink" href="#what-a-file-sink-writes" title="Permanent link">&para;</a></h2>
 <p>A sink with <code>update_strategy: STRATEGY_FILE</code> (S3 and a Linux server) stores each file <strong>as a file</strong>, not as keys.</p>
 <ul>
-<li><strong>In its own format.</strong> A YAML file is a YAML file in the store, an XML file is XML, and so on for JSON, TOML, HCL, INI, <code>.env</code> and <code>.properties</code>.</li>
+<li><strong>In its own format.</strong> A YAML file is a YAML file in the store, an XML file is XML, and so on for JSON, TOML, HCL, <code>.tfvars</code>, INI, <code>.env</code> and <code>.properties</code>.</li>
 <li><strong>As it is in Git when nothing changed it</strong>: byte for byte, with its comments, order, quoting and line endings. A sync changes a file when it takes an <a href="../../concepts/environment-resolution/">environment out of it</a>, extracts a <code>root_key</code>, resolves a secret or renames a key (<code>variables_map</code>).</li>
 <li><strong>Rendered in the same format when it did.</strong> The result keeps the source's key order and indentation, but not comments, which a rendered file cannot carry. varTrack reads what it wrote back with that format's own parser: when it would not read as what was meant (a key lost, a value changed), the sync fails and names the key. A file is never written as something that reads differently from Git.</li>
 <li><strong>Under its own name.</strong> S3 stores it at <code>&lt;prefix&gt;/&lt;the file's name&gt;</code>; a Linux server writes it at the rule's path. A name the sink is given says the format by its extension (<code>file_pattern: "{env}.json"</code> on S3, a <code>destination_template</code> ending in <code>.yaml</code> on a server), so a path that ends in <code>.json</code> gets JSON whatever the source was.</li>
 </ul>
 <h3 id="converting-a-file-file_format">Converting a file: <code>file_format</code><a class="headerlink" href="#converting-a-file-file_format" title="Permanent link">&para;</a></h3>
-<p>A rule's <code>file_format</code> (<code>yaml</code>, <code>json</code>, <code>toml</code>, <code>hcl</code>, <code>xml</code>, <code>ini</code>, <code>env</code> or <code>properties</code>) names the format a FILE sink writes, whatever the source was. The file takes the new format's extension (<code>app-settings.yaml</code> with <code>file_format: json</code> is <code>app-settings.json</code>), unless the sink was given a name. <strong>A file name whose extension says another format than <code>file_format</code> is refused when the rule loads</strong>, naming both.</p>
+<p>A rule's <code>file_format</code> (<code>yaml</code>, <code>json</code>, <code>toml</code>, <code>hcl</code>, <code>tfvars</code>, <code>xml</code>, <code>ini</code>, <code>env</code> or <code>properties</code>) names the format a FILE sink writes, whatever the source was. The file takes the new format's extension (<code>app-settings.yaml</code> with <code>file_format: json</code> is <code>app-settings.json</code>), unless the sink was given a name. <strong>A file name whose extension says another format than <code>file_format</code> is refused when the rule loads</strong>, naming both.</p>
 <table>
 <thead>
 <tr>
@@ -2610,6 +2620,11 @@
 <td>HCL</td>
 <td>attributes and objects; strings are written quoted</td>
 <td>a key HCL cannot write so that it reads back the same</td>
+</tr>
+<tr>
+<td><code>.tfvars</code></td>
+<td>one <code>name = value</code> per variable, with lists and objects; what Terraform reads</td>
+<td>a top-level key that is not a variable name (<code>app.name</code>, <code>1st</code>)</td>
 </tr>
 <tr>
 <td>XML</td>
