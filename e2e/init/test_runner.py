@@ -2950,6 +2950,7 @@ def suite_27_limits_and_order(orchestrator, gitea, gitea_url, mongo_rules, docum
 DEPLOY_REPO = "deploy"
 GIT_BRANCHES = {"e2e-live": "e2e-git-live", "e2e-next": "e2e-git-next"}     # environment -> the branch that feeds it
 GIT_SOURCE = "e2e-git/settings.yaml"
+GIT_SCHEMA = Path("/e2e/schemas/cue/git-sink.cue")     # what the rule's schema_map checks the file by
 GIT_FILE = b"""# the checkout service
 replicas: 3
 debug: false
@@ -3010,6 +3011,7 @@ def suite_28_git_sink(orchestrator, gitea, gitea_url, git_rules):
             gitea.ensure_branch(CONFIG_REPO, branch)
             gitea.delete_file_on(DEPLOY_REPO, _deploy_path(env), "e2e: start empty", "main")
             _forget_let_go_target(datasource, env, tenant)
+        gitea.push_schema_file("git/settings.cue", GIT_SCHEMA.read_bytes(), "e2e: git sink schema")
         result.schema_commit = gitea.push_bundle(git_rules)
         warmed = warm_schema(orchestrator, tenant)
         result.add_check("Schema registry warmed at the pushed commit",

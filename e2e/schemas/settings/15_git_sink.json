@@ -12,6 +12,9 @@
       "e2e-git-next": "e2e-next"
     },
     "destination_template": "checkout/{env}",
+    "schema_map": [
+      {"match": "e2e-git/**", "schema": "git/settings.cue"}
+    ],
     "sync_mode": "SYNC_MODE_GIT_UPSERT_ALL",
     "prune": true
   }
