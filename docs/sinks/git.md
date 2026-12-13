@@ -44,6 +44,10 @@ Vartrack-Rule: github/git-deploy
 Vartrack-Tenant: default
 ```
 
+`Vartrack-Source` names the commit that was applied: after a push, the
+[newest commit of the branch](../concepts/index.md#a-push-applies-the-newest-commit-of-its-branch), which can be newer
+than the pushed one.
+
 ### Datasource settings
 
 All of them belong to the datasource, in `config.cue`. A rule or a tenant's `bundle.json` chooses only `destination_template` and `file_format`.

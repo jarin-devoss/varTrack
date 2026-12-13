@@ -43,7 +43,7 @@ With a `202` and no task, or a task that synced nothing:
 - **The rule is suspended.** The worker logs `process_webhook task=…: <datasource> is suspended — webhook skipped`.
 - **The pushed files are not the rule's.** A rule syncs only the file it names: `file_name`, or
   the `file_path_map` paths. A push that touched other files does not sync them.
-  `file_name=… not found in …` means the file is not at that path in the pushed commit.
+  `file_name=… not found in …` means the file is not at that path in the commit the sync read.
 - **The `vartrack` section is missing.** With the default `root_key`, a file that has a
   `vartrack` key syncs only that section; `root_key=… not found in …, skipping` means the
   `root_key` set is not in the file.
@@ -69,6 +69,9 @@ The task's error, and the `SyncFailed` or `ValidationFailed` event, say why:
 | `datasource <d>: no slot of sync limit <name> for N s (X of X in use)` | The sync waited for a slot of its datasource's [`sync_limits`](../configuration/bundle.md#sync_limits) entry for as long as `SYNC_SLOT_MAX_WAIT_SECONDS` (600 s) and none came free: the syncs holding them took longer than that, or too many were queued | Look at what holds the slots (the Tasks page shows who is waiting); raise `max_at_once` if the store can take more. A slot of a worker that died frees itself after `SYNC_SLOT_LEASE_SECONDS` (60 s) |
 | `redis unavailable: sync limit <name> cannot be checked: …` | Redis does not answer, so the slots of the limit cannot be taken. The sync stops rather than write without the check | Restore Redis |
 | a file's note `skipped: commit <new> is newer than <old> and is already written to <env>` | Not an error. The syncs of two pushes ran in the other order, and the older commit's was not allowed to overwrite the newer one's. The task is a success and the store holds the newer commit's values | Nothing: push again only if the newer commit is not the one you want |
+| a task's note *nothing to do: <commit> is already applied*, or a file's `skipped: <commit> is already written to <env> (an earlier sync applied it)` | Not an error. A push applies the branch's [newest commit](../concepts/index.md#a-push-applies-the-newest-commit-of-its-branch), and an earlier sync had applied it: the next push of a burst, or a webhook delivered twice | To write it again (a rotated secret, a changed schema or rule), use the web UI's *Sync* |
+| *Applied the newest commit of <branch>, <commit> (the push was <commit>)* | The branch had moved on when the sync ran | Nothing; `apply_commit: "PUSHED"` on the rule applies each pushed commit instead |
+| a task's note *could not ask for the newest commit of <branch>: …; applied the pushed commit* | The Git server did not answer `git ls-remote`, or the two commits could not be compared | Check that the orchestrator reaches the Git server and that the platform's `token` still works |
 | `git unavailable: cannot read <repo> at <ref>: …` | The orchestrator cannot clone or fetch the repository, or its token is refused. The task is `FAILED`, not "no files": nothing was written and nothing was pruned | Check the rule's platform `token` in `config.cue` (a rule reads its own repositories with it, and only from the server that platform names) and that the orchestrator can reach the Git server |
 | `failed: 1 file(s) could not be processed (app.yaml: ScannerError: …)` | A pushed file does not parse (or fails `strict_validation`). The other files of the push are still written, nothing is pruned, and the task is `FAILED` | Fix the file named, and push again |
 | `failed: 2 of 3 file(s): a.yaml: …; b.yaml: …` | Some files were written and some were not; each file's reason is listed, the written ones show as written | Fix the files named |

@@ -172,7 +172,7 @@ When one config file holds the settings of more than one environment, varTrack r
 | `tag_as_env` | every tag of the repository |
 | `pr_as_env` | `pr-<number>` |
 
-"The rule" is the rule a sync runs with: `config.cue`, then the tenant's `bundle.json`, then the repository's `vartrack.json` at the pushed commit, then `force`. A `vartrack.json` that adds a `branch_map` entry adds an environment. The branches and tags are read from the copy of the repository varTrack already holds; no call goes to the Git server.
+"The rule" is the rule a sync runs with: `config.cue`, then the tenant's `bundle.json`, then the repository's `vartrack.json` at the commit the sync applies, then `force`. A `vartrack.json` that adds a `branch_map` entry adds an environment. The branches and tags are read from the copy of the repository varTrack already holds; no call goes to the Git server.
 
 Two rules read the file.
 

@@ -16,7 +16,7 @@ varTrack reads the first of these it finds at the pushed ref:
 3. `.gitea/vartrack.json`
 4. `.gitlab/vartrack.json`
 
-The file is read at the pushed commit, so each branch can carry its own — `main` and `develop` can override differently.
+The file is read at the newest commit of the pushed branch (the pushed commit with `apply_commit: PUSHED`, and for tags and pull requests), so each branch can carry its own — `main` and `develop` can override differently.
 
 ---
 
@@ -25,7 +25,7 @@ The file is read at the pushed commit, so each branch can carry its own — `mai
 When a push webhook arrives, the ETL pipeline:
 
 1. Resolves the rule: the one in `config.cue`, with the tenant's `bundle.json` rule laid over it (Stage 1 — Payload)
-2. Fetches `vartrack.json` from the repository at the pushed commit ref, and resolves the [presets](schema-registry.md#presets-extends) it `extends`
+2. Fetches `vartrack.json` from the repository at the commit the sync applies, and resolves the [presets](schema-registry.md#presets-extends) it `extends`
 3. Merges the overridable keys from `vartrack.json` into the rule: `branch_map`, `file_path_map`, `variables_map` and `prune` key by key, the others replaced
 4. Applies the `config.cue` rule's `force` keys, which win over `vartrack.json`
 5. Runs ETL and Sync with the merged settings (Stages 2 and 3)

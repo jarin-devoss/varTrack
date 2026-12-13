@@ -21,7 +21,8 @@ Key methods:
       Used by sync_all_task to synthesise a push payload.
 
 Which commit is read:
-  A sync is recorded under the commit that was pushed, so it reads that
+  A sync is recorded under the commit it applies (the newest of the pushed
+  branch, or the pushed one: pipeline/newest_commit.py), so it reads that
   commit: pass it as *revision*.  Without one (a branch or tag asked for by
   name: the web UI, the CLI, presets) *ref* is resolved to a commit first.
   Either way the commit is fetched into the mirror if it is not there yet, and
@@ -91,7 +92,7 @@ class GitExtractor:
             "https://github.com/acme/config",
             "refs/heads/main",
             "services/payments/config.yaml",
-            revision="a1b2c3…",       # the commit that was pushed
+            revision="a1b2c3…",       # the commit the sync applies
         )
     """
 
