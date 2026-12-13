@@ -27,6 +27,7 @@ nav:
     - Onboard a Config Repository: guides/onboard-a-repository.md
     - Add a Tenant: guides/add-a-tenant.md
     - The Full Demo: guides/full-demo.md
+    - Feed Flux from a ConfigMap: guides/flux.md
     - CI/CD Integration: cli/cicd.md
   - Configuration:
     - configuration/index.md
