@@ -293,6 +293,34 @@ def test_linux_file_that_cannot_be_read_is_written_and_says_so(tmp_path):
     assert out["sync_mode"] == "GIT_UPSERT_ALL" and "denied" in out["note"]
 
 
+def test_linux_compares_first_so_auto_leaves_an_unchanged_file_and_its_commands_alone(tmp_path):
+    from app.pipeline import stage_sync
+    from app.pipeline.sinks.linux_server import LinuxServerSink
+
+    assert LinuxServerSink.compares_first(Settings.of("linux_server"), {})
+    assert stage_sync._decide_sync_mode(1, SyncMode.AUTO, True) == SMART
+    sink, target = _linux(tmp_path, backup_before_write=True)
+    sink._write_opts.post_write_commands[:] = ["echo reloaded >> " + str(tmp_path / "reloads")]
+    _write_env(sink, {"a": "1"}, UPSERT)
+    _write_env(sink, {"a": "2"}, SMART)
+    backup = tmp_path / "app.env.bak"
+    assert backup.read_text().endswith("a=1\n")
+    assert _write_env(sink, {"a": "2"}, SMART)["written"] == 0
+    assert backup.read_text().endswith("a=1\n")                   # the earlier version is still there
+    assert len((tmp_path / "reloads").read_text().splitlines()) == 2
+
+
+def test_linux_file_kept_as_in_git_is_written_when_only_a_comment_changed(tmp_path):
+    sink, target = _linux(tmp_path, update_strategy="STRATEGY_FILE")
+
+    def write(text):
+        return sink._write_as_file(target, {"a": "1"}, SMART, "app.env", {"a": "1"}, text)
+
+    assert write("# one\na=1\n")["written"] == 1
+    assert write("# one\na=1\n")["written"] == 0
+    assert write("# two\na=1\n")["written"] == 1 and target.read_bytes() == b"# two\na=1\n"
+
+
 # ── a ConfigMap ───────────────────────────────────────────────────────────────
 
 @pytest.fixture(autouse=True)
