@@ -15,6 +15,7 @@ A sink is a datasource that varTrack writes config values into. One push can fan
 | [Kubernetes ConfigMap](configmap.md) | App config for Kubernetes workloads |
 | [Helm](helm.md) | Helm values files, chart config driven by Git |
 | [Linux Server](linux-server.md) | Write config files directly to remote servers via SSH |
+| [Git repository](git.md) | Commit files that Argo CD, Terraform pipelines and other GitOps tools read |
 
 ---
 
