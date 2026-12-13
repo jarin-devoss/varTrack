@@ -226,6 +226,14 @@ class BaseSink(IFactory, ABC):
         return False
 
     @classmethod
+    def compares_first(cls, settings: Any, rule_config: dict) -> bool:
+        """True when this rule's sink reads what it holds before it writes, in AUTO whatever the number of keys: a
+        write that changes nothing would still cost something (a new Helm release revision, a reload command, a new
+        resourceVersion). An explicit GIT_UPSERT_ALL still writes every time. Reads the datasource's settings and
+        the rule only — no connection."""
+        return False
+
+    @classmethod
     def prunes_files(cls, settings: Any, rule_config: dict) -> bool:
         """True when this rule's sink keeps each file as its own object that can be deleted by the file's path
         (delete_file_data): the document strategies of MongoDB. A file the rule stops reading is then pruned as the

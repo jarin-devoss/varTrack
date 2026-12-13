@@ -17,7 +17,8 @@ from app.pipeline.sinks.strategies.helm.base import HelmWriteStrategy
 from app.pipeline.sinks.strategies.helm.values_file import ValuesFileStrategy
 from app.pipeline.sinks.strategies.helm.upgrade import UpgradeStrategy
 
-__all__ = ["HelmWriteStrategy", "ValuesFileStrategy", "UpgradeStrategy", "get_strategy", "values_file_problem"]
+__all__ = ["HelmWriteStrategy", "ValuesFileStrategy", "UpgradeStrategy", "get_strategy", "values_file_problem",
+           "is_release"]
 
 _ALIASES: dict[str, str] = {
     "install_or_upgrade": "upgrade",
@@ -32,6 +33,17 @@ _UPGRADE_MODES: dict[str, tuple[bool, bool]] = {
 }
 
 
+def strategy_key(name: str) -> str:
+    """The write strategy *name* names, its aliases resolved."""
+    key = (name or "values_file").lower()
+    return _ALIASES.get(key, key)
+
+
+def is_release(name: str) -> bool:
+    """Whether the strategy *name* writes a Helm release (runs `helm upgrade`), not a values file."""
+    return strategy_key(name) in _UPGRADE_MODES
+
+
 def values_file_problem(rule: dict, strategy: ValuesFileStrategy) -> str:
     """Why *rule* cannot write *strategy*'s values file, or "": several environments need a file each."""
     if "{env}" in strategy._path or not several_environments(rule):
@@ -43,7 +55,7 @@ def values_file_problem(rule: dict, strategy: ValuesFileStrategy) -> str:
 def get_strategy(name: str, settings, rule_config: dict | None = None) -> HelmWriteStrategy:
     """The write strategy *name* for a helm datasource's *settings*; the rule says only how values are
     passed (helm_values_mode). Everything that reaches helm's argv or the disk is the datasource's."""
-    key = _ALIASES.get(name.lower(), name.lower())
+    key = strategy_key(name)
     rule = rule_config or {}
 
     if key == "values_file":

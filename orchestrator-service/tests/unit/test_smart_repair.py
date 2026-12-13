@@ -370,10 +370,22 @@ def test_helm_values_file_that_differs_is_written(tmp_path):
 
 
 def _release(sink, values):
+    """A release holding *values* that is otherwise as it should be: only its values are left to compare
+    (tests/unit/test_helm_unchanged.py covers the rest)."""
     sink._release_values = lambda env: values
     sink._strategy = MagicMock(spec=["apply", "_reuse_values"], _reuse_values=False)
     sink._strategy.apply.return_value = {"written": 2}
     return sink
+
+
+@pytest.fixture(autouse=True)
+def a_deployed_release_applied_the_same_way(monkeypatch):
+    from app.pipeline.sinks.strategies.helm import unchanged
+
+    monkeypatch.setattr(unchanged, "newest_revision", lambda *a: {"revision": 1, "status": "deployed", "chart": "x"})
+    monkeypatch.setattr(unchanged, "settings_digest", lambda inputs: "d")
+    monkeypatch.setattr(unchanged, "applied_digest", lambda *a: "d")
+    monkeypatch.setattr(unchanged, "record_applied", lambda *a: None)
 
 
 def test_helm_release_that_already_holds_the_values_is_not_upgraded_again(tmp_path):
