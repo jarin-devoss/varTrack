@@ -118,6 +118,9 @@ uvicorn main:app --host 0.0.0.0 --port 8000 &
 
 # Celery worker (separate terminal)
 python -m app.worker
+
+# Scheduler (separate terminal, one only): queues the Git poll, which finds pushes whose webhook was lost
+python -m app.scheduler
 ```
 
 ### 5. Start the watcher-service

@@ -150,6 +150,26 @@ services:
       orchestrator-api: {condition: service_healthy}
     restart: unless-stopped
 
+  # Queues the Git poll, which finds the pushes whose webhook was lost. A worker runs each pass. One per deployment:
+  # do not scale it.
+  orchestrator-scheduler:
+    image: jarin-devoss/orchestrator-service:latest
+    networks: [vartrack]
+    command: ["python", "-m", "app.scheduler"]
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      CONFIG_PATH: /app/config.cue
+      CELERY_BROKER_URL: "redis://redis:6379/0"
+      CELERY_RESULT_BACKEND: "redis://redis:6379/0"
+      # Empty means the default of 3m; 0 turns the poll off.
+      GIT_POLL_INTERVAL: ${GIT_POLL_INTERVAL:-}
+    volumes:
+      - ${CONFIG_PATH:-./config.cue}:/app/config.cue:ro
+    depends_on:
+      redis: {condition: service_healthy}
+    restart: unless-stopped
+
   watcher:
     image: jarin-devoss/watcher-service:latest
     networks: [vartrack]
