@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package vartrack.v1;
 
+import "vartrack/v1/enums/apply_commit.proto";
 import "vartrack/v1/enums/sync_mode.proto";
 import "vartrack/v1/options.proto";
 import "buf/validate/validate.proto";
@@ -231,6 +232,20 @@ message Rule {
     (google.api.field_behavior) = OPTIONAL,
     (buf.validate.field).enum.defined_only = true,
     (vartrack.v1.config) = {settable_in: VARTRACK_JSON}
+  ];
+
+  // Which commit a push to a branch applies. NEWEST (the default): the branch's
+  // newest commit, asked of the Git server when the sync runs, so a queued or
+  // late webhook applies what the branch holds now. PUSHED: the commit the push
+  // names, so every pushed commit is applied in turn, and a late webhook means a
+  // late value. Tags, pull requests and dry runs always read the commit they
+  // name. The proto names (APPLY_COMMIT_NEWEST, ...) are read too. Any other
+  // value is refused. Not settable in vartrack.json, which is read at the commit
+  // this option chooses.
+  ApplyCommit apply_commit         = 52 [
+    (google.api.field_behavior) = OPTIONAL,
+    (buf.validate.field).enum.defined_only = true,
+    (vartrack.v1.config) = {settable_in: BUNDLE_JSON}
   ];
 
   // Field 21 was: apply_strategy (ApplyStrategy). Always CLIENT_SIDE — removed.

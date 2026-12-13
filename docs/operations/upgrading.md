@@ -45,7 +45,13 @@ removal):
   repository's `vartrack.json`, then `force`. A `bundle.json` holds only what it changes;
   options only `config.cue` sets are dropped from it with a warning. See
   [Configuration files](../configuration/index.md).
-- **Files are read at the pushed commit**, from a bare mirror per repository under
+- **A push applies the newest commit of its branch**, asked of the Git server when the sync runs, so a queued or late
+  webhook writes what the branch holds now, and pushes that arrive together are written once. To apply every pushed
+  commit in turn, set `apply_commit: "PUSHED"` on the rule.
+- **A webhook delivered twice writes once.** To write a commit again (a rotated secret, a store someone emptied), use the
+  web UI's *Sync*, not a redelivery.
+- **Files are read from a commit**, never from a branch that may move while they are read, from a bare mirror per
+  repository under
   `GIT_CACHE_DIR`; a push that lands while a sync runs no longer changes what that sync
   reads. Give the API and the workers the same `GIT_CACHE_DIR` volume. The temporary
   `vt_gitcache_*` directories older versions left are removed at startup.

@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+package vartrack.v1;
+
+// ApplyCommit says which commit a push to a branch applies.
+enum ApplyCommit {
+  // The newest commit of the pushed branch, asked of the Git server when the sync runs: a push that is behind the
+  // branch (a queued or late webhook) applies what the branch holds now.
+  APPLY_COMMIT_NEWEST = 0;
+  // The commit the push names, so that every pushed commit is applied in turn.
+  APPLY_COMMIT_PUSHED = 1;
+}

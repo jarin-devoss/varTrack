@@ -35,6 +35,7 @@ from app.pipeline.models import PayloadContext, ETLResult
 from app.ui import ledger
 from app.ui import recorder as ui_recorder
 from app.ui.ledger import TRIGGER_HEADER, trigger_from_headers
+from app.pipeline import newest_commit
 
 logger = logging.getLogger(__name__)
 
@@ -300,6 +301,13 @@ def process_webhook_task(
 
         logger.info("stage=payload ref=%s branch=%s commit=%s", ctx.ref, ctx.branch, ctx.commit_sha)
 
+        # A push to a branch applies the branch's newest commit (apply_commit), chosen before vartrack.json is read,
+        # so the repository's settings, the files and the records all come from one commit.
+        ctx.trigger = trigger
+        newest_note = ""
+        if newest_commit.applies(ctx, trigger, dry_run):
+            newest_note = newest_commit.apply_newest(ctx)
+
         # ── Repo-level overrides (vartrack.json) ──────────────────────────────
         # If the repo contains a vartrack.json at its root, its settings
         # override the matching central rule_config keys.  Infrastructure and
@@ -332,7 +340,16 @@ def process_webhook_task(
             parsed_payload=ctx.parsed_payload,
             preview=dry_run and ledger.is_preview(headers),
             resumed=bool(self.request.retries),
+            pushed_revision=ctx.pushed_sha,
+            commit=newest_commit.commit_info(ctx),
         )
+
+        # Every file of this commit is where it goes already (an earlier push of a burst applied it): nothing to do.
+        if not dry_run and newest_commit.already_applied(ctx, datasource, tenant_id):
+            message = f"nothing to do: {ctx.commit_sha[:12]} is already applied"
+            logger.info("task=%s %s", task_id, message)
+            ui_recorder.task_finished(ui_task, tenant=tenant_id, message=message)
+            return ok(task_id, message, dry_run=False, files=[])
 
         # ── Stage 2 · ETL ─────────────────────────────────────────────────────
         self.update_state(
@@ -425,16 +442,18 @@ def process_webhook_task(
         overall = "completed" if not failed else (
             f"failed: {len(failed)} of {len(sync_results)} file(s): "
             + "; ".join(f"{r.file_path}: {r.error or r.status}" for r in failed))
+        # What was left alone, and why (write_order: a newer commit, or this one, is already written), and that the
+        # newest commit could not be asked for.
+        said = list(dict.fromkeys(r.sync_note for r in sync_results
+                                  if r.status == "skipped" and r.sync_note.startswith("skipped:")))
+        said = ([newest_note] if newest_note else []) + said
         let_go = ui_recorder.task_finished(ui_task, tenant=tenant_id, etl=etl, results=sync_results,
-                                           message=overall if failed else "")
+                                           message=overall if failed else "", note="; ".join(said))
         if let_go and not failed:
             # A file the rule no longer reads was let go: the task's result says so, as its page in the UI does.
             overall = "; ".join([overall, *let_go])
-        # A file an older commit would have written over a newer one is left alone, and said (write_order).
-        older = list(dict.fromkeys(r.sync_note for r in sync_results
-                                   if r.status == "skipped" and r.sync_note.startswith("skipped:")))
-        if older and not failed:
-            overall = "; ".join([overall, *older])
+        if said and not failed:
+            overall = "; ".join([overall, *said])
         if slot_waited >= 1.0 and not failed and limit is not None:
             overall = f"{overall} (waited {slot_waited:.1f} s for a slot of {limit.name})"
 

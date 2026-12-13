@@ -367,3 +367,11 @@ def test_a_commit_the_mirror_does_not_hold_cannot_be_compared(remote, mirrors):
     mirrors.ensure(url, None)
     with pytest.raises(MirrorError, match="could not compare"):
         mirrors.is_ancestor(url, sha, "f" * 40)
+
+
+def test_commit_info_is_the_subject_and_the_author(remote, mirrors):
+    sha = _commit(remote, {"a.txt": "a"}, message="raise the limit\n\nwith a body that is not part of it")
+    url = str(remote)
+    mirrors.ensure(url, None)
+    subject, author = mirrors.commit_info(url, sha)
+    assert subject == "raise the limit" and author == _git(remote, "log", "-1", "--format=%an")

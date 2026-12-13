@@ -147,6 +147,19 @@ class OrchestratorMetrics:
             registry=self._registry,
         )
 
+        self._same_commit_skipped_total = Counter(
+            "orch_same_commit_skipped_total",
+            "Files a push did not write because an earlier sync had already applied its commit.",
+            ["datasource"],
+            registry=self._registry,
+        )
+        self._newer_commit_applied_total = Counter(
+            "orch_newer_commit_applied_total",
+            "Pushes that applied a newer commit of their branch than the one they named.",
+            ["datasource"],
+            registry=self._registry,
+        )
+
         self._dependency_up = Gauge(
             "vartrack_dependency_up",
             "1 when the dependency (config.cue, git, secrets, schemas:<tenant>, redis) is usable, "
@@ -364,6 +377,12 @@ class OrchestratorMetrics:
 
     def inc_older_commit_skipped(self, datasource: str) -> None:
         self._older_commit_skipped_total.labels(datasource).inc()
+
+    def inc_same_commit_skipped(self, datasource: str) -> None:
+        self._same_commit_skipped_total.labels(datasource).inc()
+
+    def inc_newer_commit_applied(self, datasource: str) -> None:
+        self._newer_commit_applied_total.labels(datasource).inc()
 
     # ── ETL pipeline methods ──────────────────────────────────────────────────
 

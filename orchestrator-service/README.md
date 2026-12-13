@@ -21,7 +21,7 @@ gateway-service (gRPC) ──► Celery task queue ──► ETL pipeline ──
    → resolve platform + rule → PayloadContext
 
 2. ETL stage
-   → read the files at the pushed commit from a bare mirror (max 20 repos, LRU)
+   → read the files at the newest commit of the pushed branch from a bare mirror (max 20 repos, LRU)
    → parse file  (YAML / JSON / TOML / .env / HCL / XML / INI)
    → slice subtree under "vartrack" root key
    → detect environment key pattern (branch-keyed or flat)

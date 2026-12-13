@@ -45,6 +45,7 @@ from typing import Any, Iterable, Optional
 
 from app.pipeline.renamed_options import with_current_names
 from app.pipeline.rule_options import ADMIN_ONLY, MERGEABLE, TENANT_SETTABLE  # noqa: F401 — read from rule.proto's annotations
+from app.utils.enums.apply_commit import apply_commit_problem
 from app.utils.enums.sync_mode import sync_mode_problem
 
 logger = logging.getLogger(__name__)
@@ -227,13 +228,15 @@ def refusal(rule: dict, siblings: Iterable[dict] = ()) -> str:
     """Why *rule* (as config.cue and the tenant's bundle.json build it) is refused, or "". A rule must name where its
     environments come from, and the file it reads, in those layers: a repository's vartrack.json may change them but is
     not read here, and a rule that waited on it would be loaded by nobody who could say what it reads or writes. Its
-    sync_mode, when it sets one, must be a mode. When several reasons apply they are said together."""
+    sync_mode and apply_commit, when it sets them, must be values they have. When several reasons apply they are said
+    together."""
     name = f"{rule.get('platform')}/{rule.get('datasource')}"
     placement = _placement_refusal(rule, name)
     mode = sync_mode_problem(rule["sync_mode"]) if "sync_mode" in rule else ""
+    apply = apply_commit_problem(rule["apply_commit"]) if "apply_commit" in rule else ""
     values = _values_file_refusal(rule)
     git = _git_refusal(rule, siblings)
-    others = [f"{name}: {why}" for why in (mode, values, git) if why]
+    others = [f"{name}: {why}" for why in (mode, apply, values, git) if why]
     return "; ".join(([placement] if placement else []) + others)
 
 

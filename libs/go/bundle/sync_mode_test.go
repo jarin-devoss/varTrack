@@ -79,10 +79,11 @@ func TestTheModesAMessageListsAreTheProtosModes(t *testing.T) {
 			want[strings.TrimPrefix(name, "SYNC_MODE_")] = true
 		}
 	}
-	if len(syncModes) != len(want) {
-		t.Fatalf("syncModes = %v, the proto has %v", syncModes, want)
+	modes := ruleEnums[0].short
+	if len(modes) != len(want) {
+		t.Fatalf("modes = %v, the proto has %v", modes, want)
 	}
-	for _, mode := range syncModes {
+	for _, mode := range modes {
 		if !want[mode] {
 			t.Errorf("%s is listed as a mode, and the proto has no such mode", mode)
 		}

@@ -75,6 +75,8 @@ them different ports — the e2e stack uses `ADMIN_PORT=9093` and `PROM_PORT=909
 | `orch_sink_keys_written_total` | counter | `sink`, `datasource` | Keys written |
 | `orch_sink_keys_unchanged_total` | counter | `sink`, `datasource` | Keys a smart repair found already as Git has them and did not write |
 | `orch_sink_keys_pruned_total` | counter | `sink`, `datasource` | Keys pruned |
+| `orch_newer_commit_applied_total` | counter | `datasource` | Pushes that applied a newer commit of their branch than the one they named |
+| `orch_same_commit_skipped_total` | counter | `datasource` | Files a push did not write because an earlier sync had already applied its commit |
 | `orch_ledger_files_let_go_total` | counter | `datasource` | Files a rule stopped reading that a complete sync let go of an environment's desired state |
 | `orch_sink_keys_left_total` | counter | `datasource` | Keys a let-go file wrote that stay in the sink (prune is off, or held them back) |
 | `orch_sink_errors_total` | counter | `sink`, `operation` | Write, prune and rollback errors (`operation`: `write`, `prune`, `rollback`) |

@@ -24,8 +24,8 @@ at once on a push when the repository is the one `config.cue`'s `schema_registry
 
 ## Does `vartrack.json` on a feature branch apply?
 
-Yes, to pushes of that branch: the file is read at the pushed commit, so each branch can
-carry its own.
+Yes, to pushes of that branch: the file is read at the branch's newest commit, so each branch
+can carry its own.
 
 ## What happens on a push to a branch I did not map?
 
