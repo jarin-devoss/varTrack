@@ -55,6 +55,8 @@ export interface Rule {
   tagAsEnv: boolean;
   destinationTemplate: string;
   syncMode: SyncMode;
+  /** Which commit a push to a branch applies; NEWEST when absent. */
+  applyCommit?: string;
   selfHeal: boolean;
   /** Pushes and self-heal skip the rule; syncs started by hand still run. */
   suspended?: boolean;
@@ -169,6 +171,8 @@ export interface Task {
   repository?: string;
   ref?: string;
   revision?: string;
+  /** The commit a push named, when a newer one of its branch (revision) was applied instead. */
+  pushedRevision?: string;
   submittedBy?: string;
   dryRun: boolean;
   createdAt: string;

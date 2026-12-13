@@ -41,6 +41,7 @@ export function toCue(rule: Rule): string {
   if (rule.tagAsEnv) out.tag_as_env = true;
   out.destination_template = rule.destinationTemplate;
   out.sync_mode = rule.syncMode;
+  if (rule.applyCommit && rule.applyCommit !== 'NEWEST') out.apply_commit = rule.applyCommit;
   out.self_heal = rule.selfHeal;
   if (rule.prune.enabled) {
     const prune: Record<string, CueValue> = { enabled: true };

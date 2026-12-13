@@ -28,6 +28,7 @@ Every option a rule can have, and where it may be set. A rule is built from up t
 | [`destination_template`](#destination_template) | string | yes | yes | — | the upper layer replaces it |
 | [`variables_map`](#variables_map) | object (string → string) | yes | yes | yes | merged key by key |
 | [`sync_mode`](#sync_mode) | string: `AUTO`, `GIT_UPSERT_ALL`, `GIT_SMART_REPAIR` | yes | yes | yes | the upper layer replaces it |
+| [`apply_commit`](#apply_commit) | string: `NEWEST`, `PUSHED` | yes | yes | — | the upper layer replaces it |
 | [`exclude_repositories`](#exclude_repositories) | list | yes | — | — | only `config.cue` sets it |
 | [`overrides`](#overrides) | list | yes | — | — | only `config.cue` sets it |
 | [`prune`](#prune) | boolean, or object (`enabled`, `protection`) | yes | yes | yes | merged key by key; `protection` patterns add up |
@@ -245,6 +246,16 @@ How a sync writes. AUTO (the default) uses GIT_UPSERT_ALL for a file of up to 50
 |---|---|
 | Type | string: `AUTO`, `GIT_UPSERT_ALL`, `GIT_SMART_REPAIR` |
 | Set in | `config.cue`, `bundle.json`, `vartrack.json` |
+| Across layers | the upper layer replaces it |
+
+## `apply_commit`
+
+Which commit a push to a branch applies. NEWEST (the default): the branch's newest commit, asked of the Git server when the sync runs, so a queued or late webhook applies what the branch holds now. PUSHED: the commit the push names, so every pushed commit is applied in turn, and a late webhook means a late value. Tags, pull requests and dry runs always read the commit they name. The proto names (APPLY_COMMIT_NEWEST, ...) are read too. Any other value is refused. Not settable in vartrack.json, which is read at the commit this option chooses.
+
+| | |
+|---|---|
+| Type | string: `NEWEST`, `PUSHED` |
+| Set in | `config.cue`, `bundle.json` |
 | Across layers | the upper layer replaces it |
 
 ## `exclude_repositories`

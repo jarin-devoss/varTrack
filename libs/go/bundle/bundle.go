@@ -153,7 +153,7 @@ func fromJSON(jsonBytes []byte, opts Options) (*pb.Bundle, error) {
 //	"token": {"ref": {"path":"x", "key":"y"}}  →  unchanged (already proto format)
 //
 // It also moves renamed options to their current names, drops removed ones,
-// and expands sync_mode's short names, so the parse that follows sees only
+// and expands the short names of sync_mode and apply_commit, so the parse that follows sees only
 // what the proto declares.
 func normalizeSecretRefs(data []byte) ([]byte, error) {
 	var bundle map[string]interface{}
@@ -167,7 +167,7 @@ func normalizeSecretRefs(data []byte) ([]byte, error) {
 	upgradeRenamedOptions(bundle)
 	migrateTLSOptions(bundle)
 	dropRemovedOptions(bundle)
-	if err := expandSyncModes(bundle); err != nil {
+	if err := expandRuleEnums(bundle); err != nil {
 		return nil, err
 	}
 	expandPruneShorthand(bundle)
