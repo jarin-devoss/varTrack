@@ -165,7 +165,7 @@ class HelmSink(BaseSink):
             newest = unchanged.newest_revision(
                 self._helm_binary(), release, self._namespace, self._kubeconfig, self._context)
             why = self._why_upgrade(newest, datasource, release)
-            if not why:
+            if not why and newest:
                 held = self._held_values(flat_data, env, seen)
                 if held is not None and {k: str(v) for k, v in held.items()} == \
                         {k: str(v) for k, v in flat_data.items()}:

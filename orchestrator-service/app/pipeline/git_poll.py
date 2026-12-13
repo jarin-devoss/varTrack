@@ -157,8 +157,9 @@ def heads_to_ask(rules: list[dict]) -> list[Head]:
     """Every branch some rule's environment was written from."""
     from app.ui import ledger
 
-    wanted: dict[tuple, list[tuple[str, str]]] = {}
-    rule_of: dict[tuple, dict] = {}
+    Key = tuple[str, str, str, str, str]       # Head's first five fields
+    wanted: dict[Key, list[tuple[str, str]]] = {}
+    rule_of: dict[Key, dict] = {}
     skipped: set[str] = set()
     for rule in rules:
         if rule.get("suspend"):
