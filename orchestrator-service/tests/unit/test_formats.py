@@ -17,6 +17,7 @@ import pytest
 
 from app.parsers import detector, formats, loader
 from app.parsers.formats import Unrenderable
+from app.pipeline import transformer
 from app.pipeline.sinks.file_output import file_output
 from app.utils.enums.sync_mode import SyncMode
 
@@ -414,7 +415,7 @@ def _file_with_the_secret(name: str, **options):
     the schema marks, the file's shape) on the file, and file_output on that."""
     import json
     from unittest.mock import patch
-    from app.pipeline import transformer
+
     from app.pipeline.secret_resolver import resolve_secrets
 
     text = (FIXTURES / "secret" / name).read_text(encoding="utf-8")
@@ -446,3 +447,23 @@ def test_a_secret_reference_is_replaced_in_a_file_of_every_format_and_it_still_r
 def test_the_secret_in_an_hcl_file_keeps_the_quotes_of_the_string_it_replaced():
     _, out = _file_with_the_secret("app.hcl")
     assert f'password = "{SECRET}"' in out.content.decode("utf-8")
+
+
+# ── A file with no object or list in it keeps its types through the pipeline's own shape step ──
+
+@pytest.mark.parametrize("name,text", [
+    ("values.yaml", "replicaCount: 3\nenabled: false\n"),
+    ("app.json", '{"replicaCount": 3, "enabled": false}\n'),
+])
+def test_an_unchanged_file_of_scalars_is_written_as_it_is(name, text):
+    parsed = loader.load(text, name)
+    data = transformer.file_shape(parsed, transformer._flatten(parsed), {})
+    assert data == {"replicaCount": 3, "enabled": False}
+    out = file_output(source_text=text, file_path=name, data=data, flat_data=transformer._flatten(parsed))
+    assert out.copied and out.content.decode() == text
+
+
+def test_a_key_value_file_keeps_its_flat_shape():
+    parsed = loader.load("a.b=1\nc=true\n", "app.env")
+    flat = transformer._flatten(parsed)
+    assert transformer.file_shape(parsed, flat, {}) is flat
