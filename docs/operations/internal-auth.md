@@ -82,6 +82,9 @@ export INTERNAL_AUTH_SECRET="$(openssl rand -hex 32)"
 | watcher | `INTERNAL_AUTH_SECRET` or `INTERNAL_AUTH_SECRET_FILE` | signs `watch` grants |
 | gateway **and** orchestrator | `INTERNAL_AUTH_SECRET` or `INTERNAL_AUTH_SECRET_FILE` | the orchestrator signs `authz` grants, the gateway verifies them ([the permission engine](#the-permission-engine)) |
 
+The [scheduler](../services/orchestrator.md#the-scheduler-and-the-git-poll) needs no secret: it opens no port and calls
+no service, it only queues tasks on the broker. The syncs its Git poll queues record `git-poll` as who asked for them.
+
 Prefer `*_FILE` pointing at a mounted secret over putting the value in the environment.
 
 The watcher and the admin listener may have **separate** keys, so that holding one does not

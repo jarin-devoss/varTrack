@@ -290,7 +290,7 @@ Delete keys varTrack wrote before that Git no longer holds: true, or {enabled, p
 
 ## `self_heal`
 
-The watcher compares the datasource with Git on every poll and, on drift, has the orchestrator write Git's values back.
+The watcher compares the datasource with what varTrack last synced from Git on every poll and, on drift, has the orchestrator write those values back.
 
 | | |
 |---|---|

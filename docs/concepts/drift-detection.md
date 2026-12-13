@@ -2,6 +2,15 @@
 
 For every rule with `self_heal: true`, the watcher-service asks the orchestrator on each poll whether the datasource still matches Git, and has it restore the ones that don't.
 
+Two different things can leave a datasource behind, and each has its own check:
+
+| What happened | Found by | Applies to |
+|---|---|---|
+| Someone changed a value in the datasource | the watcher, described here | rules with `self_heal: true` |
+| A push arrived in Git but its webhook was lost | the [Git poll](../services/orchestrator.md#the-scheduler-and-the-git-poll) | every rule that is not suspended |
+
+The watcher compares a datasource with what varTrack last synced, so it cannot see a push that never reached varTrack.
+
 ---
 
 ## What is drift?

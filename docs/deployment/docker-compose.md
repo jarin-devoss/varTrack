@@ -42,6 +42,7 @@ Full `.env` reference:
 | `VARTRACK_WORKER_MAX_TASKS_PER_CHILD` | *(unset)* | Syncs a worker process does before it is replaced, `0` for never. Unset: `workers.max_tasks_per_child`, then 200 |
 | `WORKER_CONCURRENCY` | *(unset)* | The old name of `VARTRACK_WORKER_CONCURRENCY`, read for one release with a warning |
 | `WATCHER_POLL_INTERVAL` | `60s` | How often the watcher checks for drift |
+| `GIT_POLL_INTERVAL` | `3m` | How often the [scheduler](../services/orchestrator.md#the-scheduler-and-the-git-poll) looks for a push whose webhook was lost; `0` is off |
 | `CORS_ORIGINS` | *(empty)* | Browser origin for CORS headers (optional) |
 
 ---
@@ -117,6 +118,7 @@ vartrack-redis-1        running (healthy)
 vartrack-mongo-1        running (healthy)
 vartrack-orchestrator-api-1    running (healthy)
 vartrack-orchestrator-worker-1 running
+vartrack-orchestrator-scheduler-1 running
 vartrack-gateway-1      running (healthy)
 vartrack-watcher-1      running (healthy)
 ```

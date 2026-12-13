@@ -354,8 +354,8 @@ type Rule struct {
 	// on MongoDB with STRATEGY_DOCUMENT or STRATEGY_FILE its document is
 	// deleted; with prune off they stay in the sink and are shown as not in Git.
 	Prune *PruneConfig `protobuf:"bytes,16,opt,name=prune,proto3" json:"prune,omitempty"`
-	// The watcher compares the datasource with Git on every poll and, on drift,
-	// has the orchestrator write Git's values back.
+	// The watcher compares the datasource with what varTrack last synced from Git
+	// on every poll and, on drift, has the orchestrator write those values back.
 	SelfHeal bool `protobuf:"varint,20,opt,name=self_heal,json=selfHeal,proto3" json:"self_heal,omitempty"`
 	// Rule keys pinned by this bundle. The orchestrator builds the rule it syncs
 	// with in layers, each overriding the one before: this rule, the schema

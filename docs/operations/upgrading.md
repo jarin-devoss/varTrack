@@ -56,6 +56,10 @@ removal):
   reads. Give the API and the workers the same `GIT_CACHE_DIR` volume. The temporary
   `vt_gitcache_*` directories older versions left are removed at startup.
 - **`GIT_SMART_REPAIR` compares content on every sink.** On MongoDB with a document strategy it used to compare only the commit a document was stamped with, so a document edited in MongoDB was not written back by a heal; it now is. Redis, ZooKeeper, S3, a Linux file, a ConfigMap and Helm used to write everything in this mode and now write only what differs.
+- **A lost webhook is found.** The compose files start a new service, the scheduler (`python -m app.scheduler`), which
+  runs the [Git poll](../services/orchestrator.md#the-scheduler-and-the-git-poll) every `GIT_POLL_INTERVAL` (`3m`, `0`
+  is off). If you deploy the services yourself, run one. The five-minute re-sync that `celery beat`, started by hand,
+  used to queue is gone: beat now runs the Git poll, and drift is healed by the watcher.
 - **A sync that changes nothing does not rewrite a Helm release, a ConfigMap or a Linux file**, at any size in `AUTO`:
   no new release revision, no `post_write_commands`. The first sync of each Helm release after the upgrade still makes
   a revision, because there is no record yet of how the release was applied. `sync_mode: "GIT_UPSERT_ALL"` keeps the
