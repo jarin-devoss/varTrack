@@ -12,9 +12,6 @@ nav:
     - index.md
     - Getting Started: getting-started.md
     - Why varTrack?: why-vartrack.md
-    - Examples:
-      - examples/index.md
-      - Gitea platform: examples/gitea.md
   - Concepts:
     - concepts/index.md
     - Environment Resolution: concepts/environment-resolution.md
@@ -48,6 +45,9 @@ nav:
       - Helm: sinks/helm.md
       - Linux Server: sinks/linux-server.md
       - Git repository: sinks/git.md
+    - Examples:
+      - examples/index.md
+      - Gitea platform: examples/gitea.md
   - Operations:
     - Docker Compose: deployment/docker-compose.md
     - Production Checklist: operations/production-checklist.md
