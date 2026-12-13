@@ -330,6 +330,13 @@ def test_environments_that_share_a_place_each_write_their_own_slice(redis, histo
     assert [r.status for r in results] == ["ok"] and sink.write.call_count == 1
 
 
+def test_a_changed_rule_writes_the_same_commit_again(redis, history):
+    _push(redis, history, B, _file())
+    with patch("app.pipeline.write_order.version_of", return_value="another rule"):
+        results, sink = _push(redis, history, B, _file())
+    assert [r.status for r in results] == ["ok"] and sink.write.call_count == 1
+
+
 def test_a_same_commit_skip_is_counted(redis, history):
     _push(redis, history, B, _file())
     metrics = MagicMock()

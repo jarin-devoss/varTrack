@@ -170,10 +170,19 @@ def redis():
         yield store
 
 
+@pytest.fixture(autouse=True)
+def schemas():
+    manager = MagicMock()
+    manager.schema_commit.return_value = "s1"
+    with patch("app.schema_registry.manager.get_schema_manager", return_value=manager):
+        yield manager
+
+
 def _record(env, file="app.yaml", commit=B, rule=RULE):
     from app.pipeline.stage_sync import place_of
     write_order.record_written(datasource="mongo", place=place_of("mongo", rule, "acme", env), repo_url=REPO,
-                               file_path=file, commit_sha=commit, env=env)
+                               file_path=file, commit_sha=commit, env=env,
+                               version=write_order.version_of(rule, "s1"))
 
 
 def _applied(ctx):
@@ -197,6 +206,13 @@ def test_one_file_without_a_record_is_enough_to_sync(redis):
     assert not _applied(_ctx(B, rule=rule, trigger="webhook"))
     _record("us", file="us.yaml", rule=rule)
     assert _applied(_ctx(B, rule=rule, trigger="webhook"))
+
+
+def test_a_changed_rule_or_schema_is_synced_at_the_same_commit(redis, schemas):
+    _record("production")
+    assert not _applied(_ctx(B, rule={**RULE, "root_key": "settings"}, trigger="webhook"))
+    schemas.schema_commit.return_value = "s2"
+    assert not _applied(_ctx(B, trigger="webhook"))
 
 
 @pytest.mark.parametrize("trigger", ["ui", "self_heal", "cli"])

@@ -66,8 +66,9 @@ A rule that has to see every pushed commit's values in turn sets
 
 After a burst of pushes the first sync applies the newest commit and the rest find it there: they end *nothing to do:
 a1b2c3d4e5f6 is already applied*, or, when they were already past that check, skip the file under the lock. So does a
-webhook delivered a second time. A heal, the web UI's *Sync* and `vt sync` write a commit again: that is how they
-repair a store, and how you apply a change that is not a commit (a rotated secret, a changed schema or rule).
+webhook delivered a second time. A changed rule or schema writes the commit again. A heal, the web UI's *Sync* and
+`vt sync` always write: that is how they repair a store, and how you apply a change varTrack cannot see (a rotated
+secret, a changed datasource block).
 
 ### An older commit never overwrites a newer one
 

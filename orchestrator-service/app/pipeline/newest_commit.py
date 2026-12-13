@@ -69,6 +69,7 @@ def already_applied(ctx: PayloadContext, datasource: str, tenant_id: str) -> boo
     False whenever it cannot be told."""
     from app.pipeline import env_resolver, write_order
     from app.pipeline.stage_sync import place_of
+    from app.schema_registry.manager import get_schema_manager
 
     if ctx.trigger not in PUSH_TRIGGERS or not ctx.branch or ctx.tag or ctx.pr_number:
         return False
@@ -76,6 +77,10 @@ def already_applied(ctx: PayloadContext, datasource: str, tenant_id: str) -> boo
     files = [rule["file_name"]] if rule.get("file_name") else sorted(set((rule.get("file_path_map") or {}).values()))
     fed = 0
     try:
+        schemas = get_schema_manager()
+        schemas.current_schema_root(tenant_id)          # as the ETL does, before asking which commit it holds
+        commit = schemas.schema_commit(tenant_id)
+        version = write_order.version_of(rule, commit if isinstance(commit, str) else "")
         for file_path in files:
             env = env_resolver.resolve(
                 branch=ctx.branch, file_path=file_path, pr_number=ctx.pr_number, tag=ctx.tag,
@@ -86,7 +91,7 @@ def already_applied(ctx: PayloadContext, datasource: str, tenant_id: str) -> boo
                 continue
             if not write_order.is_applied(
                     datasource=datasource, place=place_of(datasource, rule, tenant_id, env), repo_url=ctx.repo_url,
-                    file_path=file_path, commit_sha=ctx.commit_sha, env=env):
+                    file_path=file_path, commit_sha=ctx.commit_sha, env=env, version=version):
                 return False
             fed += 1
     except Exception as exc:

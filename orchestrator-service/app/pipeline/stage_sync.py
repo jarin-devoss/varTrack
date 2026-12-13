@@ -587,10 +587,10 @@ def _roll_back(sink: Any, written: list[tuple[str, str, str, list, SyncResult]],
 
 
 def _record_written(written: list, datasource: str, rule_config: dict, tenant_id: str, repo: str,
-                    commit_sha: str) -> None:
+                    commit_sha: str, version: str) -> None:
     for _ds, env, path, _snap, _res in written:
         write_order.record_written(datasource=datasource, place=place_of(datasource, rule_config, tenant_id, env),
-                                   repo_url=repo, file_path=path, commit_sha=commit_sha, env=env)
+                                   repo_url=repo, file_path=path, commit_sha=commit_sha, env=env, version=version)
 
 
 def _commits_once(sink: Any) -> bool:
@@ -687,6 +687,7 @@ def run_stage_sync(
 
         try:
             compares_first = _compares_first(datasource, rule_config)
+            version = write_order.version_of(rule_config, getattr(etl, "schema_commit", ""))
             for idx, etl_file in enumerate(files_iter):
                 sync_result = SyncResult(
                     file_path=etl_file.file_path,
@@ -724,7 +725,7 @@ def run_stage_sync(
                     # heal and a sync somebody starts write the same commit again: that is how they repair.
                     if ctx.trigger in PUSH_TRIGGERS and write_order.is_applied(
                             datasource=datasource, place=place, repo_url=repo, file_path=etl_file.file_path,
-                            commit_sha=ctx.commit_sha, env=etl_file.env):
+                            commit_sha=ctx.commit_sha, env=etl_file.env, version=version):
                         sync_result.status = "skipped"
                         sync_result.sync_note = (f"skipped: {ctx.commit_sha[:12]} is already written to {etl_file.env} "
                                                  f"(an earlier sync applied it)")
@@ -836,7 +837,7 @@ def run_stage_sync(
                 # that arrives later does not overwrite it. Only now: a sync that failed and rolled back leaves
                 # the earlier record as it was. A sink that commits afterwards has nothing to remember yet.
                 if not _commits_once(sink):
-                    _record_written(written_files, datasource, rule_config, tenant_id, repo, ctx.commit_sha)
+                    _record_written(written_files, datasource, rule_config, tenant_id, repo, ctx.commit_sha, version)
 
                 # Now prune, once per environment. Not when
                 # a file of this push could not even be read or parsed: what is missing from
@@ -876,7 +877,7 @@ def run_stage_sync(
                         _not_committed(written_files, f"{', '.join(etl.errors)} failed before the sync")
                     else:
                         for committed in _commit(sink, written_files, results):
-                            _record_written(committed, datasource, rule_config, tenant_id, repo, ctx.commit_sha)
+                            _record_written(committed, datasource, rule_config, tenant_id, repo, ctx.commit_sha, version)
         finally:
             sink.close()
 
