@@ -1669,6 +1669,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-values-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The values file
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#chart-configuration" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2402,6 +2413,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-values-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The values file
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#chart-configuration" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2531,7 +2553,7 @@
 </tr>
 <tr>
 <td>unset</td>
-<td>No Helm command: the values are written to a values file (<code>values_file_path</code> on the Helm datasource, default <code>values.yaml</code>) for other tooling to apply; the file is replaced in one rename, so a reader never sees a half-written one</td>
+<td>No Helm command: the values are written to a <a href="#the-values-file">values file</a> (<code>values_file_path</code> on the Helm datasource, default <code>values.yaml</code>) for other tooling to apply; the file is replaced in one rename, so a reader never sees a half-written one</td>
 </tr>
 </tbody>
 </table>
@@ -2543,39 +2565,55 @@
 </span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="w">  </span>--set<span class="w"> </span><span class="nv">maxConnections</span><span class="o">=</span><span class="m">50</span>
 </span></code></pre></div>
 <hr />
-<h2 id="chart-configuration">Chart configuration<a class="headerlink" href="#chart-configuration" title="Permanent link">&para;</a></h2>
+<h2 id="the-values-file">The values file<a class="headerlink" href="#the-values-file" title="Permanent link">&para;</a></h2>
+<p>Without an <code>upgrade_strategy</code>, and with <code>helm_values_mode: "file"</code>, the values are YAML in the shape the config file has: an int stays an int, <code>false</code> a boolean and a list a list. A <code>.env</code>, <code>.properties</code> or INI file has only text, and is nested by its dotted keys (<code>image.tag=1.25</code> is <code>image: {tag: "1.25"}</code>).</p>
+<p>A rule with several environments needs a values file for each. Put <code>{env}</code> in the path:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>datasources: [{
 </span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>  helm: {
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>    chart_name:    &quot;myapp&quot;
-</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>    chart_version: &quot;1.2.3&quot;     // optional — pin chart version
-</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>    chart_repo:    &quot;https://charts.myorg.com&quot;
-</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>  }
-</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>}]
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>    values_file_path: &quot;/srv/values/values-{env}.yaml&quot;
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>  }
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>}]
+</span></code></pre></div>
+<p>A character that could not be part of a file name becomes <code>_</code>, so the environment <code>feature/x</code> is <code>values-feature_x.yaml</code>.</p>
+<div class="admonition warning">
+<p class="admonition-title">A rule with several environments and no <code>{env}</code> is refused</p>
+<p>Its environments would overwrite each other's values. The rule is not loaded, and the log and the web UI say why. A rule counts as having several environments when <code>branch_map</code> or <code>file_path_map</code> names two, or when it has <code>branch_as_env</code>, <code>pr_as_env</code> or <code>tag_as_env</code>.</p>
+</div>
+<p>With <code>helm_values_mode: "file"</code>, a float with no fraction (<code>1.0</code>) reads back from a release as <code>1</code>, which the drift check reports. Quote it in the file to keep it as text.</p>
+<hr />
+<h2 id="chart-configuration">Chart configuration<a class="headerlink" href="#chart-configuration" title="Permanent link">&para;</a></h2>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>datasources: [{
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>  helm: {
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>    chart_name:    &quot;myapp&quot;
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>    chart_version: &quot;1.2.3&quot;     // optional — pin chart version
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>    chart_repo:    &quot;https://charts.myorg.com&quot;
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>  }
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>}]
 </span></code></pre></div>
 <hr />
 <h2 id="upgrade-options">Upgrade options<a class="headerlink" href="#upgrade-options" title="Permanent link">&para;</a></h2>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>datasources: [{
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>  helm: {
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>    wait:            true    // wait for all resources to be ready
-</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>    wait_timeout:    &quot;5m&quot;   // timeout for --wait
-</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>    atomic:          true    // roll back on failure
-</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>    force:           false   // force resource updates
-</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>    cleanup_on_fail: true    // delete new resources if upgrade fails
-</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>    no_hooks:        false   // skip pre/post-upgrade hooks
-</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>    max_history:     10      // number of release versions to keep
-</span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a>  }
-</span><span id="__span-5-11"><a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>}]
+<div class="language-text highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>datasources: [{
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>  helm: {
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>    wait:            true    // wait for all resources to be ready
+</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>    wait_timeout:    &quot;5m&quot;   // timeout for --wait
+</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>    atomic:          true    // roll back on failure
+</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>    force:           false   // force resource updates
+</span><span id="__span-6-7"><a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>    cleanup_on_fail: true    // delete new resources if upgrade fails
+</span><span id="__span-6-8"><a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a>    no_hooks:        false   // skip pre/post-upgrade hooks
+</span><span id="__span-6-9"><a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a>    max_history:     10      // number of release versions to keep
+</span><span id="__span-6-10"><a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a>  }
+</span><span id="__span-6-11"><a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a>}]
 </span></code></pre></div>
 <hr />
 <h2 id="drift-detection">Drift detection<a class="headerlink" href="#drift-detection" title="Permanent link">&para;</a></h2>
 <p>The watcher asks the orchestrator each poll; the orchestrator reads the release's current values and compares them with what it last synced from Git — a changed or missing key is drift (<a href="../../concepts/drift-detection/">Drift Detection</a>).</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>rules: [{
-</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>  platform:   &quot;github&quot;
-</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>  datasource: &quot;helm&quot;
-</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>  file_name: &quot;app-settings.yaml&quot;
-</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>  branch_map: {main: &quot;production&quot;}
-</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>  self_heal:  true
-</span><span id="__span-6-7"><a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>}]
+<div class="language-text highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>rules: [{
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>  platform:   &quot;github&quot;
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>  datasource: &quot;helm&quot;
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>  file_name: &quot;app-settings.yaml&quot;
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>  branch_map: {main: &quot;production&quot;}
+</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>  self_heal:  true
+</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>}]
 </span></code></pre></div>
 
 
