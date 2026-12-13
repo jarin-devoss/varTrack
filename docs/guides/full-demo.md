@@ -1,6 +1,6 @@
 # The full demo
 
-The plain demo ([Getting started](../getting-started.md#option-a-the-demo-fastest)) runs MongoDB, Redis, ZooKeeper, S3 on MinIO and a Linux server over SSH. The full demo adds Kubernetes ConfigMaps and Helm releases, a second Git server and a second tenant, so the web UI shows what varTrack does across platforms, tenants and layered rules.
+The plain demo ([Getting started](../getting-started.md#option-a-the-demo-fastest)) runs MongoDB, Redis, ZooKeeper, S3 on MinIO and a Linux server over SSH. The full demo adds Kubernetes ConfigMaps and Helm releases, a Git repository that Argo CD deploys from, a second Git server and a second tenant, so the web UI shows what varTrack does across platforms, tenants and layered rules.
 
 ## Start it
 
@@ -10,7 +10,7 @@ The plain demo ([Getting started](../getting-started.md#option-a-the-demo-fastes
 cd demo
 docker compose -f docker-compose.yml -f docker-compose.live.yml up -d --build \
   gitea redis mongo zookeeper minio minio-init vault vault-init \
-  k3s k3s-kubeconfig orchestrator-api orchestrator-worker gateway watcher live-seed
+  k3s k3s-kubeconfig orchestrator-api orchestrator-worker gateway watcher live-seed argocd
 
 cd ../ui && npm install && npm run dev
 ```
@@ -19,8 +19,8 @@ The images generate their own Python and Go protobuf stubs, so `buf generate` on
 
 | Sign in to gitea as… | then connect gitea-team as… | you see |
 |---|---|---|
-| `demo-admin` | `team-admin` | all 7 rules on one page, and can sync them: the 6 demo rules of tenant `default` and the payments rule of tenant `payments`, with no tenant to switch to |
-| `demo-viewer` | `demo-viewer` | the 6 demo rules, dry runs only (Sync is disabled and says why; a dry run's log shows in the panel); the payments rule stays hidden — not in that team |
+| `demo-admin` | `team-admin` | all 8 rules on one page, and can sync them: the 7 demo rules of tenant `default` and the payments rule of tenant `payments`, with no tenant to switch to |
+| `demo-viewer` | `demo-viewer` | the 7 demo rules, dry runs only (Sync is disabled and says why; a dry run's log shows in the panel); the payments rule stays hidden — not in that team |
 
 The demo's rule settings come in layers ([how a rule is built](../configuration/schema-registry.md#how-a-rule-is-built)):
 
@@ -34,6 +34,25 @@ The demo's rule settings come in layers ([how a rule is built](../configuration/
 Every environment shows its desired state in Git next to the current state in its sink. See [Web UI sign-in](../configuration/auth.md#web-ui-sign-in-with-your-git-platform) to turn sign-in off or set it up for your own platforms.
 
 ![A rule's environments: staging differs from Git in S3, production matches](../assets/screenshots/rule-environments.png)
+
+## Argo CD deploys what varTrack commits
+
+The `git-deploy` rule reads `values.yaml` of `vartrack-demo/checkout` and commits it to `apps/checkout/<env>/values.yaml`
+of `vartrack-demo/deploy` ([Git sink](../sinks/git.md)). Argo CD, installed on the same k3s by the `argocd` service, has
+one `ApplicationSet` (`demo/live/argocd/applicationset.yaml`) that makes an Application of each folder under
+`apps/checkout`. The seed pushes `main`, so there is one:
+
+```bash
+K="docker compose -f docker-compose.yml -f docker-compose.live.yml exec k3s kubectl"
+$K get applications -n argocd                 # checkout-production
+$K get configmap checkout-production-values -n checkout-production -o yaml
+```
+
+Now add staging: in Gitea, edit `values.yaml` of `vartrack-demo/checkout` (set `replicaCount: 1`) and commit it to a new
+branch called `develop`. varTrack commits `apps/checkout/staging/values.yaml`, and within half a minute
+`checkout-staging` appears. Nobody wrote an Application for it.
+
+This part needs the internet the first time, for Argo CD's manifest and images.
 
 ## The CLI in the full demo
 

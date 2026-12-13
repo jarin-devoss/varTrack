@@ -204,8 +204,8 @@ docker compose down -v
 
 ## More
 
-- **More sinks, two Git servers, Kubernetes.** `docker-compose.live.yml` adds ConfigMaps and Helm releases on k3s, a
-  second Gitea with a payments team, and a seeder that fills every sink. See
+- **More sinks, two Git servers, Kubernetes.** `docker-compose.live.yml` adds ConfigMaps and Helm releases on k3s,
+  Argo CD deploying what varTrack commits, a second Gitea with a payments team, and a seeder that fills every sink. See
   [The full demo](../docs/guides/full-demo.md).
 - **Traces, metrics, logs.** `docker compose -f docker-compose.yml -f docker-compose.observability.yml up` adds Jaeger,
   Prometheus, Grafana, Elasticsearch and Kibana.

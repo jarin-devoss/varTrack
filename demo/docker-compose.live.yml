@@ -3,6 +3,8 @@
 # MongoDB, ZooKeeper, Redis, S3 on MinIO, and Kubernetes ConfigMaps and Helm
 # releases on k3s are fed by real pushes: Gitea webhooks → gateway →
 # orchestrator. The watcher self-heals MongoDB, ZooKeeper and the ConfigMaps.
+# The git sink commits vartrack-demo/checkout's values into vartrack-demo/deploy,
+# and Argo CD on the same k3s applies them (live/argocd).
 # live-seed creates the repos and webhooks, pushes to main and develop, then
 # edits a few values directly in the sinks so there is drift to see. (The Linux
 # server sink is left out.)
@@ -11,7 +13,7 @@
 # it is; the images generate their own protobuf stubs):
 #   docker compose -f docker-compose.yml -f docker-compose.live.yml up -d --build \
 #     gitea redis mongo zookeeper minio minio-init vault vault-init \
-#     k3s k3s-kubeconfig orchestrator-api orchestrator-worker gateway watcher live-seed
+#     k3s k3s-kubeconfig orchestrator-api orchestrator-worker gateway watcher live-seed argocd
 #
 # Then start the web UI (cd ui && npm run dev); its dev server proxies /api/*
 # to localhost:5657, :8000 and :9091. Two Git servers feed it: gitea
@@ -151,6 +153,19 @@ services:
       POLL_INTERVAL: ${WATCHER_POLL_INTERVAL:-20s}
     volumes:
       - ./live/config.cue:/app/config.cue:ro,z
+
+  # Installs Argo CD once the deploy repository and its read token exist. It needs the internet, for Argo CD's
+  # manifest and images.
+  argocd:
+    image: rancher/k3s:v1.30.6-k3s1
+    networks: [vartrack]
+    entrypoint: ["/bin/sh", "/live/argocd/install.sh"]
+    volumes:
+      - ./live:/live:ro,z
+      - live-state:/live-state:ro
+    depends_on:
+      live-seed: {condition: service_completed_successfully}
+    restart: "no"
 
   live-seed:
     build:
