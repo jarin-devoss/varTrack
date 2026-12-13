@@ -193,8 +193,10 @@ func detectFormat(path string) string {
 		return "env"
 	case "ini":
 		return "ini"
-	case "hcl":
+	case "hcl", "tf":
 		return "hcl"
+	case "tfvars":
+		return "tfvars"
 	case "properties":
 		return "properties"
 	default:
