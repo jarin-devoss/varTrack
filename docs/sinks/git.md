@@ -117,6 +117,8 @@ spec:
 !!! warning "varTrack never writes an `Application`"
     Whoever can write an `Application` chooses its project, cluster and namespace. Argo CD's own guidance is that only administrators create `ApplicationSets`. varTrack commits values into folders that an administrator's `ApplicationSet` already reads, so someone who can push config cannot move a workload somewhere else.
 
+[The full demo](../guides/full-demo.md) runs this on k3s, with an `ApplicationSet` over a chart kept in the deploy repository.
+
 ---
 
 ## Safety

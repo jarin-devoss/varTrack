@@ -101,6 +101,18 @@ bundle: {
 			}
 		},
 		{
+			// The git sink: commits into vartrack-demo/deploy, which no rule reads. live-seed creates the token; plain
+			// http is for this demo's Gitea only.
+			git: {
+				tag:                  "deploy"
+				url:                  "http://gitea:3000/vartrack-demo/deploy.git"
+				branch:               "main"
+				base_path:            "apps"
+				token:                {file: "/live-state/git-sink/token"}
+				insecure_skip_verify: true
+			}
+		},
+		{
 			redis: {
 				tag: "broker"
 				hosts: ["redis:6379"]
@@ -186,6 +198,17 @@ bundle: {
 			sync_mode:            "SYNC_MODE_AUTO"
 			self_heal:            false
 			destination_template: "checkout-api-{env}"
+		},
+		{
+			// checkout's values, committed to apps/checkout/<env>/values.yaml of the deploy repository.
+			platform:   "gitea"
+			datasource: "git-deploy"
+			file_name:  "values.yaml"
+			repositories: ["vartrack-demo/checkout"]
+			branch_map: {main: "production", develop: "staging"}
+			sync_mode:            "SYNC_MODE_AUTO"
+			self_heal:            false
+			destination_template: "checkout/{env}"
 		},
 		{
 			platform:   "gitea-team"

@@ -1,0 +1,8 @@
+# checkout's deployment values. varTrack commits this file into vartrack-demo/deploy, where Argo CD reads it.
+replicaCount: 3
+image:
+  repository: registry.acme.com/checkout
+  tag: "1.4.2"
+featureFlags:
+  darkMode: true
+  newCheckout: false

@@ -16,6 +16,9 @@ Seeds the live demo through the real paths:
       read by varTrack as vartrack-bot and synced to Redis (redis-team), and
       its own schema repo — tenant "payments", whose bundle.json extends a
       preset on gitea — and .gitea/vartrack.json in the payments repo
+  4c. The git sink: vartrack-demo/checkout (values.yaml on main) feeds
+      vartrack-demo/deploy, which holds the chart Argo CD renders; a token for
+      varTrack to write there and one for Argo CD to read it
   5. A few direct edits in the sinks so there is drift to look at:
      MongoDB is put back by self-heal; Redis and S3 stay out of sync until
      someone syncs them from Git.
@@ -29,6 +32,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -73,6 +77,10 @@ TEAM = Server("gitea-team", TEAM_GITEA, TEAM_AUTH, "payments")  # another team's
 TEAM_REPO = "payments-config"
 TEAM_DATASOURCE = "redis-team"
 BOT = ("vartrack-bot", "VarTrack123")  # how varTrack reads the private payments repository
+VALUES_REPO = "checkout"               # the git sink's source …
+VALUES_FILE = "values.yaml"
+DEPLOY_REPO = "deploy"                 # … and the repository it commits into, which Argo CD reads
+GIT_DATASOURCE = "git-deploy"
 
 
 def log(msg: str) -> None:
@@ -161,9 +169,16 @@ def push_repo_configs() -> None:
 
 
 def warm_tenant(tenant: str, repo_url: str) -> None:
+    """Make the orchestrator read the tenant's schema repository now. It may have started before the seed made it,
+    and until it has a copy it refuses every push as one no rule names."""
+    # The call needs a grant: the seed signs one with the demo's secret, as the plain demo's seed does.
+    grant = subprocess.run(["python3", "/grant.py", "mint", "--audience", "sync", "--subject", "demo-seed"],
+                           check=True, capture_output=True, text=True).stdout.strip()
     warm = requests.post(f"{ORCH}/v1/tenants/{tenant}/schemas/warm", timeout=60,
+                         headers={"Authorization": f"Bearer {grant}"},
                          json={"repo_url": repo_url, "branch": "main"})
     log(f"schema registry warm-up ({tenant}): {warm.status_code} {warm.text[:200]}")
+    warm.raise_for_status()
 
 
 def ensure_user(user: tuple[str, str], server: Server = MAIN) -> None:
@@ -301,6 +316,41 @@ def payments_team() -> None:
         wait_for_syncs(1, seen)
 
 
+def token_file(name: str, scope: str) -> None:
+    """A Gitea token of demo-admin with *scope*, written to /live-state/git-sink/<name> (made again on each run)."""
+    gitea("DELETE", f"/users/{AUTH[0]}/tokens/{name}")
+    r = gitea("POST", f"/users/{AUTH[0]}/tokens", json={"name": name, "scopes": [scope]})
+    r.raise_for_status()
+    out = STATE / "git-sink"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / name).write_text(r.json()["sha1"])
+    log(f"Gitea token {name} ({scope}) written")
+
+
+def git_sink() -> None:
+    """checkout's values, committed by varTrack into the deploy repository that Argo CD reads."""
+    ensure_repo(DEPLOY_REPO, private=True)
+    ensure_repo(VALUES_REPO)
+    token_file("token", "write:repository")
+    token_file("argocd-token", "read:repository")
+    chart = HERE / "k8s" / "checkout-api"
+    for f in sorted(p for p in chart.rglob("*") if p.is_file()):
+        put_file(DEPLOY_REPO, f"charts/checkout-api/{f.relative_to(chart).as_posix()}", f.read_text(),
+                 "The checkout chart")
+
+    url = f"{GATEWAY}/webhooks/{GIT_DATASOURCE}"
+    hooks = {h["config"]["url"] for h in gitea("GET", f"/repos/{ORG}/{VALUES_REPO}/hooks").json()}
+    if url not in hooks:
+        gitea("POST", f"/repos/{ORG}/{VALUES_REPO}/hooks", json={
+            "type": "gitea", "active": True, "events": ["push"], "config": {"url": url, "content_type": "json"},
+        }).raise_for_status()
+        log(f"webhook {ORG}/{VALUES_REPO} → {url}")
+
+    seen = task_ids()
+    if put_file(VALUES_REPO, VALUES_FILE, (HERE / "checkout" / VALUES_FILE).read_text(), "checkout's production values"):
+        wait_for_syncs(1, seen)
+
+
 def drift() -> None:
     """Change a few values directly in the sinks, the way someone would during an incident."""
     import boto3
@@ -371,6 +421,7 @@ def main() -> None:
         log(f"webhook → {url}")
 
     payments_team()
+    git_sink()
 
     if gitea("GET", f"/repos/{ORG}/{CONFIG_REPO}/contents/{CONFIG_FILE}").ok:
         # Already seeded: keep whatever was committed since, and only update

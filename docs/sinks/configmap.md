@@ -40,7 +40,8 @@ rules: [{
 | `main` | `myapp-production` |
 | `develop` | `myapp-staging` |
 
-Config keys are stored as ConfigMap data entries:
+Config keys are stored as ConfigMap data entries. By default (`key_format: "flat"`) a nested key is joined with `_`;
+`key_format: "dot"` keeps the dots:
 
 ```yaml
 apiVersion: v1
@@ -49,9 +50,9 @@ metadata:
   name: myapp-production
   namespace: default
 data:
-  database.host: "mongo.prod.internal"
+  database_host: "mongo.prod.internal"
   max_connections: "50"
-  feature.dark_mode: "true"
+  feature_dark_mode: "true"
 ```
 
 ---

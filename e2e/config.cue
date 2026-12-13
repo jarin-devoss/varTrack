@@ -227,6 +227,18 @@ bundle: {
 			}
 		},
 		{
+			// The git sink (suite 28): commits to vartrack-demo/deploy, which no rule reads. Its token is one the seed
+			// creates in Gitea; plain http is for this stack's Gitea only.
+			git: {
+				tag:                  "deploy"
+				url:                  "http://gitea:3000/vartrack-demo/deploy.git"
+				branch:               "main"
+				base_path:            "apps"
+				token:                {file: "/demo-state/git-sink/token"}
+				insecure_skip_verify: true
+			}
+		},
+		{
 			// Celery broker + gateway nonce store + watcher state store.
 			// DB 0 is used for tasks and ephemeral state.
 			redis: {
@@ -331,6 +343,15 @@ bundle: {
 			platform:   "gitea"
 			datasource: "mongo-dr"
 			repositories: ["vartrack-demo/demo-configs"]
+		},
+		{
+			// Suite 28's rule: branches and environments of its own, so no other suite and no browser test feeds it.
+			platform:             "gitea"
+			datasource:           "git-deploy"
+			repositories: ["vartrack-demo/demo-configs"]
+			file_name:            "e2e-git/settings.yaml"
+			branch_map: {"e2e-git-live": "e2e-live", "e2e-git-next": "e2e-next"}
+			destination_template: "checkout/{env}"
 		},
 	]
 

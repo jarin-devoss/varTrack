@@ -32,6 +32,7 @@ GITEA_ORG="vartrack-demo"
 CONFIG_REPO="demo-configs"
 SCHEMA_REPO="schemas"
 TENANT_ID="demo"
+DEPLOY_REPO="deploy"      # what the git sink writes into (suite 28)
 SEEDED="${DEMO_STATE:-/demo-state}/seeded"
 
 # The rules that get a first sync: one per kind of store. mongo and zookeeper heal themselves (self_heal in config.cue);
@@ -130,7 +131,8 @@ wait_http "$ORCHESTRATOR/v1/health"   "Orchestrator API" 180
 # repositories, or repositories without the marker, is a half-seeded stack, and is seeded again.)
 if [ -f "$SEEDED" ] \
     && gitea_api GET "/repos/${GITEA_ORG}/${CONFIG_REPO}" >/dev/null 2>&1 \
-    && gitea_api GET "/repos/${GITEA_ORG}/${SCHEMA_REPO}" >/dev/null 2>&1; then
+    && gitea_api GET "/repos/${GITEA_ORG}/${SCHEMA_REPO}" >/dev/null 2>&1 \
+    && gitea_api GET "/repos/${GITEA_ORG}/${DEPLOY_REPO}" >/dev/null 2>&1; then
     ok "The e2e stack is already seeded ($(cat "$SEEDED")): leaving it as it is"
     ready
     exit 0
@@ -163,6 +165,20 @@ for repo in "$CONFIG_REPO" "$SCHEMA_REPO"; do
         >/dev/null 2>&1 && ok "Repo ${GITEA_ORG}/${repo} created" || warn "Repo ${repo} creation may have failed"
 done
 sleep 2  # give Gitea a moment after repo creation
+
+step "Creating the git sink's repository and its token: $DEPLOY_REPO"
+gitea_api DELETE "/repos/${GITEA_ORG}/${DEPLOY_REPO}" >/dev/null 2>&1 || true
+sleep 1
+gitea_api POST "/orgs/${GITEA_ORG}/repos" \
+    -d "{\"name\":\"${DEPLOY_REPO}\",\"private\":true,\"auto_init\":true,\"default_branch\":\"main\"}" >/dev/null \
+    || { err "Repo ${DEPLOY_REPO} could not be created"; exit 1; }
+gitea_api DELETE "/users/${GITEA_USER}/tokens/git-sink" >/dev/null 2>&1 || true
+TOKEN_RESP=$(gitea_api POST "/users/${GITEA_USER}/tokens" -d '{"name":"git-sink","scopes":["write:repository"]}') \
+    || { err "The git sink's token could not be created"; exit 1; }
+mkdir -p "${DEMO_STATE:-/demo-state}/git-sink"
+printf '%s' "$TOKEN_RESP" | python3 -c "import json,sys; print(json.load(sys.stdin)['sha1'], end='')" \
+    > "${DEMO_STATE:-/demo-state}/git-sink/token"
+ok "Repo and token ready"
 
 step "Pushing config file: app-settings.yaml → $CONFIG_REPO"
 CONFIG_B64=$(base64 -w 0 /e2e/configs/app-settings.yaml)

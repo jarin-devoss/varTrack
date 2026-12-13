@@ -1,0 +1,52 @@
+# Written once, by the people who run the deploy repository. varTrack never writes an Application: it writes the values
+# under apps/, and this turns each folder it makes there into an Application.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: checkout
+  namespace: argocd
+spec:
+  # what an Application of this project may read and where it may write, whatever a folder is called
+  sourceRepos: [http://gitea:3000/vartrack-demo/deploy.git]
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: checkout-*
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: checkout
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: http://gitea:3000/vartrack-demo/deploy.git
+        revision: main
+        requeueAfterSeconds: 20
+        directories:
+          - path: apps/checkout/*
+  template:
+    metadata:
+      name: "checkout-{{.path.basename}}"
+    spec:
+      project: checkout          # written out, never taken from the folder
+      source:
+        repoURL: http://gitea:3000/vartrack-demo/deploy.git
+        targetRevision: main
+        path: charts/checkout-api
+        helm:
+          valueFiles:
+            - "/{{.path.path}}/values.yaml"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "checkout-{{.path.basename}}"
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions: [CreateNamespace=true]
