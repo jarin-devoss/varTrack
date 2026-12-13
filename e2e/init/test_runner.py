@@ -3086,6 +3086,12 @@ def suite_28_git_sink(orchestrator, gitea, gitea_url, git_rules):
         result.add_check("secret: the deploy repository still holds the file without it",
                          _deploy_file(gitea, "e2e-live") == GIT_CHANGED, "")
 
+        # The refused push is left as the environment's last sync, and the browser tests run on this stack and expect
+        # nothing in it to need attention: end on the file without the secret.
+        _, fixed = push("e2e-live", GIT_CHANGED)
+        result.add_check("secret: the next push without it succeeds",
+                         bool(fixed) and fixed.state == "SUCCEEDED", fixed.said() if fixed else "no task")
+
         result.finish("pass" if all(c["passed"] for c in result.checks) else "fail")
     except Exception as exc:
         result.error = traceback.format_exc()
