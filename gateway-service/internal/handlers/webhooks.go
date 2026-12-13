@@ -637,10 +637,13 @@ type jsonResponse struct {
 	Message string `json:"message"`
 }
 
+// flattenHeaders is a webhook's headers as the orchestrator is sent them. X-VarTrack-* is left out: varTrack sets those
+// on the syncs it queues itself (what started one, which decides whether a suspended rule takes it), and a signature
+// covers only the body, so a sender could otherwise set them.
 func flattenHeaders(h http.Header) map[string]string {
 	headers := make(map[string]string, len(h))
 	for k, v := range h {
-		if len(v) > 0 {
+		if len(v) > 0 && !strings.HasPrefix(strings.ToLower(k), "x-vartrack-") {
 			headers[k] = strings.Join(v, ", ")
 		}
 	}
