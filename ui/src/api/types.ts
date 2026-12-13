@@ -8,7 +8,8 @@ export type SinkType =
   | 's3'
   | 'configmap'
   | 'helm'
-  | 'linux_server';
+  | 'linux_server'
+  | 'git';
 
 export type SyncMode = 'AUTO' | 'GIT_UPSERT_ALL' | 'GIT_SMART_REPAIR';
 

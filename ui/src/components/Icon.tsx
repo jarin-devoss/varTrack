@@ -365,6 +365,7 @@ export const SINK_ICON: Record<SinkType, IconName> = {
   configmap: 'fileCog',
   helm: 'anchor',
   linux_server: 'terminal',
+  git: 'gitBranch',
 };
 
 export const SINK_LABEL: Record<SinkType, string> = {
@@ -375,4 +376,5 @@ export const SINK_LABEL: Record<SinkType, string> = {
   configmap: 'ConfigMap',
   helm: 'Helm',
   linux_server: 'Linux server',
+  git: 'Git repository',
 };
