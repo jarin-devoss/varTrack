@@ -15,6 +15,7 @@ the directories above its code).
 | Variable | Default | Description |
 |---|---|---|
 | `APP_ENV` | `test` | `production` checks webhook signatures and replays and requires TLS. **Any other value skips both checks** |
+| `VARTRACK_ALLOW_DEGRADED` | — | Comma-separated weaker modes the operator accepts. The gateway takes `nonce_store` (replay protection in-process instead of Redis; refused in production). Logged when taken and listed by `/health/readiness` while on |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARN`, `ERROR` |
 | `CONFIG_PATH` | `config.cue` | The bundle; read once, at startup, strictly: an unknown field stops the gateway |
 | `GATEWAY_ADDR` | `:5657` | Webhook and CLI API listener |
@@ -43,6 +44,7 @@ Set the same values on the API and on every Celery worker.
 | Variable | Default | Description |
 |---|---|---|
 | `APP_ENV` | `development` | `production` turns mTLS on unless `MTLS_ENABLED` says otherwise |
+| `VARTRACK_ALLOW_DEGRADED` | — | Comma-separated weaker modes the operator accepts: `config` (start on environment variables when `config.cue` cannot be read), `tls` (no TLS when there is no certificate; refused in production), `schema_validation` (write files unvalidated when the `cue` program is missing). Each is logged when taken and listed by `/health/readiness` while on. Without it, none of these is ever a fallback: the service stops, or the request fails |
 | `LOG_LEVEL` | `INFO` | |
 | `CONFIG_PATH` | — | The bundle; re-read when the file changes |
 | `ORCHESTRATOR_HTTP_ADDR` | `0.0.0.0:8000` | HTTP listener (API and web UI read API). Formerly `ORCHESTRATOR_ADDR`, which still works here for one release with a warning: everywhere else that name is the orchestrator's gRPC address to dial |
@@ -102,7 +104,6 @@ Set the same values on the API and on every Celery worker.
 | Variable | Default | Description |
 |---|---|---|
 | `APP_ENV` | `development` | `production` requires the TLS files below |
-| `VARTRACK_ALLOW_DEGRADED` | — | Comma-separated weaker modes the operator accepts: `config` (start on environment variables when `config.cue` cannot be read), `nonce_store` (replay protection in-process instead of Redis), `tls` (no TLS when there is no certificate), `schema_validation` (write files unvalidated when the `cue` program is missing). Each is logged when taken and listed by `/health/readiness` while on. `nonce_store` and `tls` are refused in production. Without it, none of these is ever a fallback: the service stops, or the request fails |
 | `LOG_LEVEL` | `INFO` | |
 | `CONFIG_PATH` | `config.cue` | Read once, for `watcher_leader_election_datasource` only |
 | `ORCHESTRATOR_ADDR` | `localhost:50051` | The orchestrator's gRPC address |
