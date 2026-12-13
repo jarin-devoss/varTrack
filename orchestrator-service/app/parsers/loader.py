@@ -23,6 +23,7 @@ the file is — it just calls load() and gets back a Python structure.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from typing import Any
 
 from app.parsers import detector
@@ -82,9 +83,9 @@ def _parse_with(fmt: str, content: str, file_path: str) -> Any:
     """Dispatch to the correct parser module by format string."""
     from app.parsers import (
         json_parser, yaml_parser, toml_parser,
-        xml_parser, ini_parser, kv_parser, hcl_parser,
+        xml_parser, ini_parser, kv_parser, hcl_parser, tfvars_parser,
     )
-    parsers = {
+    parsers: dict[str, Callable[[str, str], Any]] = {
         "json": json_parser.parse,
         "yaml": yaml_parser.parse,
         "toml": toml_parser.parse,
@@ -92,6 +93,7 @@ def _parse_with(fmt: str, content: str, file_path: str) -> Any:
         "ini":  ini_parser.parse,
         "kv":   kv_parser.parse,
         "hcl":  hcl_parser.parse,
+        "tfvars": tfvars_parser.parse,
     }
     fn = parsers.get(fmt)
     if fn is None:
@@ -108,7 +110,7 @@ def _sniff(content: str, file_path: str) -> Any:
 
 
 def format_of(content: str, file_path: str) -> str:
-    """The parser family that reads this file: yaml, json, toml, xml, ini, kv or hcl.
+    """The parser family that reads this file: yaml, json, toml, xml, ini, kv, hcl or tfvars.
 
     What load() uses: the file name says it, and a name that does not (no extension, .config) leaves it to the content.
     """
@@ -154,10 +156,10 @@ def load_as(content: str, file_path: str, fmt: str | None = None) -> Any:
     """Parse *content* as *fmt* when given, else as *file_path*'s extension says.
 
     The CLI passes the file's content and, optionally, an explicit format
-    (yaml, json, toml, env, ini, hcl, xml, properties).
+    (yaml, json, toml, env, ini, hcl, tfvars, xml, properties).
     """
     if fmt:
         name = _FORMAT_ALIASES.get(fmt.lower(), fmt.lower())
-        if name in ("json", "yaml", "toml", "xml", "ini", "kv", "hcl"):
+        if name in ("json", "yaml", "toml", "xml", "ini", "kv", "hcl", "tfvars"):
             return _parse_with(name, content, file_path)
     return load(content, file_path)

@@ -16,6 +16,7 @@ Formats and what a tree needs for them
   yaml, json     any tree
   toml           a table at the top; no null
   hcl            attributes and objects; strings are quoted (python-hcl2 writes them bare otherwise)
+  tfvars         Terraform variables: ``name = value`` lines of literal values, each keeping its type
   xml            elements; "@attrs" are attributes, "#text" the text of an element with children or attributes, a list
                  repeated elements; one root element (another is added when the tree has several: ``xml_root``)
   ini            sections from the first dotted segment of a key; a key with no dot is in [DEFAULT]
@@ -39,8 +40,8 @@ class Unrenderable(ValueError):
 
 @dataclass(frozen=True)
 class Format:
-    name: str           # what a rule calls it: yaml, json, toml, hcl, xml, ini, env, properties
-    family: str         # the parser that reads it: yaml, json, toml, hcl, xml, ini, kv
+    name: str           # what a rule calls it: yaml, json, toml, hcl, tfvars, xml, ini, env, properties
+    family: str         # the parser that reads it: yaml, json, toml, hcl, tfvars, xml, ini, kv
     suffix: str
     content_type: str
     text_only: bool     # every value comes back as text
@@ -51,6 +52,7 @@ TARGETS: dict[str, Format] = {f.name: f for f in (
     Format("json",       "json", ".json",       "application/json", False),
     Format("toml",       "toml", ".toml",       "application/toml", False),
     Format("hcl",        "hcl",  ".hcl",        "text/plain",       False),
+    Format("tfvars",     "tfvars", ".tfvars",   "text/plain",       False),
     Format("xml",        "xml",  ".xml",        "application/xml",  True),
     Format("ini",        "ini",  ".ini",        "text/plain",       True),
     Format("env",        "kv",   ".env",        "text/plain",       True),
@@ -61,7 +63,7 @@ _ALIASES = {"yml": "yaml", "dotenv": "env", "kv": "env", "cfg": "ini", "conf": "
 
 # What a file name's extension says its format is, for a name the rule gives (a file_pattern, a destination path).
 _BY_SUFFIX = {
-    ".yaml": "yaml", ".yml": "yaml", ".json": "json", ".toml": "toml", ".hcl": "hcl", ".tf": "hcl", ".xml": "xml",
+    ".yaml": "yaml", ".yml": "yaml", ".json": "json", ".toml": "toml", ".hcl": "hcl", ".tf": "hcl", ".tfvars": "tfvars", ".xml": "xml",
     ".ini": "ini", ".cfg": "ini", ".conf": "ini", ".env": "env", ".properties": "properties",
 }
 
@@ -83,8 +85,16 @@ def format_named_by(file_name: str) -> Format | None:
     return TARGETS[name] if name else None
 
 
+def agreeing(chosen: Format, named: Format) -> Format | None:
+    """The format to write when a rule asks for *chosen* and the file's name says *named*; None when they disagree.
+    ``hcl`` with a name ending in .tfvars is a .tfvars file, which is HCL."""
+    if chosen.name == named.name or (chosen.name, named.name) == ("hcl", "tfvars"):
+        return named
+    return None
+
+
 def source_format(content: str, file_path: str) -> str:
-    """The parser family that reads *file_path* (yaml, json, toml, hcl, xml, ini or kv)."""
+    """The parser family that reads *file_path* (yaml, json, toml, hcl, tfvars, xml, ini or kv)."""
     from app.parsers import loader
     return loader.format_of(content, file_path)
 
@@ -263,6 +273,60 @@ def _write_hcl(tree: Any, source_text: str, **_: Any) -> Rendered:
         raise Unrenderable(f"HCL cannot hold this tree: {exc}") from exc
 
 
+def _tfvars_string(text: str) -> str:
+    """A quoted HCL string that reads back as *text*: nothing in it is taken for a template."""
+    named = {"<N>": chr(92) + "n", "<R>": chr(92) + "r", "<T>": chr(92) + "t"}
+    out = []
+    for ch in text:
+        key = {10: "<N>", 13: "<R>", 9: "<T>"}.get(ord(ch))
+        if key:
+            out.append(named[key])
+        elif ch in ('"', chr(92)):
+            out.append(chr(92) + ch)
+        elif ord(ch) < 32 or ord(ch) == 127:
+            out.append(f"{chr(92)}u{ord(ch):04x}")
+        else:
+            out.append(ch)
+    return '"' + "".join(out).replace("${", "$${").replace("%{", "%%{") + '"'
+
+
+def _tfvars_value(value: Any, depth: int, path: str) -> str:
+    pad, inner = "  " * depth, "  " * (depth + 1)
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if value != value or value in (float("inf"), float("-inf")):
+            raise Unrenderable(f"{path} is {value}, which HCL has no literal for")
+        return repr(value)
+    if isinstance(value, dict):
+        if not value:
+            return "{}"
+        rows = [f"{inner}{k if _HCL_NAME.match(str(k)) else _tfvars_string(str(k))} = "
+                f"{_tfvars_value(v, depth + 1, f'{path}.{k}')}" for k, v in value.items()]
+        return "\n".join(["{", *rows, pad + "}"])
+    if isinstance(value, (list, tuple)):
+        if not value:
+            return "[]"
+        rows = [f"{inner}{_tfvars_value(v, depth + 1, f'{path}.{i}')}," for i, v in enumerate(value)]
+        return "\n".join(["[", *rows, pad + "]"])
+    return _tfvars_string(str(value))
+
+
+def _write_tfvars(tree: Any, source_text: str, **_: Any) -> Rendered:
+    if not isinstance(tree, dict):
+        raise Unrenderable("a .tfvars file is a list of variables; this one is not")
+    lines = []
+    for key, value in tree.items():
+        if not _HCL_NAME.match(str(key)):
+            raise Unrenderable(f"{key!r} is not a name a Terraform variable can have")
+        lines.append(f"{key} = {_tfvars_value(value, 0, str(key))}")
+    return Rendered("".join(line + "\n" for line in lines))
+
+
 _XML_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_.\-]*$")
 
 
@@ -345,6 +409,7 @@ def _write_kv(tree: Any, source_text: str, properties: bool = False, **_: Any) -
 
 _WRITERS: dict[str, Callable[..., Rendered]] = {
     "json": _write_json, "yaml": _write_yaml, "toml": _write_toml, "hcl": _write_hcl, "xml": _write_xml,
+    "tfvars": _write_tfvars,
     "ini": _write_ini, "env": _write_kv, "properties": lambda t, s, **kw: _write_kv(t, s, properties=True),
 }
 
@@ -355,8 +420,13 @@ def parse(text: str, fmt: Format | str, file_path: str = "") -> Any:
     """*text* parsed by the format's own parser. ValueError when it does not parse."""
     from app.parsers import loader
     family = fmt.family if isinstance(fmt, Format) else fmt
+    name = file_path or "file" + (fmt.suffix if isinstance(fmt, Format) else "")
     try:
-        tree = loader._parse_with(family, text, file_path or "file" + (fmt.suffix if isinstance(fmt, Format) else ""))
+        if family == "tfvars":      # what is read back must be tfvars: its fallback to key=value lines would hide that
+            from app.parsers import tfvars_parser
+            tree = tfvars_parser.parse(text, name, strict=True)
+        else:
+            tree = loader._parse_with(family, text, name)
     except Exception as exc:
         raise ValueError(f"does not parse as {family}: {exc}") from exc
     if tree is None:
@@ -401,7 +471,7 @@ def render(fmt: Format | str, tree: Any, *, source_family: str = "", source_text
     target_fmt = fmt if isinstance(fmt, Format) else TARGETS[fmt]
     if source_family == "hcl" and target_fmt.family != "hcl":
         tree = clean_hcl(tree)
-    if source_family in ("kv", "ini") and target_fmt.family in ("yaml", "json", "toml", "hcl", "xml"):
+    if source_family in ("kv", "ini") and target_fmt.family in ("yaml", "json", "toml", "hcl", "tfvars", "xml"):
         tree = nest(flat(tree))
     rendered = _WRITERS[target_fmt.name](tree, source_text, xml_root=xml_root)
 

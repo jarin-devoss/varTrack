@@ -41,9 +41,12 @@ def target_format(*, file_path: str, source_text: str, file_format: str | None =
     keep = formats.default_target(family, file_path)
     chosen = formats.target(file_format)
     named = formats.format_named_by(given_name) if given_name else None
-    if chosen is not None and named is not None and named.name != chosen.name:
-        raise formats.Unrenderable(
-            f"file_format is {chosen.name}, but the file name {given_name} says {named.name}: name one or the other")
+    if chosen is not None and named is not None:
+        agreed = formats.agreeing(chosen, named)
+        if agreed is None:
+            raise formats.Unrenderable(
+                f"file_format is {chosen.name}, but the file name {given_name} says {named.name}: name one or the other")
+        chosen = agreed
     if chosen is None:
         chosen = named
     return (chosen or keep), keep, family

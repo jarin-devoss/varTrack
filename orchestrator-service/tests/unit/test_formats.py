@@ -114,12 +114,76 @@ def test_a_format_that_is_not_one_is_a_value_error():
         formats.target("docx")
 
 
-def test_tfvars_is_not_a_name_for_hcl():
-    # A .tfvars file is read as key=value lines, so the quotes of its strings are not in its values; written as HCL
-    # from those values, the strings would come back different. A rule cannot ask for it.
-    with pytest.raises(ValueError, match="not a format varTrack writes"):
-        formats.target("tfvars")
-    assert formats.format_named_by("prod.tfvars") is None
+# ── Terraform variable files ──────────────────────────────────────────────────
+
+TFVARS = """# production
+region   = "us-east-1"
+replicas = 3
+offset   = -2
+ratio    = 0.5
+enabled  = true
+nothing  = null
+zones    = ["a", "b"]
+tags     = { team = "core", "cost.center" = 12 }
+motd     = "a\\nb \\"c\\" d\\\\e"
+literal  = "$${not.a.reference} %%{neither}"
+policy   = <<EOT
+line one
+line two
+EOT
+"""
+TFVARS_TREE = {
+    "region": "us-east-1", "replicas": 3, "offset": -2, "ratio": 0.5, "enabled": True, "nothing": None,
+    "zones": ["a", "b"], "tags": {"team": "core", "cost.center": 12}, "motd": 'a\nb "c" d\\e',
+    "literal": "${not.a.reference} %{neither}", "policy": "line one\nline two\n",
+}
+
+
+def test_tfvars_values_are_read_as_terraform_reads_them():
+    assert loader.load(TFVARS, "prod.tfvars") == TFVARS_TREE
+    assert loader.format_of(TFVARS, "prod.tfvars") == "tfvars"
+    assert formats.target("tfvars").suffix == formats.format_named_by("prod.tfvars").suffix == ".tfvars"
+
+
+def test_a_tfvars_that_is_not_terraform_syntax_is_still_read_as_key_value_lines():
+    assert loader.load("region=us-east-1\nsecret=s3cr3t\n", "prod.tfvars") == {"region": "us-east-1", "secret": "s3cr3t"}
+
+
+def test_a_changed_tfvars_is_written_as_terraform_syntax_with_its_types():
+    changed = {**TFVARS_TREE, "region": "eu-west-1", "password": 'x${y}"z'}
+    out = file_output(source_text=TFVARS, file_path="prod.tfvars", data=changed, flat_data=formats.flat(changed))
+    text = out.content.decode()
+    assert not out.copied and out.name == "prod.tfvars"
+    assert 'region = "eu-west-1"\n' in text and "replicas = 3\n" in text and "enabled = true\n" in text
+    assert 'password = "x$${y}\\"z"\n' in text      # not a template, whatever a secret holds
+    assert loader.load(text, "prod.tfvars") == changed
+
+
+def test_an_unchanged_tfvars_is_copied_as_it_is():
+    data = loader.load(TFVARS, "prod.tfvars")
+    out = file_output(source_text=TFVARS, file_path="prod.tfvars", data=data, flat_data=formats.flat(data))
+    assert out.copied and out.content.decode() == TFVARS
+
+
+def test_a_yaml_file_is_converted_into_a_tfvars():
+    src = "region: eu-west-1\ncount: 3\nzones: [a]\n"
+    data = loader.load(src, "app.yaml")
+    out = file_output(source_text=src, file_path="app.yaml", data=data, flat_data=formats.flat(data), file_format="tfvars")
+    assert out.name == "app.tfvars"
+    assert out.content.decode() == 'region = "eu-west-1"\ncount = 3\nzones = [\n  "a",\n]\n'
+
+
+def test_hcl_with_a_tfvars_name_is_a_tfvars():
+    src = "region: eu-west-1\n"
+    data = loader.load(src, "app.yaml")
+    out = file_output(source_text=src, file_path="app.yaml", data=data, flat_data=formats.flat(data),
+                      file_format="hcl", given_name="prod.tfvars")
+    assert out.fmt.name == "tfvars" and out.content.decode() == 'region = "eu-west-1"\n'
+
+
+def test_a_key_terraform_cannot_name_is_refused():
+    with pytest.raises(Unrenderable, match="not a name a Terraform variable can have"):
+        formats.render("tfvars", {"database.host": "x"}, source_family="yaml")
 
 
 @pytest.mark.parametrize("name,fmt", [("yml", "yaml"), (".json", "json"), ("TOML", "toml"), ("dotenv", "env"), ("cfg", "ini"), ("tf", "hcl")])
@@ -454,6 +518,7 @@ def test_the_secret_in_an_hcl_file_keeps_the_quotes_of_the_string_it_replaced():
 @pytest.mark.parametrize("name,text", [
     ("values.yaml", "replicaCount: 3\nenabled: false\n"),
     ("app.json", '{"replicaCount": 3, "enabled": false}\n'),
+    ("prod.tfvars", "replicaCount = 3\nenabled      = false\n"),
 ])
 def test_an_unchanged_file_of_scalars_is_written_as_it_is(name, text):
     parsed = loader.load(text, name)

@@ -5,8 +5,8 @@ Parse HashiCorp Configuration Language (HCL) files:
   .tf, .hcl
 
 Uses python-hcl2 when available; falls back to the kv_parser for
-simple  key = "value"  assignments. A .tfvars file does not come here: the
-detector reads it as key=value lines.
+simple  key = "value"  assignments. A .tfvars file does not come here: it
+holds literal values only and has its own parser (tfvars_parser.py).
 """
 from __future__ import annotations
 

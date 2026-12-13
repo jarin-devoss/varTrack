@@ -237,7 +237,7 @@ def _file_format_against_name(rule: dict, datasource: str, where: str, result: R
         name = rule.get("destination_template") or option("file_paths") or ""
     name = name[0] if isinstance(name, (list, tuple)) and name else name
     named = formats.format_named_by(str(name)) if name else None
-    if named and named.name != want.name:
+    if named and formats.agreeing(want, named) is None:
         result.errors.append(
             f"{where}: file_format is {want.name}, but the file name {name} says {named.name} (its extension is its format): "
             f"name the file for {want.name}, or leave file_format out and let the name say it")
