@@ -229,6 +229,12 @@ class RepoMirrors:
         found = proc.stdout.decode(errors="replace").split("\0", 2)
         return (found[0], found[1], found[2]) if len(found) == 3 else None
 
+    def commit_info(self, url: str, sha: str) -> tuple[str, str]:
+        """(first line of the message, author's name) of commit *sha*, which has to be in the mirror."""
+        proc = self._run(["--git-dir", str(self.path(url)), "log", "-1", "--format=%s%x00%an", sha])
+        subject, _, author = proc.stdout.decode(errors="replace").rstrip("\n").partition("\0")
+        return subject, author
+
     def written_by(self, url: str, sha: str, folder: str, lines: list[str]) -> list[str]:
         """The files of *folder* at *sha* that a commit holding every one of *lines* in its message changed."""
         git_dir = ["--git-dir", str(self.path(url))]

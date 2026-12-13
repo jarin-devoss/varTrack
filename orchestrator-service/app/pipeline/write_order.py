@@ -19,15 +19,23 @@ a newer commit that did not write a file is no reason to skip an older one that 
 It is written and read inside the target lock, so the check and the write are one step as far as another
 sync of the same place is concerned. It is written only once every file of the sync has been written: a sync
 that fails and rolls back leaves the earlier record as it was.
+
+A second record answers another question: does the place hold this file at this commit now? After a burst of
+pushes many syncs apply the same newest commit, and all but the first have nothing to do. It names the commit and
+the environment (two environments can share a place, and each writes its own slice of a file), and it is forgotten
+before anything writes the file, a hand sync (`vt sync`) included, and set again only when that write was a commit
+and the whole sync succeeded. So it never outlives what it says.
 """
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
 logger = logging.getLogger(__name__)
 
 KEY_PREFIX = "vt:written-commit:"
+APPLIED_PREFIX = "vt:applied-commit:"
 TTL_SECONDS = 90 * 24 * 3600      # renewed by every write: a place nobody has written for 90 days is forgotten
 
 
@@ -36,9 +44,44 @@ def _key(datasource: str, place: str, repo_url: str, file_path: str) -> str:
     return f"{KEY_PREFIX}{datasource}:{place}:{ledger.inventory_key(repo_url, file_path)}"
 
 
+def _applied_key(datasource: str, place: str, file_path: str) -> str:
+    # Without the repository: a hand sync of the file is recorded as "local", and it has to forget this too.
+    return f"{APPLIED_PREFIX}{datasource}:{place}:{file_path}"
+
+
+def _applied_value(repo_url: str, commit_sha: str, env: str) -> str:
+    from app.ui import ledger
+    return json.dumps([ledger.repo_name(repo_url), commit_sha, env])
+
+
 def _client() -> Any:
     from app.ui import ledger
     return ledger._redis()
+
+
+def is_applied(
+    *, datasource: str, place: str, repo_url: str, file_path: str, commit_sha: str, env: str, client: Any = None,
+) -> bool:
+    """Whether the place holds *env*'s version of the file at *commit_sha*, as the last sync that wrote it left it.
+    False whenever that cannot be told."""
+    from app.utils.git.mirror import is_commit_sha
+
+    if not is_commit_sha(commit_sha):
+        return False
+    try:
+        recorded = (client if client is not None else _client()).get(_applied_key(datasource, place, file_path))
+    except Exception as exc:
+        logger.debug("write order: what %s holds could not be read (%s); writing", file_path, exc)
+        return False
+    return recorded == _applied_value(repo_url, commit_sha, env)
+
+
+def forget_applied(*, datasource: str, place: str, file_path: str, client: Any = None) -> None:
+    """The file is about to be written: what the place holds is not known until the sync has succeeded."""
+    try:
+        (client if client is not None else _client()).delete(_applied_key(datasource, place, file_path))
+    except Exception as exc:
+        logger.debug("write order: the record of what %s holds could not be forgotten (%s)", file_path, exc)
 
 
 def newer_commit_written(
@@ -75,15 +118,17 @@ def newer_commit_written(
 
 
 def record_written(
-    *, datasource: str, place: str, repo_url: str, file_path: str, commit_sha: str, client: Any = None,
+    *, datasource: str, place: str, repo_url: str, file_path: str, commit_sha: str, env: str = "", client: Any = None,
 ) -> None:
-    """Remember that *commit_sha*'s version of the file is what the place holds now."""
+    """Remember that *commit_sha*'s version of the file is what the place holds now, for *env*."""
     from app.utils.git.mirror import is_commit_sha
 
     if not is_commit_sha(commit_sha):
         return
     try:
-        (client if client is not None else _client()).set(
-            _key(datasource, place, repo_url, file_path), commit_sha, ex=TTL_SECONDS)
+        redis = client if client is not None else _client()
+        redis.set(_key(datasource, place, repo_url, file_path), commit_sha, ex=TTL_SECONDS)
+        redis.set(_applied_key(datasource, place, file_path), _applied_value(repo_url, commit_sha, env),
+                  ex=TTL_SECONDS)
     except Exception as exc:
         logger.debug("write order: the commit written for %s could not be recorded (%s)", file_path, exc)

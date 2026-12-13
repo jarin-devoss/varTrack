@@ -9,6 +9,7 @@ from typing import Any, Iterable, Iterator
 
 from app.pipeline import write_order
 from app.pipeline.models import PayloadContext, ETLResult, SyncResult
+from app.pipeline.newest_commit import PUSH_TRIGGERS
 from app.pipeline.change_logger import emit_field_changes
 from app.tasks.payload import extract_prune_config
 from app.utils.enums.sync_mode import SyncMode, parse_sync_mode
@@ -589,7 +590,7 @@ def _record_written(written: list, datasource: str, rule_config: dict, tenant_id
                     commit_sha: str) -> None:
     for _ds, env, path, _snap, _res in written:
         write_order.record_written(datasource=datasource, place=place_of(datasource, rule_config, tenant_id, env),
-                                   repo_url=repo, file_path=path, commit_sha=commit_sha)
+                                   repo_url=repo, file_path=path, commit_sha=commit_sha, env=env)
 
 
 def _commits_once(sink: Any) -> bool:
@@ -717,6 +718,21 @@ def run_stage_sync(
                         _count(lambda m: m.inc_older_commit_skipped(datasource))
                         results.append(sync_result)
                         continue
+
+                    place = place_of(datasource, rule_config, tenant_id, etl_file.env)
+                    # A push whose commit is already applied (an earlier sync took the newest one) writes nothing. A
+                    # heal and a sync somebody starts write the same commit again: that is how they repair.
+                    if ctx.trigger in PUSH_TRIGGERS and write_order.is_applied(
+                            datasource=datasource, place=place, repo_url=repo, file_path=etl_file.file_path,
+                            commit_sha=ctx.commit_sha, env=etl_file.env):
+                        sync_result.status = "skipped"
+                        sync_result.sync_note = (f"skipped: {ctx.commit_sha[:12]} is already written to {etl_file.env} "
+                                                 f"(an earlier sync applied it)")
+                        logger.info("%s of %s: %s", etl_file.file_path, datasource, sync_result.sync_note)
+                        _count(lambda m: m.inc_same_commit_skipped(datasource))
+                        results.append(sync_result)
+                        continue
+                    write_order.forget_applied(datasource=datasource, place=place, file_path=etl_file.file_path)
 
                     # ── Strategy decision ─────────────────────────────────────────
                     sync_mode = _decide_sync_mode(len(etl_file.flat_data), configured_mode, compares_first)

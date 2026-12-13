@@ -274,3 +274,65 @@ def test_an_older_commit_is_counted_in_the_metrics(redis, history):
     with patch("app.monitoring.get_metrics", return_value=metrics):
         _sync(redis, history, A, _file())
     metrics.inc_older_commit_skipped.assert_called_once_with("mongo")
+
+
+# ── A push whose commit is applied already ───────────────────────────────────
+
+def _push(redis, history, commit, *files, trigger="webhook", sink=None):
+    sink = sink or MagicMock()
+    if not isinstance(sink.write.side_effect, list):
+        sink.write.return_value = {"written": 2, "pruned": 0}
+    ctx = PayloadContext(platform="gitea", repo_url=REPO, ref="refs/heads/main", branch="main", commit_sha=commit,
+                         tag=None, pr_number=None, rule_config={"mongo_uri": "mongodb://x", "database": "v"},
+                         parsed_payload={}, trigger=trigger)
+    with patch("app.pipeline.sinks.create_sink", return_value=sink), \
+            patch("app.pipeline.stage_sync.extract_prune_config", return_value=PruneConfig(enabled=False)), \
+            patch("app.pipeline.write_order._client", return_value=redis):
+        from app.pipeline.stage_sync import run_stage_sync
+        return run_stage_sync(ctx=ctx, etl=_etl(*files), datasource="mongo", tenant_id="acme", total_sources=1), sink
+
+
+@pytest.mark.parametrize("trigger", ["webhook", "git_poll"])
+def test_a_push_of_a_commit_already_written_writes_nothing(redis, history, trigger):
+    _push(redis, history, B, _file())
+    results, sink = _push(redis, history, B, _file(), trigger=trigger)
+    assert [r.status for r in results] == ["skipped"] and sink.write.call_count == 0
+    assert results[0].sync_note == f"skipped: {B[:12]} is already written to main (an earlier sync applied it)"
+
+
+@pytest.mark.parametrize("trigger", ["self_heal", "ui", "cli"])
+def test_a_heal_and_a_sync_somebody_starts_write_the_same_commit_again(redis, history, trigger):
+    _push(redis, history, B, _file())
+    results, sink = _push(redis, history, B, _file(), trigger=trigger)
+    assert [r.status for r in results] == ["ok"] and sink.write.call_count == 1
+
+
+def test_a_hand_sync_makes_the_next_push_of_the_commit_write_again(redis, history):
+    _push(redis, history, B, _file())
+    _push(redis, history, "cli-push", _file(), trigger="cli")    # vt sync put a local file there
+    results, sink = _push(redis, history, B, _file())            # the webhook of B, delivered again
+    assert [r.status for r in results] == ["ok"] and sink.write.call_count == 1
+
+
+def test_a_sync_that_fails_claims_nothing_about_what_is_there(redis, history):
+    _push(redis, history, B, _file("a.yaml"), _file("b.yaml"))
+    failing = MagicMock()
+    failing.write.side_effect = [{"written": 2, "pruned": 0}, RuntimeError("the store went away")]
+    _push(redis, history, C, _file("a.yaml"), _file("b.yaml"), sink=failing)
+    results, _ = _push(redis, history, B, _file("a.yaml"), _file("b.yaml"), trigger="webhook")
+    assert [r.status for r in results] == ["ok", "ok"]
+
+
+def test_environments_that_share_a_place_each_write_their_own_slice(redis, history):
+    with patch("app.pipeline.stage_sync.place_of", return_value="one-place"):
+        _push(redis, history, B, _file(env="staging"))
+        results, sink = _push(redis, history, B, _file(env="production"))     # develop fast-forwarded into main
+    assert [r.status for r in results] == ["ok"] and sink.write.call_count == 1
+
+
+def test_a_same_commit_skip_is_counted(redis, history):
+    _push(redis, history, B, _file())
+    metrics = MagicMock()
+    with patch("app.monitoring.get_metrics", return_value=metrics):
+        _push(redis, history, B, _file())
+    metrics.inc_same_commit_skipped.assert_called_once_with("mongo")

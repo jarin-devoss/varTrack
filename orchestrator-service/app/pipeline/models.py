@@ -17,6 +17,11 @@ class PayloadContext:
     # This run is a dry run: whatever started it (the UI's Dry run, `vt sync --dry-run`, the dry-run webhook) said
     # so. A rule has no say in it. @secret values are fetched and masked in the report; nothing is written.
     dry_run:        bool = False
+    # What started the sync (ledger.TRIGGER_HEADER: webhook, git_poll, self_heal, ui, cli).
+    trigger:        str = ""
+    # The commit the push named, when a newer one of its branch is applied instead (pipeline/newest_commit.py);
+    # commit_sha is then the applied one. "" when the pushed commit is the one applied.
+    pushed_sha:     str = ""
 
 @dataclass
 class ETLFile:
