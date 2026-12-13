@@ -14,7 +14,7 @@ written in (one sync at a time on a limited datasource, and an older commit neve
 Every suite waits for the task it started (GET /v1/tasks/{id}), never for the clock, and asserts what the
 task itself reports: its state, the files it synced, and the commit of the tenant's schema repository it
 validated against. A suite that cannot pass is a bug to fix, not to retry: the run exits 1 when any suite
-fails, and CI reads benchmark.json (27 suites, 0 failed, 0 skipped).
+fails, and CI reads benchmark.json (28 suites, 0 failed, 0 skipped).
 
 Outputs a benchmark JSON report to /results/benchmark.json.
 
@@ -2940,6 +2940,167 @@ def suite_27_limits_and_order(orchestrator, gitea, gitea_url, mongo_rules, docum
 
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Suite 28 — a Git repository as the sink
+# ─────────────────────────────────────────────────────────────────────────────
+#
+# config.cue's git-deploy datasource commits to vartrack-demo/deploy, which no rule reads. What a tool watching that
+# repository would see is checked there: the file, the one commit per sync, and what that commit says.
+
+DEPLOY_REPO = "deploy"
+GIT_BRANCHES = {"e2e-live": "e2e-git-live", "e2e-next": "e2e-git-next"}     # environment -> the branch that feeds it
+GIT_SOURCE = "e2e-git/settings.yaml"
+GIT_FILE = b"""# the checkout service
+replicas: 3
+debug: false
+hosts:
+  - a.internal
+  - b.internal
+image:
+  tag: "1.0"
+"""
+GIT_CHANGED = GIT_FILE.replace(b"replicas: 3", b"replicas: 5")
+GIT_SECRET = GIT_CHANGED + b'password: "@secret(secret/vartrack/configs#database.password)"\n'
+
+
+def _deploy_path(env: str) -> str:
+    return f"apps/checkout/{env}/settings.yaml"
+
+
+def _deploy_file(gitea: GiteaClient, env: str) -> bytes | None:
+    r = gitea._api("GET", f"/repos/{GITEA_ORG}/{DEPLOY_REPO}/contents/{_deploy_path(env)}", params={"ref": "main"})
+    return base64.b64decode(r.json()["content"]) if r.ok else None
+
+
+def _deploy_head(gitea: GiteaClient) -> dict:
+    """The tip of the deploy repository's main: {sha, message, author, parents}."""
+    sha = gitea.get_head_sha(DEPLOY_REPO)
+    r = gitea._api("GET", f"/repos/{GITEA_ORG}/{DEPLOY_REPO}/git/commits/{sha}")
+    r.raise_for_status()
+    body = r.json()
+    return {"sha": sha, "message": body["commit"]["message"], "author": body["commit"]["author"]["name"],
+            "parents": [p["sha"] for p in body["parents"]]}
+
+
+def suite_28_git_sink(orchestrator, gitea, gitea_url, git_rules):
+    """A Git sink commits a rule's file into a folder of another repository: the bytes Git has, one commit per sync and
+    environment, no commit when nothing changed, never a secret. An edit made there reads as drift, naming who made it,
+    and the next sync puts the file back."""
+    result = SuiteResult(28, "A Git repository is a sink: one commit per sync, and never a secret",
+                         "15_git_sink.json", git_rules[0]["datasource"])
+    banner("Suite 28: a Git repository as the sink")
+    datasource = git_rules[0]["datasource"]
+    tenant = git_rules[0].get("tenant_id", DEMO_TENANT)
+
+    def push(env: str, content: bytes) -> tuple[str, TaskOutcome | None]:
+        sha = gitea.push_file_on(CONFIG_REPO, GIT_SOURCE, content, f"e2e: git sink, {env}", GIT_BRANCHES[env])
+        return sha, sync(env, sha)
+
+    def sync(env: str, sha: str) -> TaskOutcome | None:
+        task_id = trigger_push(orchestrator, datasource, GIT_BRANCHES[env], sha, gitea_url, [GIT_SOURCE])
+        result.add_check(f"{env}: push accepted", task_id is not None, str(task_id))
+        if not task_id:
+            return None
+        result.task_id = task_id
+        return wait_for_task(orchestrator, task_id)
+
+    try:
+        for env, branch in GIT_BRANCHES.items():
+            gitea.delete_branch(CONFIG_REPO, branch)
+            gitea.ensure_branch(CONFIG_REPO, branch)
+            gitea.delete_file_on(DEPLOY_REPO, _deploy_path(env), "e2e: start empty", "main")
+            _forget_let_go_target(datasource, env, tenant)
+        result.schema_commit = gitea.push_bundle(git_rules)
+        warmed = warm_schema(orchestrator, tenant)
+        result.add_check("Schema registry warmed at the pushed commit",
+                         warmed["schema_commit"] == result.schema_commit and warmed["rules_loaded"] > 0,
+                         f"rules={warmed['rules_loaded']} holds={warmed['schema_commit'][:12] or '(none)'} "
+                         f"pushed={result.schema_commit[:12]}")
+
+        # ── The first sync: the file as Git has it, in one commit that says where it came from ──
+        before = _deploy_head(gitea)
+        sha, first = push("e2e-live", GIT_FILE)
+        if first:
+            check_synced(result, first, "first: ")
+        head = _deploy_head(gitea)
+        result.add_check("first: the deploy repository holds the file byte for byte, comments and types kept",
+                         _deploy_file(gitea, "e2e-live") == GIT_FILE, str(_deploy_file(gitea, "e2e-live"))[:200])
+        result.add_check("first: exactly one commit was added", head["parents"] == [before["sha"]], str(head["parents"]))
+        subject = head["message"].splitlines()[0]
+        result.add_check("first: the commit names the rule, the environment and the source commit",
+                         subject.startswith(f"varTrack: gitea/{datasource} e2e-live from ")
+                         and subject.endswith(f"demo-configs@{sha[:7]}"), subject)
+        lines = head["message"].splitlines()
+        result.add_check("first: the commit carries varTrack's trailers",
+                         f"Vartrack-Rule: gitea/{datasource}" in lines and f"Vartrack-Tenant: {tenant}" in lines,
+                         head["message"][-200:])
+        result.add_check("first: the author is varTrack", head["author"] == "varTrack", head["author"])
+
+        # ── The same commit again: nothing to commit ──
+        again = sync("e2e-live", sha)
+        result.add_check("unchanged: the task finished SUCCEEDED", bool(again) and again.state == "SUCCEEDED",
+                         again.said() if again else "no task")
+        result.add_check("unchanged: no commit was made", _deploy_head(gitea)["sha"] == head["sha"], "")
+
+        # ── A change, and a second environment ──
+        changed_sha, changed = push("e2e-live", GIT_CHANGED)
+        if changed:
+            check_synced(result, changed, "change: ")
+        second = _deploy_head(gitea)
+        result.add_check("change: exactly one commit on top of the first", second["parents"] == [head["sha"]],
+                         str(second["parents"]))
+        result.add_check("change: the file holds the new value", _deploy_file(gitea, "e2e-live") == GIT_CHANGED, "")
+        _, other = push("e2e-next", GIT_FILE)
+        if other:
+            check_synced(result, other, "second environment: ")
+        result.add_check("second environment: its own folder, and the first is untouched",
+                         _deploy_file(gitea, "e2e-next") == GIT_FILE and _deploy_file(gitea, "e2e-live") == GIT_CHANGED, "")
+
+        # ── A person edits the deploy repository ──
+        edited = GIT_CHANGED.replace(b"replicas: 5", b"replicas: 9")
+        gitea.push_file_on(DEPLOY_REPO, _deploy_path("e2e-live"), edited, "scale up by hand", "main")
+        session = ui_session(orchestrator, gitea_url)
+        time.sleep(3)       # longer than the stack's UI_COMPARE_TTL_SECONDS
+        state = _drift_of(session, orchestrator, datasource, "e2e-live")
+        result.add_check("hand edit: the environment reads drifted", state == "drifted", state)
+        resp = session.get(f"{orchestrator}/v1/ui/rules/gitea/{datasource}/targets/e2e-live/keys", timeout=40)
+        keys = resp.json() if resp.ok else {}
+        entries = keys.get("keys", keys) if isinstance(keys, dict) else keys
+        replicas = next((e for e in entries if isinstance(e, dict) and e.get("key") == "replicas"), {})
+        result.add_check("hand edit: the changed key says someone else changed it",
+                         replicas.get("state") == "drifted" and "not by varTrack" in str(replicas.get("reason")),
+                         f"{resp.status_code} {replicas}"[:240])
+        restored = sync("e2e-live", changed_sha)
+        result.add_check("hand edit: syncing again puts Git's value back",
+                         bool(restored) and restored.state == "SUCCEEDED" and _deploy_file(gitea, "e2e-live") == GIT_CHANGED,
+                         restored.said() if restored else "no task")
+
+        # ── A secret is never committed ──
+        held = _deploy_head(gitea)["sha"]
+        _, secret = push("e2e-live", GIT_SECRET)
+        if secret:
+            check_rejected(result, secret, "has secrets in it", "secret: ")
+        result.add_check("secret: nothing was committed", _deploy_head(gitea)["sha"] == held, "")
+        result.add_check("secret: the deploy repository still holds the file without it",
+                         _deploy_file(gitea, "e2e-live") == GIT_CHANGED, "")
+
+        result.finish("pass" if all(c["passed"] for c in result.checks) else "fail")
+    except Exception as exc:
+        result.error = traceback.format_exc()
+        err(f"Suite 28 raised exception: {exc}")
+        result.finish("fail")
+    finally:
+        try:
+            for branch in GIT_BRANCHES.values():
+                gitea.delete_branch(CONFIG_REPO, branch)
+        except Exception:
+            pass
+
+    colour_code = colour.GREEN if result.status == "pass" else colour.RED
+    print(f"\n  {colour_code}→ Suite 28 {result.status.upper()} ({result.duration_ms:.0f} ms){colour.NC}")
+    return result
+
+
 def load_settings(settings_dir: str) -> dict[str, list[dict]]:
     p = Path(settings_dir)
     result = {}
@@ -2970,7 +3131,7 @@ def main() -> None:
 
     gitea = GiteaClient(args.gitea, args.gitea_user, args.gitea_pass)
 
-    banner("VarTrack E2E Test Runner — 27 Suites / 8 Sinks + CUE + Vault")
+    banner("VarTrack E2E Test Runner — 28 Suites / 9 Sinks + CUE + Vault")
     run_started = datetime.now(timezone.utc).isoformat()
     global_t0 = time.monotonic()
 
@@ -2991,6 +3152,7 @@ def main() -> None:
     vault_mongo = s.get("09_vault_mongo.json",      [{}])
     cue_strict  = s.get("10_cue_strict_mongo.json", [{}])
     dual_mongo  = s.get("11_dual_mongo_secret.json", [{}, {}])
+    git_sink    = s.get("15_git_sink.json",          [{}])
 
     # Push CUE validation schema to Gitea schemas repo (used by suites 13-15).
     cue_schema_path = Path("/e2e/schemas/cue/app-settings.yaml.cue")
@@ -3068,6 +3230,9 @@ def main() -> None:
 
     # ── Sync limits, and the order commits are written in (27) ────────────────────────────────────────────────
     results.append(suite_27_limits_and_order(args.orchestrator, gitea, args.gitea, mongo_doc, mongo_docs))
+
+    # ── A Git repository as the sink (28) ─────────────────────────────────────
+    results.append(suite_28_git_sink(args.orchestrator, gitea, args.gitea, git_sink))
 
     # ── Summary ───────────────────────────────────────────────────────────────
     total_ms   = (time.monotonic() - global_t0) * 1000
