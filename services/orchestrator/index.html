@@ -2160,6 +2160,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-scheduler-and-the-git-poll" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The scheduler and the Git poll
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#environment-variables" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2502,6 +2513,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-scheduler-and-the-git-poll" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The scheduler and the Git poll
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#environment-variables" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2604,6 +2626,9 @@
 </span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>
 </span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="c1"># Celery worker (separate terminal)</span>
 </span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a>python<span class="w"> </span>-m<span class="w"> </span>app.worker
+</span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>
+</span><span id="__span-1-10"><a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="c1"># The scheduler, one per deployment (separate terminal)</span>
+</span><span id="__span-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a>python<span class="w"> </span>-m<span class="w"> </span>app.scheduler
 </span></code></pre></div>
 <p><code>python -m app.worker</code> serves the <code>webhooks</code>, <code>sync</code> and <code>schema</code> queues. How many syncs it runs at once is <code>workers.concurrency</code> in <code>config.cue</code> (default 4); <code>VARTRACK_WORKER_CONCURRENCY</code> or <code>--concurrency 8</code> gives this machine another number. See <a href="../../configuration/bundle/#workers"><code>workers</code></a>.</p>
 <h3 id="with-docker">With Docker<a class="headerlink" href="#with-docker" title="Permanent link">&para;</a></h3>
@@ -2621,7 +2646,48 @@
 </span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="w">  </span>-v<span class="w"> </span>./config.cue:/config.cue:ro<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="w">  </span>jarin-devoss/orchestrator-service:latest<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-2-14"><a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a><span class="w">  </span>python<span class="w"> </span>-m<span class="w"> </span>app.worker
+</span><span id="__span-2-15"><a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a>
+</span><span id="__span-2-16"><a id="__codelineno-2-16" name="__codelineno-2-16" href="#__codelineno-2-16"></a><span class="c1"># The scheduler: one container, it needs no port</span>
+</span><span id="__span-2-17"><a id="__codelineno-2-17" name="__codelineno-2-17" href="#__codelineno-2-17"></a>docker<span class="w"> </span>run<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-2-18"><a id="__codelineno-2-18" name="__codelineno-2-18" href="#__codelineno-2-18"></a><span class="w">  </span>-e<span class="w"> </span><span class="nv">CONFIG_PATH</span><span class="o">=</span>/config.cue<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-2-19"><a id="__codelineno-2-19" name="__codelineno-2-19" href="#__codelineno-2-19"></a><span class="w">  </span>-v<span class="w"> </span>./config.cue:/config.cue:ro<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-2-20"><a id="__codelineno-2-20" name="__codelineno-2-20" href="#__codelineno-2-20"></a><span class="w">  </span>jarin-devoss/orchestrator-service:latest<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-2-21"><a id="__codelineno-2-21" name="__codelineno-2-21" href="#__codelineno-2-21"></a><span class="w">  </span>python<span class="w"> </span>-m<span class="w"> </span>app.scheduler
 </span></code></pre></div>
+<hr />
+<h2 id="the-scheduler-and-the-git-poll">The scheduler and the Git poll<a class="headerlink" href="#the-scheduler-and-the-git-poll" title="Permanent link">&para;</a></h2>
+<p>A push reaches varTrack as a webhook, and a webhook can be lost: the Git server gave up, the gateway was down, the message
+was dropped. Nothing else says the branch moved, so the sink would stay behind until the next push. The <strong>Git poll</strong> finds
+these pushes. Every <code>GIT_POLL_INTERVAL</code> (default <code>3m</code>) it asks each repository for its branch heads, compares them with
+the commit varTrack last wrote, and syncs a branch that moved as its push would have.</p>
+<p><strong>The scheduler</strong> (<code>python -m app.scheduler</code>) only queues the pass; a worker runs it, and the syncs it finds run on the
+<code>webhooks</code> queue like any other push. Run one. It is its own process because workers are scaled, and each would schedule
+passes of its own. A second scheduler does no harm, since one pass runs an interval however many ask, and each logs that
+it sees the other. The compose files start it. <code>GIT_POLL_INTERVAL=0</code> turns the poll off; <code>90s</code>, <code>3m</code>, <code>1h</code> or a number
+of seconds set it.</p>
+<p><strong>What a pass looks at</strong> is what was written before:</p>
+<ul>
+<li>every environment that a sync has written, of every rule that is not suspended</li>
+<li>the branches that feed it, as <code>config.cue</code> and the tenant's <code>bundle.json</code> map them; a branch that only a repository's
+  own <code>vartrack.json</code> maps is not polled</li>
+<li>where two branches feed one environment, only the one it was last written from, so the poll never puts one branch's
+  content over the other's</li>
+<li>not tags or pull requests, and not a deleted branch: what it wrote stays</li>
+<li>not a branch or environment never synced: its first sync still needs a push or the web UI's <em>Sync</em></li>
+</ul>
+<p>One <code>git ls-remote</code> per repository and credential answers for all its branches; nothing is fetched unless a branch moved.
+The sync it queues is checked like a push (the repository and tenant the rule allows, <code>suspend</code>, the schema), shows in
+the web UI as <strong>Git poll</strong> with a <strong>Push found</strong> event, and counts in <code>orch_git_poll_behind_total</code>.</p>
+<p><strong>What it does not sync again.</strong> A head being synced, or already synced, is left alone. So is one that failed for a
+reason another try will not change, such as a file that does not parse or fails its schema, or a sink that refuses it:
+it is tried again with the next commit, or once the rule or the schemas change. A passing failure (a sink or the Git
+server not reached, a lock, a slot that never came) is tried again on the next pass. A sync queued and never finished is
+tried again after 15 minutes, or three intervals if that is longer.</p>
+<p><strong>The poll is not drift detection.</strong> It finds commits, not values changed in the sink by hand; the
+<a href="../watcher/">watcher</a> finds those, on rules with <code>self_heal</code>.</p>
+<p><strong>When it stops.</strong> The orchestrator's <code>/health/readiness</code> lists <code>scheduler</code> under <code>degraded</code> once no pass has run for
+three intervals (<code>no Git poll for 9 min</code>). It stays ready, since pushes still sync. The metrics and an alert are in
+<a href="../../operations/monitoring/">Monitoring</a>.</p>
 <hr />
 <h2 id="environment-variables">Environment variables<a class="headerlink" href="#environment-variables" title="Permanent link">&para;</a></h2>
 <table>
@@ -2672,6 +2738,11 @@
 <td><code>GRPC_PORT</code></td>
 <td><code>50051</code></td>
 <td>gRPC listen port</td>
+</tr>
+<tr>
+<td><code>GIT_POLL_INTERVAL</code></td>
+<td><code>3m</code></td>
+<td>Scheduler only: how often the <a href="#the-scheduler-and-the-git-poll">Git poll</a> runs; <code>0</code> is off</td>
 </tr>
 <tr>
 <td><code>UI_DEFAULT_TENANT</code></td>

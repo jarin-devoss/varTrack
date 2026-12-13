@@ -2549,7 +2549,8 @@ varTrack and no <a href="../../sinks/git/">Git sink</a>:</p>
   <code>kind: Secret</code>.</li>
 </ul>
 <h2 id="when-flux-picks-up-a-change">When Flux picks up a change<a class="headerlink" href="#when-flux-picks-up-a-change" title="Permanent link">&para;</a></h2>
-<p>Flux reads the ConfigMap each time it reconciles, so a change is applied within the Kustomization's <code>interval</code>.</p>
+<p>Flux reads the ConfigMap each time it reconciles, so a change is applied within the Kustomization's <code>interval</code>.
+varTrack does not rewrite a ConfigMap whose data is unchanged, so a push that changes nothing wakes nothing.</p>
 <p>Flux can also reconcile as soon as a ConfigMap changes, for objects labelled <code>reconcile.fluxcd.io/watch: Enabled</code>.
 Don't add that label by hand: varTrack replaces the ConfigMap's labels on each write, so it would be lost. To react at
 once, start the kustomize-controller with <code>--watch-configs-label-selector=owner!=helm</code>, which watches every ConfigMap

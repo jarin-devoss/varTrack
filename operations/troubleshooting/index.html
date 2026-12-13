@@ -2027,6 +2027,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#a-sync-succeeded-and-no-new-helm-revision-appeared" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A sync succeeded and no new Helm revision appeared
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#keys-were-not-pruned" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2526,6 +2537,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#a-sync-succeeded-and-no-new-helm-revision-appeared" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A sync succeeded and no new Helm revision appeared
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#keys-were-not-pruned" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2700,7 +2722,7 @@ example which branch rule chose a sync's environment (<code>env_resolve via=bran
 <li><strong>The rule is suspended.</strong> The worker logs <code>process_webhook task=…: &lt;datasource&gt; is suspended — webhook skipped</code>.</li>
 <li><strong>The pushed files are not the rule's.</strong> A rule syncs only the file it names: <code>file_name</code>, or
   the <code>file_path_map</code> paths. A push that touched other files does not sync them.
-  <code>file_name=… not found in …</code> means the file is not at that path in the pushed commit.</li>
+  <code>file_name=… not found in …</code> means the file is not at that path in the commit the sync read.</li>
 <li><strong>The <code>vartrack</code> section is missing.</strong> With the default <code>root_key</code>, a file that has a
   <code>vartrack</code> key syncs only that section; <code>root_key=… not found in …, skipping</code> means the
   <code>root_key</code> set is not in the file.</li>
@@ -2755,9 +2777,34 @@ There is no <code>default</code> environment. See <a href="../../concepts/enviro
 <td>Restore Redis</td>
 </tr>
 <tr>
+<td>a push was not synced and the Git server shows its delivery failed</td>
+<td>The webhook was lost. The <a href="../../services/orchestrator/#the-scheduler-and-the-git-poll">Git poll</a> syncs the branch within <code>GIT_POLL_INTERVAL</code> (<code>3m</code>)</td>
+<td>Check that the scheduler runs (<code>/health/readiness</code> names it when it does not) and fix the webhook</td>
+</tr>
+<tr>
+<td>a branch stays behind and the scheduler logs <code>failed heads held back</code></td>
+<td>The last sync of the newest commit failed for a reason another try will not change, so the Git poll leaves it</td>
+<td>Fix what the failed task names and push again, or use the web UI's <em>Sync</em></td>
+</tr>
+<tr>
 <td>a file's note <code>skipped: commit &lt;new&gt; is newer than &lt;old&gt; and is already written to &lt;env&gt;</code></td>
 <td>Not an error. The syncs of two pushes ran in the other order, and the older commit's was not allowed to overwrite the newer one's. The task is a success and the store holds the newer commit's values</td>
 <td>Nothing: push again only if the newer commit is not the one you want</td>
+</tr>
+<tr>
+<td>a task's note <em>nothing to do: <commit> is already applied</em>, or a file's <code>skipped: &lt;commit&gt; is already written to &lt;env&gt; (an earlier sync applied it)</code></td>
+<td>Not an error. A push applies the branch's <a href="../../concepts/#a-push-applies-the-newest-commit-of-its-branch">newest commit</a>, and an earlier sync had applied it: the next push of a burst, or a webhook delivered twice</td>
+<td>To write it again (a rotated secret, a changed datasource block, a store someone emptied), use the web UI's <em>Sync</em></td>
+</tr>
+<tr>
+<td><em>Applied the newest commit of <branch>, <commit> (the push was <commit>)</em></td>
+<td>The branch had moved on when the sync ran</td>
+<td>Nothing; <code>apply_commit: "PUSHED"</code> on the rule applies each pushed commit instead</td>
+</tr>
+<tr>
+<td>a task's note <em>could not ask for the newest commit of <branch>: …; applied the pushed commit</em></td>
+<td>The Git server did not answer <code>git ls-remote</code>, or the two commits could not be compared</td>
+<td>Check that the orchestrator reaches the Git server and that the platform's <code>token</code> still works</td>
 </tr>
 <tr>
 <td><code>git unavailable: cannot read &lt;repo&gt; at &lt;ref&gt;: …</code></td>
@@ -2948,6 +2995,10 @@ TTL</code>, and clones are refetched only after <code>SCHEMA_TTL_SECONDS</code>.
 <a href="../../configuration/rule-options/">Rule options</a> lists which file may set which option, and
 <code>vt validate-config</code> reports all of the above before a push.</p>
 <hr />
+<h2 id="a-sync-succeeded-and-no-new-helm-revision-appeared">A sync succeeded and no new Helm revision appeared<a class="headerlink" href="#a-sync-succeeded-and-no-new-helm-revision-appeared" title="Permanent link">&para;</a></h2>
+<p>The release already was what the sync would make it, and the task says <em>release … left at revision N</em>
+(<a href="../../sinks/helm/#unchanged-releases">unchanged releases</a>). The same goes for a ConfigMap and a Linux file, whose
+<code>post_write_commands</code> do not run. To write anyway, tick <strong>Write even if nothing changed</strong> in the <em>Sync</em> panel.</p>
 <h2 id="keys-were-not-pruned">Keys were not pruned<a class="headerlink" href="#keys-were-not-pruned" title="Permanent link">&para;</a></h2>
 <table>
 <thead>

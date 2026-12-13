@@ -2597,11 +2597,26 @@ removal):</p>
   repository's <code>vartrack.json</code>, then <code>force</code>. A <code>bundle.json</code> holds only what it changes;
   options only <code>config.cue</code> sets are dropped from it with a warning. See
   <a href="../../configuration/">Configuration files</a>.</li>
-<li><strong>Files are read at the pushed commit</strong>, from a bare mirror per repository under
+<li><strong>A push applies the newest commit of its branch</strong>, asked of the Git server when the sync runs, so a queued or late
+  webhook writes what the branch holds now, and pushes that arrive together are written once. To apply every pushed
+  commit in turn, set <code>apply_commit: "PUSHED"</code> on the rule.</li>
+<li><strong>A webhook delivered twice writes once.</strong> To write a commit again (a rotated secret, a store someone emptied), use the
+  web UI's <em>Sync</em>, not a redelivery.</li>
+<li><strong>Files are read from a commit</strong>, never from a branch that may move while they are read, from a bare mirror per
+  repository under
   <code>GIT_CACHE_DIR</code>; a push that lands while a sync runs no longer changes what that sync
   reads. Give the API and the workers the same <code>GIT_CACHE_DIR</code> volume. The temporary
   <code>vt_gitcache_*</code> directories older versions left are removed at startup.</li>
-<li><strong><code>GIT_SMART_REPAIR</code> compares content on every sink.</strong> On MongoDB with a document strategy it used to compare only the commit a document was stamped with, so a document edited in MongoDB was not written back by a heal; it now is. Redis, ZooKeeper, S3, a Linux file, a ConfigMap and Helm used to write everything in this mode and now write only what differs.- <strong>Prune is an inventory diff</strong>, once per environment: it deletes the keys varTrack wrote
+<li><strong><code>GIT_SMART_REPAIR</code> compares content on every sink.</strong> On MongoDB with a document strategy it used to compare only the commit a document was stamped with, so a document edited in MongoDB was not written back by a heal; it now is. Redis, ZooKeeper, S3, a Linux file, a ConfigMap and Helm used to write everything in this mode and now write only what differs.</li>
+<li><strong>A lost webhook is found.</strong> The compose files start a new service, the scheduler (<code>python -m app.scheduler</code>), which
+  runs the <a href="../../services/orchestrator/#the-scheduler-and-the-git-poll">Git poll</a> every <code>GIT_POLL_INTERVAL</code> (<code>3m</code>, <code>0</code>
+  is off). If you deploy the services yourself, run one. The five-minute re-sync that <code>celery beat</code>, started by hand,
+  used to queue is gone: beat now runs the Git poll, and drift is healed by the watcher.</li>
+<li><strong>A sync that changes nothing does not rewrite a Helm release, a ConfigMap or a Linux file</strong>, at any size in <code>AUTO</code>:
+  no new release revision, no <code>post_write_commands</code>. The first sync of each Helm release after the upgrade still makes
+  a revision, because there is no record yet of how the release was applied. <code>sync_mode: "GIT_UPSERT_ALL"</code> keeps the
+  old behaviour.</li>
+<li><strong>Prune is an inventory diff</strong>, once per environment: it deletes the keys varTrack wrote
   before that no file of the environment holds any more, keeps a key something else changed
   (<code>PruneSkipped</code>), and never deletes a key another target holds in the same key space
   (<code>SharedKeySpace</code>). Targets synced before the upgrade are matched by their rules until

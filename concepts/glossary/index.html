@@ -2388,7 +2388,8 @@ document strategy, the JSON structure of Redis).</dd>
 Two targets with the same key space write the same keys; prune never
 deletes a key another target still holds there.</dd>
 <dt><strong>Sync</strong></dt>
-<dd>One run that reads the pushed files at the pushed commit, validates them, and writes them
+<dd>One run that reads the rule's files at the newest commit of the pushed branch (the pushed commit with <code>apply_commit: PUSHED</code>, and for tags and pull requests),
+validates them, and writes them
 to the datasource: started by a push, by <code>vt sync</code>, by the web UI, or by self-heal. Each
 sync is a <strong>task</strong>.</dd>
 <dt><strong>Prune</strong></dt>

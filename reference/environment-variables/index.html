@@ -2523,6 +2523,11 @@ the directories above its code).</p>
 <td><code>production</code> checks webhook signatures and replays and requires TLS. <strong>Any other value skips both checks</strong></td>
 </tr>
 <tr>
+<td><code>VARTRACK_ALLOW_DEGRADED</code></td>
+<td>—</td>
+<td>Comma-separated weaker modes the operator accepts. The gateway takes <code>nonce_store</code> (replay protection in-process instead of Redis; refused in production). Logged when taken and listed by <code>/health/readiness</code> while on</td>
+</tr>
+<tr>
 <td><code>LOG_LEVEL</code></td>
 <td><code>INFO</code></td>
 <td><code>DEBUG</code>, <code>INFO</code>, <code>WARN</code>, <code>ERROR</code></td>
@@ -2628,6 +2633,11 @@ not in the environment — see <a href="../../operations/high-availability/#gate
 <td><code>production</code> turns mTLS on unless <code>MTLS_ENABLED</code> says otherwise</td>
 </tr>
 <tr>
+<td><code>VARTRACK_ALLOW_DEGRADED</code></td>
+<td>—</td>
+<td>Comma-separated weaker modes the operator accepts: <code>config</code> (start on environment variables when <code>config.cue</code> cannot be read), <code>tls</code> (no TLS when there is no certificate; refused in production), <code>schema_validation</code> (write files unvalidated when the <code>cue</code> program is missing). Each is logged when taken and listed by <code>/health/readiness</code> while on. Without it, none of these is ever a fallback: the service stops, or the request fails</td>
+</tr>
+<tr>
 <td><code>LOG_LEVEL</code></td>
 <td><code>INFO</code></td>
 <td></td>
@@ -2726,6 +2736,11 @@ not in the environment — see <a href="../../operations/high-availability/#gate
 <td><code>SCHEMA_TTL_SECONDS</code></td>
 <td><code>300</code></td>
 <td>How often a schema repository is refreshed</td>
+</tr>
+<tr>
+<td><code>GIT_POLL_INTERVAL</code></td>
+<td><code>3m</code></td>
+<td>Scheduler only. How often the <a href="../../services/orchestrator/#the-scheduler-and-the-git-poll">Git poll</a> asks each repository for its branch heads, to sync a push whose webhook was lost. <code>90s</code>, <code>3m</code>, <code>1h</code> or a number of seconds; <code>0</code> turns it off</td>
 </tr>
 <tr>
 <td><code>SCHEMA_WARM_TIMEOUT</code></td>
@@ -2890,11 +2905,6 @@ not in the environment — see <a href="../../operations/high-availability/#gate
 <td><code>APP_ENV</code></td>
 <td><code>development</code></td>
 <td><code>production</code> requires the TLS files below</td>
-</tr>
-<tr>
-<td><code>VARTRACK_ALLOW_DEGRADED</code></td>
-<td>—</td>
-<td>Comma-separated weaker modes the operator accepts: <code>config</code> (start on environment variables when <code>config.cue</code> cannot be read), <code>nonce_store</code> (replay protection in-process instead of Redis), <code>tls</code> (no TLS when there is no certificate), <code>schema_validation</code> (write files unvalidated when the <code>cue</code> program is missing). Each is logged when taken and listed by <code>/health/readiness</code> while on. <code>nonce_store</code> and <code>tls</code> are refused in production. Without it, none of these is ever a fallback: the service stops, or the request fails</td>
 </tr>
 <tr>
 <td><code>LOG_LEVEL</code></td>

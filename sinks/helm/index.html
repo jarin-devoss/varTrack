@@ -1734,6 +1734,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#unchanged-releases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unchanged releases
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#drift-detection" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2506,6 +2517,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#unchanged-releases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unchanged releases
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#drift-detection" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2664,6 +2686,27 @@
 </span><span id="__span-6-10"><a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a>  }
 </span><span id="__span-6-11"><a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a>}]
 </span></code></pre></div>
+<hr />
+<h2 id="unchanged-releases">Unchanged releases<a class="headerlink" href="#unchanged-releases" title="Permanent link">&para;</a></h2>
+<p>A sync that would change nothing leaves the release at its revision, so a push to a file the release does not take its
+values from, a second delivery of a webhook or a heal that finds the values in place adds nothing to <code>helm history</code>.
+The task says <em>release myapp-production left at revision 7</em>.</p>
+<p>The release is upgraded when any of these is true:</p>
+<ul>
+<li>it is not installed;</li>
+<li>its last revision is not <code>deployed</code> (a failed or pending upgrade);</li>
+<li>it is on another chart: the <code>chart_version</code> pinned as an exact version, or the version in a local chart's
+  <code>Chart.yaml</code>;</li>
+<li>varTrack applied it differently last time: another chart, repository, strategy, flag, namespace or cluster, or a
+  file of a local chart changed. A digest of these is kept in Redis after each upgrade that succeeded, for 90 days;
+  with no record the release is upgraded;</li>
+<li>its values differ from Git's. With <code>VALUES_ONLY</code> only the values varTrack sets are compared.</li>
+</ul>
+<p>If the release cannot be read, it is upgraded, and the file's result says why.</p>
+<p>A remote chart whose <code>chart_version</code> is unset or a range (<code>^1.2</code>) is not checked against the repository: a newer chart
+published there does not by itself upgrade the release. Pin an exact version and change it to roll a chart out.</p>
+<p>To upgrade anyway, tick <strong>Write even if nothing changed</strong> in the web UI's <em>Sync</em> panel, or set
+<code>sync_mode: "GIT_UPSERT_ALL"</code> on the rule to upgrade on every sync.</p>
 <hr />
 <h2 id="drift-detection">Drift detection<a class="headerlink" href="#drift-detection" title="Permanent link">&para;</a></h2>
 <p>The watcher asks the orchestrator each poll; the orchestrator reads the release's current values and compares them with what it last synced from Git — a changed or missing key is drift (<a href="../../concepts/drift-detection/">Drift Detection</a>).</p>

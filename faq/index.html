@@ -2677,8 +2677,8 @@ leader election.</p>
 <p>At the next refresh of the tenant's schema repository: every <code>SCHEMA_TTL_SECONDS</code> (300 s), or
 at once on a push when the repository is the one <code>config.cue</code>'s <code>schema_registry</code> names.</p>
 <h2 id="does-vartrackjson-on-a-feature-branch-apply">Does <code>vartrack.json</code> on a feature branch apply?<a class="headerlink" href="#does-vartrackjson-on-a-feature-branch-apply" title="Permanent link">&para;</a></h2>
-<p>Yes, to pushes of that branch: the file is read at the pushed commit, so each branch can
-carry its own.</p>
+<p>Yes, to pushes of that branch: the file is read at the branch's newest commit, so each branch
+can carry its own.</p>
 <h2 id="what-happens-on-a-push-to-a-branch-i-did-not-map">What happens on a push to a branch I did not map?<a class="headerlink" href="#what-happens-on-a-push-to-a-branch-i-did-not-map" title="Permanent link">&para;</a></h2>
 <p>Nothing is written: the push feeds no environment of the rule, so it is skipped and the task
 says so ("nothing to do: branch feature/x feeds no environment of …"). There is no <code>default</code>

@@ -2921,7 +2921,7 @@ sync is started by hand (<code>vt sync --revision</code>, the web UI's <em>Sync<
 </tr>
 </tbody>
 </table>
-<p>"The rule" is the rule a sync runs with: <code>config.cue</code>, then the tenant's <code>bundle.json</code>, then the repository's <code>vartrack.json</code> at the pushed commit, then <code>force</code>. A <code>vartrack.json</code> that adds a <code>branch_map</code> entry adds an environment. The branches and tags are read from the copy of the repository varTrack already holds; no call goes to the Git server.</p>
+<p>"The rule" is the rule a sync runs with: <code>config.cue</code>, then the tenant's <code>bundle.json</code>, then the repository's <code>vartrack.json</code> at the commit the sync applies, then <code>force</code>. A <code>vartrack.json</code> that adds a <code>branch_map</code> entry adds an environment. The branches and tags are read from the copy of the repository varTrack already holds; no call goes to the Git server.</p>
 <p>Two rules read the file.</p>
 <h3 id="at-the-root-environment-objects-and-a-base">At the root: environment objects, and a base<a class="headerlink" href="#at-the-root-environment-objects-and-a-base" title="Permanent link">&para;</a></h3>
 <p>The keys at the root that are environments (an object under a name the rule declares, or <code>default</code>) are <strong>environment objects</strong>. Every other key is the <strong>base</strong>: settings every environment shares. An environment gets the base, then <code>default</code>, then its own object, each laid over the one before:</p>

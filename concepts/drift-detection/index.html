@@ -2555,6 +2555,29 @@
 
 <h1 id="drift-detection-self-heal">Drift Detection &amp; Self-Heal<a class="headerlink" href="#drift-detection-self-heal" title="Permanent link">&para;</a></h1>
 <p>For every rule with <code>self_heal: true</code>, the watcher-service asks the orchestrator on each poll whether the datasource still matches Git, and has it restore the ones that don't.</p>
+<p>Two different things can leave a datasource behind, and each has its own check:</p>
+<table>
+<thead>
+<tr>
+<th>What happened</th>
+<th>Found by</th>
+<th>Applies to</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Someone changed a value in the datasource</td>
+<td>the watcher, described here</td>
+<td>rules with <code>self_heal: true</code></td>
+</tr>
+<tr>
+<td>A push arrived in Git but its webhook was lost</td>
+<td>the <a href="../../services/orchestrator/#the-scheduler-and-the-git-poll">Git poll</a></td>
+<td>every rule that is not suspended</td>
+</tr>
+</tbody>
+</table>
+<p>The watcher compares a datasource with what varTrack last synced, so it cannot see a push that never reached varTrack.</p>
 <hr />
 <h2 id="what-is-drift">What is drift?<a class="headerlink" href="#what-is-drift" title="Permanent link">&para;</a></h2>
 <p>Drift happens when a datasource value no longer matches what Git says it should be. Common causes:</p>

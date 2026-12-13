@@ -2740,6 +2740,11 @@
 <td>How often the watcher checks for drift</td>
 </tr>
 <tr>
+<td><code>GIT_POLL_INTERVAL</code></td>
+<td><code>3m</code></td>
+<td>How often the <a href="../../services/orchestrator/#the-scheduler-and-the-git-poll">scheduler</a> looks for a push whose webhook was lost; <code>0</code> is off</td>
+</tr>
+<tr>
 <td><code>CORS_ORIGINS</code></td>
 <td><em>(empty)</em></td>
 <td>Browser origin for CORS headers (optional)</td>
@@ -2804,8 +2809,9 @@
 </span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>vartrack-mongo-1        running (healthy)
 </span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>vartrack-orchestrator-api-1    running (healthy)
 </span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>vartrack-orchestrator-worker-1 running
-</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>vartrack-gateway-1      running (healthy)
-</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>vartrack-watcher-1      running (healthy)
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>vartrack-orchestrator-scheduler-1 running
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>vartrack-gateway-1      running (healthy)
+</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>vartrack-watcher-1      running (healthy)
 </span></code></pre></div>
 <hr />
 <h2 id="4-register-the-webhook-in-github">4. Register the webhook in GitHub<a class="headerlink" href="#4-register-the-webhook-in-github" title="Permanent link">&para;</a></h2>
@@ -2885,11 +2891,11 @@ syncs six of its seven rules (the seventh is refused on purpose, for the tour to
 <a href="https://github.com/jarin-devoss/varTrack/blob/main/demo/README.md"><code>demo/README.md</code></a>.</p>
 <p><code>e2e/</code> is a stack of its own, and shares no file with <code>demo/</code>: its own <code>docker-compose.yml</code> (the Compose project <code>e2e</code>),
 <code>config.cue</code>, configs, schemas, Gitea image and seed (<code>e2e-seed</code>, which creates no webhook). Its <code>e2e-regression</code> container
-waits for the seed and runs the 28 suites of <code>e2e/init/test_runner.py</code>:</p>
+waits for the seed and runs the 30 suites of <code>e2e/init/test_runner.py</code>:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="nb">cd</span><span class="w"> </span>e2e
 </span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>--build<span class="w"> </span>--detach
 </span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">wait</span><span class="w"> </span>e2e-regression<span class="w"> </span><span class="c1"># the exit code is the regression&#39;s: 0 only when every suite passed</span>
-</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>python3<span class="w"> </span>check_results.py<span class="w">           </span><span class="c1"># 28 suites, none failed, none skipped; prints the table</span>
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>python3<span class="w"> </span>check_results.py<span class="w">           </span><span class="c1"># 30 suites, none failed, none skipped; prints the table</span>
 </span></code></pre></div>
 <ul>
 <li><strong>A suite that fails fails the run.</strong> <code>e2e-regression</code> exits with the runner's status, CI checks the report as well (<code>e2e/check_results.py</code>), and the report (<code>e2e/results/benchmark.json</code>)

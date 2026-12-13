@@ -2786,6 +2786,8 @@ for a scraper and may live up to 30 days.</p>
 </tr>
 </tbody>
 </table>
+<p>The <a href="../../services/orchestrator/#the-scheduler-and-the-git-poll">scheduler</a> needs no secret: it opens no port and calls
+no service, it only queues tasks on the broker. The syncs its Git poll queues record <code>git-poll</code> as who asked for them.</p>
 <p>Prefer <code>*_FILE</code> pointing at a mounted secret over putting the value in the environment.</p>
 <p>The watcher and the admin listener may have <strong>separate</strong> keys, so that holding one does not
 let you mint the others: <code>INTERNAL_AUTH_WATCH_SECRET</code> (orchestrator and watcher) and

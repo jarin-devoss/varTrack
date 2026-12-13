@@ -1662,6 +1662,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#unchanged-configmaps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unchanged ConfigMaps
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#drift-detection" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2418,6 +2429,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#unchanged-configmaps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unchanged ConfigMaps
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#drift-detection" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2505,6 +2527,12 @@
 </span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="w">  </span><span class="nt">max_connections</span><span class="p">:</span><span class="w"> </span><span class="s">&quot;50&quot;</span>
 </span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="w">  </span><span class="nt">feature_dark_mode</span><span class="p">:</span><span class="w"> </span><span class="s">&quot;true&quot;</span>
 </span></code></pre></div>
+<hr />
+<h2 id="unchanged-configmaps">Unchanged ConfigMaps<a class="headerlink" href="#unchanged-configmaps" title="Permanent link">&para;</a></h2>
+<p>A sync reads the ConfigMap first and does not replace it when its data already is the file's, so its
+<code>resourceVersion</code> stays and nothing that watches it reacts. The ConfigMap then keeps the labels of the write that
+made it, the source commit among them, so that label can name an older commit than the last sync.
+<code>sync_mode: "GIT_UPSERT_ALL"</code>, or <strong>Write even if nothing changed</strong> in the web UI's <em>Sync</em> panel, replaces it anyway.</p>
 <hr />
 <h2 id="drift-detection">Drift detection<a class="headerlink" href="#drift-detection" title="Permanent link">&para;</a></h2>
 <p>The watcher asks the orchestrator each poll; the orchestrator reads the ConfigMap's data and compares it with what it last synced from Git — a changed or missing key is drift (<a href="../../concepts/drift-detection/">Drift Detection</a>).</p>

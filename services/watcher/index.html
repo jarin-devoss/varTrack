@@ -2583,7 +2583,7 @@
 
 
 <h1 id="watcher-service">watcher-service<a class="headerlink" href="#watcher-service" title="Permanent link">&para;</a></h1>
-<p>For every rule with <code>self_heal: true</code>, the watcher-service asks the orchestrator on each poll whether the datasource still matches Git (<code>CheckDatasource</code>), and has it restore the ones that drifted (<code>SyncDatasource</code>). The orchestrator reads the sinks and builds the rules; the watcher holds no sink credentials and reads no rule. It needs only the orchestrator's address, and <code>config.cue</code> for <a href="../../concepts/drift-detection/#multi-replica-deployments">leader election</a>.</p>
+<p>For every rule with <code>self_heal: true</code>, the watcher-service asks the orchestrator on each poll whether the datasource still matches Git (<code>CheckDatasource</code>), and has it restore the ones that drifted (<code>SyncDatasource</code>). The orchestrator reads the sinks and builds the rules; the watcher holds no sink credentials and reads no rule. It needs only the orchestrator's address, and <code>config.cue</code> for <a href="../../concepts/drift-detection/#multi-replica-deployments">leader election</a>. It finds drift: values that no longer match what varTrack last synced. Commits that no webhook reported are found by the orchestrator's <a href="../orchestrator/#the-scheduler-and-the-git-poll">Git poll</a>.</p>
 <hr />
 <h2 id="what-it-does">What it does<a class="headerlink" href="#what-it-does" title="Permanent link">&para;</a></h2>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>Every POLL_INTERVAL

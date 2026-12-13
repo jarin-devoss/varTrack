@@ -1910,6 +1910,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#scheduler" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        scheduler
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#watcher" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2438,6 +2449,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#scheduler" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        scheduler
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#watcher" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2522,6 +2544,12 @@ what has to be shared for replicas to work together, and what one replica does a
 <td>the same, <code>workers.concurrency</code> in <code>config.cue</code> per worker, and how many containers (below)</td>
 </tr>
 <tr>
+<td>scheduler</td>
+<td>one</td>
+<td>Redis (broker)</td>
+<td><code>CELERY_BROKER_URL</code></td>
+</tr>
+<tr>
 <td>watcher</td>
 <td>any number; one leads, the others wait</td>
 <td>a lock</td>
@@ -2580,6 +2608,11 @@ the API and in every worker on a host:</p>
 should hold, per file), the web UI's tasks and events, and the locks. Losing it loses that
 history and the inventory prune works from: the next sync of a target prunes nothing, as on a
 first sync. Run Redis with persistence (AOF) in production.</p>
+<h2 id="scheduler">scheduler<a class="headerlink" href="#scheduler" title="Permanent link">&para;</a></h2>
+<p>One per deployment: it queues the <a href="../../services/orchestrator/#the-scheduler-and-the-git-poll">Git poll</a>, and a worker
+runs it. It holds no state worth keeping. While it is down no lost webhook is found, pushes keep syncing, and the next
+pass after it returns catches up. A second one does no harm, because only one pass runs an interval, and both log a
+warning that names the other.</p>
 <h2 id="watcher">watcher<a class="headerlink" href="#watcher" title="Permanent link">&para;</a></h2>
 <p>Every replica asks the orchestrator for the rules to watch, but only the leader polls and
 heals; the others stay idle until it stops. Leader election needs a lock in Redis or

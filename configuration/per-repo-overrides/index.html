@@ -2549,13 +2549,13 @@
 <li><code>.gitea/vartrack.json</code></li>
 <li><code>.gitlab/vartrack.json</code></li>
 </ol>
-<p>The file is read at the pushed commit, so each branch can carry its own — <code>main</code> and <code>develop</code> can override differently.</p>
+<p>The file is read at the newest commit of the pushed branch (the pushed commit with <code>apply_commit: PUSHED</code>, and for tags and pull requests), so each branch can carry its own — <code>main</code> and <code>develop</code> can override differently.</p>
 <hr />
 <h2 id="how-it-works">How it works<a class="headerlink" href="#how-it-works" title="Permanent link">&para;</a></h2>
 <p>When a push webhook arrives, the ETL pipeline:</p>
 <ol>
 <li>Resolves the rule: the one in <code>config.cue</code>, with the tenant's <code>bundle.json</code> rule laid over it (Stage 1 — Payload)</li>
-<li>Fetches <code>vartrack.json</code> from the repository at the pushed commit ref, and resolves the <a href="../schema-registry/#presets-extends">presets</a> it <code>extends</code></li>
+<li>Fetches <code>vartrack.json</code> from the repository at the commit the sync applies, and resolves the <a href="../schema-registry/#presets-extends">presets</a> it <code>extends</code></li>
 <li>Merges the overridable keys from <code>vartrack.json</code> into the rule: <code>branch_map</code>, <code>file_path_map</code>, <code>variables_map</code> and <code>prune</code> key by key, the others replaced</li>
 <li>Applies the <code>config.cue</code> rule's <code>force</code> keys, which win over <code>vartrack.json</code></li>
 <li>Runs ETL and Sync with the merged settings (Stages 2 and 3)</li>

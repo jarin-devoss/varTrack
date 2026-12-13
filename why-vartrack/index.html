@@ -2618,7 +2618,7 @@
 <li>No fan-out to non-Helm sinks (MongoDB, Redis, etc.)</li>
 <li>No runtime drift detection — if someone <code>kubectl edit</code>s the ConfigMap, nobody knows</li>
 </ul>
-<p>varTrack's Helm sink triggers <code>helm upgrade</code> on push and the watcher can detect if the deployed values diverge from what Git says.</p>
+<p>varTrack's Helm sink triggers <code>helm upgrade</code> on push and the watcher can detect if the deployed values diverge from what varTrack last synced from Git.</p>
 <hr />
 <h2 id="when-vartrack-is-the-right-fit">When varTrack is the right fit<a class="headerlink" href="#when-vartrack-is-the-right-fit" title="Permanent link">&para;</a></h2>
 <p>✅ You store config, feature flags, or environment variables in MongoDB, Redis, S3, ZooKeeper, ConfigMaps, Helm releases, or Linux servers — and want Git as the single authority</p>

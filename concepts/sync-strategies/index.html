@@ -2614,6 +2614,9 @@
 <p>500 keys → <code>GIT_SMART_REPAIR</code></p>
 </blockquote>
 </li>
+<li>a Helm release, a ConfigMap and a file on a Linux server → <code>GIT_SMART_REPAIR</code> at any size, because writing what
+  is already there is not free: a Helm upgrade is a new release revision, a Linux write runs <code>post_write_commands</code>,
+  a ConfigMap write is a new <code>resourceVersion</code></li>
 </ul>
 <p>The size is the number of keys in one file.
 This is the default and works well for most configurations. No tuning needed.</p>
@@ -2674,7 +2677,7 @@ This is the default and works well for most configurations. No tuning needed.</p
 </tr>
 <tr>
 <td>Helm release</td>
-<td>one <code>helm upgrade</code>, or none (so no new release revision) when the release already holds the values</td>
+<td>one <code>helm upgrade</code>, or none (so no new release revision) when the release already <a href="../../sinks/helm/#unchanged-releases">is what the sync would make it</a></td>
 </tr>
 </tbody>
 </table>
@@ -2724,6 +2727,8 @@ This is the default and works well for most configurations. No tuning needed.</p
 </span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>}]
 </span></code></pre></div>
 <p>Or let <code>AUTO</code> decide — just omit <code>sync_mode</code> or set it to <code>"AUTO"</code>.</p>
+<p>To write everything once without changing the rule, tick <strong>Write even if nothing changed</strong> in the web UI's <em>Sync</em>
+panel: that one sync runs as <code>GIT_UPSERT_ALL</code>, whatever the rule or <code>vartrack.json</code> says.</p>
 <p>Each mode can be written short (<code>"AUTO"</code>, <code>"GIT_SMART_REPAIR"</code>) or as its full proto name (<code>"SYNC_MODE_AUTO"</code>, <code>"SYNC_MODE_GIT_SMART_REPAIR"</code>); both load.</p>
 <p>Any other value is refused, never read as <code>AUTO</code>: in <code>config.cue</code> the services do not start, in a tenant's <code>bundle.json</code> the rule is listed as <em>Refused</em>, and in a repository's <code>vartrack.json</code> the sync fails. <code>vt validate-config</code> reports it before a push.</p>
 <hr />

@@ -2356,6 +2356,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#a-push-applies-the-newest-commit-of-its-branch" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A push applies the newest commit of its branch
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#an-older-commit-never-overwrites-a-newer-one" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2468,7 +2479,7 @@
 <h3 id="stage-2-etl">Stage 2 — ETL<a class="headerlink" href="#stage-2-etl" title="Permanent link">&para;</a></h3>
 <p>The orchestrator-service:</p>
 <ol>
-<li>Reads the files at the pushed commit, from a bare mirror of the repository kept under <code>GIT_CACHE_DIR</code> (at most 20 repos, least recently used removed first)</li>
+<li>Reads the files at <a href="#a-push-applies-the-newest-commit-of-its-branch">the commit the sync applies</a>, from a bare mirror of the repository kept under <code>GIT_CACHE_DIR</code> (at most 20 repos, least recently used removed first)</li>
 <li>Parses the file (YAML / JSON / TOML / .env / HCL / XML / INI)</li>
 <li>Extracts the subtree under the <code>vartrack</code> root key (if present)</li>
 <li>Reads the settings of the environment being synced out of the file (<a href="environment-resolution/#several-environments-in-one-file">several environments in one file</a>)</li>
@@ -2481,12 +2492,30 @@
 <ul>
 <li>Takes a slot of the datasource's <a href="../configuration/bundle/#sync_limits">sync limit</a>, if <code>config.cue</code> gives it one, and waits for one when none is free</li>
 <li>Takes the lock of the place it writes: one sync at a time writes a place, whatever the number of workers</li>
-<li>Leaves a file alone when a newer commit of it is already written there (<a href="#an-older-commit-never-overwrites-a-newer-one">below</a>)</li>
+<li>Leaves a file alone when a newer commit of it is already written there (<a href="#an-older-commit-never-overwrites-a-newer-one">below</a>), or, for a push, when this commit of it already is</li>
 <li>Picks the sync strategy (<code>AUTO</code>, <code>GIT_UPSERT_ALL</code> or <code>GIT_SMART_REPAIR</code>)</li>
 <li>Runs writes to all matching sinks in parallel</li>
 <li>Prunes stale keys once per environment, after all its files are written, if <code>prune</code> is enabled on the rule</li>
 <li>Rolls back (deletes written data) if a write fails partway through</li>
 </ul>
+<h3 id="a-push-applies-the-newest-commit-of-its-branch">A push applies the newest commit of its branch<a class="headerlink" href="#a-push-applies-the-newest-commit-of-its-branch" title="Permanent link">&para;</a></h3>
+<p>A webhook names the commit that was pushed, and by the time its sync runs the branch may have moved on: it waited behind
+other pushes, or the Git server delivered it late. So when the sync runs, varTrack asks the Git server what the branch
+holds now, and reads, writes and records that commit. The task says <em>Applied the newest commit of main, a1b2c3d (the
+push was 9f8e7d6)</em>.</p>
+<ul>
+<li>It is only a step forward. If the server answers with a commit older than the pushed one (a replica that lags), the
+  pushed one is applied. After a force push the branch's commit is applied, since that is what the branch holds.</li>
+<li>If the server cannot be asked, the pushed commit is applied and the task says so.</li>
+<li>Tags, pull requests and dry runs read the commit they name.</li>
+</ul>
+<p>A rule that has to see every pushed commit's values in turn sets
+<a href="../configuration/rule-options/#apply_commit"><code>apply_commit: "PUSHED"</code></a>. A late webhook then means a late value.</p>
+<p>After a burst of pushes the first sync applies the newest commit and the rest find it there: they end <em>nothing to do:
+a1b2c3d4e5f6 is already applied</em>, or, when they were already past that check, skip the file under the lock. So does a
+webhook delivered a second time. A changed rule or schema writes the commit again. A heal, the web UI's <em>Sync</em> and
+<code>vt sync</code> always write: that is how they repair a store, and how you apply a change varTrack cannot see (a rotated
+secret, a changed datasource block).</p>
 <h3 id="an-older-commit-never-overwrites-a-newer-one">An older commit never overwrites a newer one<a class="headerlink" href="#an-older-commit-never-overwrites-a-newer-one" title="Permanent link">&para;</a></h3>
 <p>Two pushes to one branch make two syncs, and the workers may run them in either order. Each file written to a place has its commit remembered, and a sync that is about to write a file asks Git whether the commit already written is a descendant of its own. If it is, its own is the older one: the file is left alone, the sync is still a success, and the file says why:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>skipped: commit 3f9a1c0d2b4e is newer than 91be7d02c5aa and is already written to production
@@ -2545,7 +2574,7 @@
 </span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>                    ┌────────────────▼─────────────────────┐
 </span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>                    │        orchestrator-service           │
 </span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>                    │  ┌────────────────────────────────┐  │
-</span><span id="__span-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a>                    │  │  read files at pushed commit    │  │
+</span><span id="__span-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a>                    │  │  read files at newest commit    │  │
 </span><span id="__span-2-14"><a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a>                    │  │  parse + flatten                │  │
 </span><span id="__span-2-15"><a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a>                    │  │  validate CUE schema            │  │
 </span><span id="__span-2-16"><a id="__codelineno-2-16" name="__codelineno-2-16" href="#__codelineno-2-16"></a>                    │  │  write to sinks                 │──┼──► MongoDB

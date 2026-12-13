@@ -2459,7 +2459,7 @@ files combine into the rule a sync runs with.</p>
 <td>A <strong>config repository</strong> (the one that is pushed): <code>vartrack.json</code>, <code>.github/vartrack.json</code>, <code>.gitea/vartrack.json</code> or <code>.gitlab/vartrack.json</code>, the first found</td>
 <td>The repository's owners</td>
 <td>orchestrator</td>
-<td>On every sync, at the pushed commit</td>
+<td>On every sync, at the commit the sync applies</td>
 </tr>
 <tr>
 <td><a href="schema-registry/#presets-extends">Presets</a></td>
@@ -2515,7 +2515,7 @@ Each layer overrides the one before it, option by option:</p>
 <ol>
 <li><strong><code>config.cue</code></strong> — the rule as the team running varTrack wrote it.</li>
 <li><strong><code>bundle.json</code></strong> — the tenant's settings for the same platform and datasource.</li>
-<li><strong><code>vartrack.json</code></strong> — the pushed repository's settings, read at the pushed commit.</li>
+<li><strong><code>vartrack.json</code></strong> — the pushed repository's settings, read at the newest commit of the pushed branch (the pushed commit with <code>apply_commit: PUSHED</code>, and for tags and pull requests).</li>
 <li><strong><code>force</code></strong> — the <code>config.cue</code> rule's <code>force</code> block, applied last: what no tenant or
    repository may change.</li>
 </ol>

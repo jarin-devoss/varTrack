@@ -1493,6 +1493,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#apply_commit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        apply_commit
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#exclude_repositories" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2900,6 +2911,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#apply_commit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        apply_commit
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#exclude_repositories" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3288,6 +3310,14 @@
 <td>yes</td>
 <td>yes</td>
 <td>yes</td>
+<td>the upper layer replaces it</td>
+</tr>
+<tr>
+<td><a href="#apply_commit"><code>apply_commit</code></a></td>
+<td>string: <code>NEWEST</code>, <code>PUSHED</code></td>
+<td>yes</td>
+<td>yes</td>
+<td>—</td>
 <td>the upper layer replaces it</td>
 </tr>
 <tr>
@@ -3830,7 +3860,7 @@
 </tbody>
 </table>
 <h2 id="sync_mode"><code>sync_mode</code><a class="headerlink" href="#sync_mode" title="Permanent link">&para;</a></h2>
-<p>How a sync writes. AUTO (the default) uses GIT_UPSERT_ALL for a file of up to 500 keys and GIT_SMART_REPAIR above. GIT_UPSERT_ALL writes every key. GIT_SMART_REPAIR reads what the sink holds and writes only what differs, by content: the changed keys in Redis, ZooKeeper and MongoDB key-value, and in a sink that holds the file as one object (a MongoDB document, an S3 object, a file, a ConfigMap, a Helm values file or release) the whole file, or nothing when it already holds the file. If the sink cannot be read, every key is written. The proto names (SYNC_MODE_AUTO, ...) are read too. Any other value is refused.</p>
+<p>How a sync writes. AUTO (the default) uses GIT_UPSERT_ALL for a file of up to 500 keys and GIT_SMART_REPAIR above; for a Helm release, a ConfigMap and a Linux server it uses GIT_SMART_REPAIR at any size, so a sync that changes nothing writes nothing. GIT_UPSERT_ALL writes every key. GIT_SMART_REPAIR reads what the sink holds and writes only what differs, by content: the changed keys in Redis, ZooKeeper and MongoDB key-value, and in a sink that holds the file as one object (a MongoDB document, an S3 object, a file, a ConfigMap, a Helm values file or release) the whole file, or nothing when it already holds the file. If the sink cannot be read, every key is written. The proto names (SYNC_MODE_AUTO, ...) are read too. Any other value is refused.</p>
 <table>
 <thead>
 <tr>
@@ -3846,6 +3876,30 @@
 <tr>
 <td>Set in</td>
 <td><code>config.cue</code>, <code>bundle.json</code>, <code>vartrack.json</code></td>
+</tr>
+<tr>
+<td>Across layers</td>
+<td>the upper layer replaces it</td>
+</tr>
+</tbody>
+</table>
+<h2 id="apply_commit"><code>apply_commit</code><a class="headerlink" href="#apply_commit" title="Permanent link">&para;</a></h2>
+<p>Which commit a push to a branch applies. NEWEST (the default): the branch's newest commit, asked of the Git server when the sync runs, so a queued or late webhook applies what the branch holds now. PUSHED: the commit the push names, so every pushed commit is applied in turn, and a late webhook means a late value. Tags, pull requests and dry runs always read the commit they name. The proto names (APPLY_COMMIT_NEWEST, ...) are read too. Any other value is refused. Not settable in vartrack.json, which is read at the commit this option chooses.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Type</td>
+<td>string: <code>NEWEST</code>, <code>PUSHED</code></td>
+</tr>
+<tr>
+<td>Set in</td>
+<td><code>config.cue</code>, <code>bundle.json</code></td>
 </tr>
 <tr>
 <td>Across layers</td>
@@ -3926,7 +3980,7 @@
 </tbody>
 </table>
 <h2 id="self_heal"><code>self_heal</code><a class="headerlink" href="#self_heal" title="Permanent link">&para;</a></h2>
-<p>The watcher compares the datasource with Git on every poll and, on drift, has the orchestrator write Git's values back.</p>
+<p>The watcher compares the datasource with what varTrack last synced from Git on every poll and, on drift, has the orchestrator write those values back.</p>
 <table>
 <thead>
 <tr>

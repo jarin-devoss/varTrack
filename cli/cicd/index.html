@@ -2552,6 +2552,10 @@
 <li><strong>On pull request</strong> — validate the config file against the CUE schema. Block the PR if validation fails.</li>
 <li><strong>On merge to main</strong> — sync the config to the production datasource.</li>
 </ol>
+<p>With a webhook from the repository to varTrack, the merge is synced without the second step, and one whose webhook is
+lost is found by the <a href="../../services/orchestrator/#the-scheduler-and-the-git-poll">Git poll</a>: a sync on merge then writes
+every merge a second time. Keep the second step when the Git server cannot reach varTrack, or when the pipeline has to
+fail if the value was not written (<code>--wait</code>).</p>
 <hr />
 <h2 id="github-actions">GitHub Actions<a class="headerlink" href="#github-actions" title="Permanent link">&para;</a></h2>
 <h3 id="validate-on-pr-sync-on-merge">Validate on PR + sync on merge<a class="headerlink" href="#validate-on-pr-sync-on-merge" title="Permanent link">&para;</a></h3>

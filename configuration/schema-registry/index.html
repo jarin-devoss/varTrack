@@ -3115,6 +3115,11 @@ close({
 <td><code>AUTO</code>, <code>GIT_UPSERT_ALL</code>, <code>GIT_SMART_REPAIR</code>; any other value is refused</td>
 </tr>
 <tr>
+<td><code>apply_commit</code></td>
+<td>No</td>
+<td><code>NEWEST</code> (default): a push applies the <a href="../../concepts/#a-push-applies-the-newest-commit-of-its-branch">newest commit of its branch</a>; <code>PUSHED</code>: the commit it names. Not settable in <code>vartrack.json</code></td>
+</tr>
+<tr>
 <td><code>prune</code></td>
 <td>No</td>
 <td><code>true</code>, or <code>{enabled, protection}</code> — merged with the other layers; <code>protection</code> patterns add up, and an object with only <code>protection</code> does not enable pruning</td>

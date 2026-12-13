@@ -2610,7 +2610,7 @@ verify is refused with <code>401</code>.</p>
 repository.</p>
 <h2 id="3-lay-out-the-config-file">3. Lay out the config file<a class="headerlink" href="#3-lay-out-the-config-file" title="Permanent link">&para;</a></h2>
 <p>The rule reads the file at <code>file_name</code> (or, per environment, the paths in <code>file_path_map</code>) at
-the commit that was pushed. Any of the <a href="../../configuration/formats/">supported formats</a> works.</p>
+the branch's newest commit. Any of the <a href="../../configuration/formats/">supported formats</a> works.</p>
 <p>By default only the <code>vartrack</code> section of the file is synced, when there is one:</p>
 <div class="language-yaml highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="c1"># configs/app.yaml</span>
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="nt">vartrack</span><span class="p">:</span>
@@ -2636,7 +2636,7 @@ under <code>.github/</code>, <code>.gitea/</code> or <code>.gitlab/</code>:</p>
 <p><code>branch_map</code> adds <code>release</code> to the rule's branches; <code>root_key</code> and <code>prune</code> replace the rule's
 values. A repository can set only some options — which ones is in
 <a href="../../configuration/rule-options/">Rule options</a> — and <code>config.cue</code>'s <code>force</code> block still wins.
-The file is read at each pushed commit, so <code>main</code> and <code>develop</code> can carry different ones.
+The file is read at the commit each sync applies, so <code>main</code> and <code>develop</code> can carry different ones.
 See <a href="../../configuration/per-repo-overrides/">Per-repo overrides</a>.</p>
 <h2 id="5-check-it-in-ci">5. Check it in CI<a class="headerlink" href="#5-check-it-in-ci" title="Permanent link">&para;</a></h2>
 <p><code>vt</code> checks what a sync would do, without writing anything:</p>
