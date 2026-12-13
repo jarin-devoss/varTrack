@@ -30,7 +30,7 @@ export type FileStatus =
   | 'rolled_back';
 
 /** What started a task. */
-export type TaskTrigger = 'webhook' | 'cli' | 'self_heal' | 'ui';
+export type TaskTrigger = 'webhook' | 'git_poll' | 'cli' | 'self_heal' | 'ui';
 
 export interface PruneConfig {
   enabled: boolean;
@@ -188,6 +188,7 @@ export type EventType = 'Normal' | 'Warning';
 
 export type EventReason =
   | 'WebhookReceived'
+  | 'PushFound'
   | 'SyncStarted'
   | 'SyncSucceeded'
   | 'SyncFailed'

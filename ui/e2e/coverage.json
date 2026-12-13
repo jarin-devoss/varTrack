@@ -221,6 +221,9 @@
     "trigger.webhook": {
       "spec": "15-tasks"
     },
+    "trigger.git_poll": {
+      "spec": "15-tasks"
+    },
     "trigger.cli": {
       "spec": "15-tasks"
     },
@@ -231,6 +234,9 @@
       "spec": "15-tasks"
     },
     "event.WebhookReceived": {
+      "spec": "14-events"
+    },
+    "event.PushFound": {
       "spec": "14-events"
     },
     "event.SyncStarted": {
