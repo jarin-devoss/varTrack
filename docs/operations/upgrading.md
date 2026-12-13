@@ -49,7 +49,12 @@ removal):
   `GIT_CACHE_DIR`; a push that lands while a sync runs no longer changes what that sync
   reads. Give the API and the workers the same `GIT_CACHE_DIR` volume. The temporary
   `vt_gitcache_*` directories older versions left are removed at startup.
-- **`GIT_SMART_REPAIR` compares content on every sink.** On MongoDB with a document strategy it used to compare only the commit a document was stamped with, so a document edited in MongoDB was not written back by a heal; it now is. Redis, ZooKeeper, S3, a Linux file, a ConfigMap and Helm used to write everything in this mode and now write only what differs.- **Prune is an inventory diff**, once per environment: it deletes the keys varTrack wrote
+- **`GIT_SMART_REPAIR` compares content on every sink.** On MongoDB with a document strategy it used to compare only the commit a document was stamped with, so a document edited in MongoDB was not written back by a heal; it now is. Redis, ZooKeeper, S3, a Linux file, a ConfigMap and Helm used to write everything in this mode and now write only what differs.
+- **A sync that changes nothing does not rewrite a Helm release, a ConfigMap or a Linux file**, at any size in `AUTO`:
+  no new release revision, no `post_write_commands`. The first sync of each Helm release after the upgrade still makes
+  a revision, because there is no record yet of how the release was applied. `sync_mode: "GIT_UPSERT_ALL"` keeps the
+  old behaviour.
+- **Prune is an inventory diff**, once per environment: it deletes the keys varTrack wrote
   before that no file of the environment holds any more, keeps a key something else changed
   (`PruneSkipped`), and never deletes a key another target holds in the same key space
   (`SharedKeySpace`). Targets synced before the upgrade are matched by their rules until

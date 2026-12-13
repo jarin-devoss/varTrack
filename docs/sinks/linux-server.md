@@ -101,6 +101,11 @@ In order: missing directories are created, the previous file is copied to `{file
 
 A write that dies between its steps leaves the old file and at most a temp file, which the next write of that path removes.
 
+None of this happens when the file on the server already has the content the sync would write: no backup, no rename
+and no `post_write_commands`, so a service is not reloaded for nothing. A change to `file_mode`, `file_owner` or
+`post_write_commands` alone therefore takes effect with the next change of content; to apply it now, tick **Write even
+if nothing changed** in the web UI's *Sync* panel.
+
 Over SFTP the rename is OpenSSH's `posix-rename`; a server without it is refused with an error naming `use_sftp: false`, which replaces the file with `mv -f` over a shell. varTrack does not fall back to remove-then-rename, which has a moment with no file.
 
 A `validation_command` that needs the file at its final path (an include path, a path inside the file) can set `validate_after_rename: true`: the file is replaced first and validated in place, and `rollback_on_validation_fail` then puts the previous file back when it fails. A reader can see the new file before it is validated in that mode.

@@ -317,7 +317,9 @@ type Rule struct {
 	// writes the value at path.in.file under NEW_NAME.
 	VariablesMap map[string]string `protobuf:"bytes,13,rep,name=variables_map,json=variablesMap,proto3" json:"variables_map,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"bytes,2,opt,name=value,proto3"`
 	// How a sync writes. AUTO (the default) uses GIT_UPSERT_ALL for a file of
-	// up to 500 keys and GIT_SMART_REPAIR above. GIT_UPSERT_ALL writes every
+	// up to 500 keys and GIT_SMART_REPAIR above; for a Helm release, a ConfigMap
+	// and a Linux server it uses GIT_SMART_REPAIR at any size, so a sync that
+	// changes nothing writes nothing. GIT_UPSERT_ALL writes every
 	// key. GIT_SMART_REPAIR reads what the sink holds and writes only what
 	// differs, by content: the changed keys in Redis, ZooKeeper and MongoDB
 	// key-value, and in a sink that holds the file as one object (a MongoDB
