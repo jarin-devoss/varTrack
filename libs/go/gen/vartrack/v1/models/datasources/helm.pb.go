@@ -71,7 +71,8 @@ type HelmValuesConfig struct {
 	// orchestrator's HELM_BINARY environment variable.
 	ExtraFlags []string `protobuf:"bytes,35,rep,name=extra_flags,json=extraFlags,proto3" json:"extra_flags,omitempty"`
 	// The values file the values-file strategy writes, relative to the chart directory or
-	// absolute. Left out, "values.yaml".
+	// absolute. Left out, "values.yaml". "{env}" is the environment, and is required for a
+	// rule that has several.
 	ValuesFilePath *string `protobuf:"bytes,36,opt,name=values_file_path,json=valuesFilePath,proto3,oneof" json:"values_file_path,omitempty"`
 }
 
