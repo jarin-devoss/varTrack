@@ -10,6 +10,7 @@ working tree to move under a reader: a file is read with `git cat-file blob
 
   resolve(url, token, ref)   a branch, tag or full ref to a commit, with
                              `git ls-remote`: no clone, no fetch
+  heads(url, token)          every branch and its commit, the same way
   ensure(url, token)         the mirror exists (cloned once, then reused)
   has_commit(url, sha)       the commit is in the mirror
   fetch(url, token, ...)     bring heads and tags up to date, and fetch the
@@ -133,6 +134,13 @@ class RepoMirrors:
             if sha:
                 return sha
         raise MirrorError(f"{ref} not found in {strip_userinfo(url)}")
+
+    def heads(self, url: str, token: Optional[str]) -> dict[str, str]:
+        """{branch: commit} of every branch on the remote, with one `git ls-remote`: no clone, no fetch."""
+        out = self._run(["ls-remote", "--heads", "--", url], url=url, token=token).stdout.decode(errors="replace")
+        prefix = "refs/heads/"
+        lines = (line.partition("\t") for line in out.splitlines())
+        return {name.removeprefix(prefix): sha for sha, _, name in lines if sha and name.startswith(prefix)}
 
     def ensure(self, url: str, token: Optional[str]) -> Path:
         """The mirror of *url*, cloned the first time. A half-written or broken

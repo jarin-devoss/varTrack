@@ -63,6 +63,7 @@ Set the same values on the API and on every Celery worker.
 | `GIT_CACHE_MAX_ENTRIES` | `20` | Mirrors kept; the least recently used go first, never one in use |
 | `SCHEMA_CACHE_DIR` | `/tmp/schema_registry` | Clones of the tenants' schema repositories; share it too |
 | `SCHEMA_TTL_SECONDS` | `300` | How often a schema repository is refreshed |
+| `GIT_POLL_INTERVAL` | `3m` | Scheduler only. How often the [Git poll](../services/orchestrator.md#the-scheduler-and-the-git-poll) asks each repository for its branch heads, to sync a push whose webhook was lost. `90s`, `3m`, `1h` or a number of seconds; `0` turns it off |
 | `SCHEMA_WARM_TIMEOUT` | `10` | Seconds a new worker pool process waits for the tenants' schemas to load before it takes its first sync; `0` turns the warm start off |
 | `SYNC_SLOT_LEASE_SECONDS` | `60` | Worker only. A slot of a [`sync_limits`](../configuration/bundle.md#sync_limits) entry is a lease this long, renewed while the sync runs: a worker that dies frees its slot after it |
 | `SYNC_SLOT_WAIT_SECONDS` | `5` | Worker only. A sync that finds no slot free waits this long in its worker process, then goes back on the queue |

@@ -83,6 +83,11 @@ def task_started(
         ledger.record_task(task, tenant=tenant, new=not preview)
         if preview or resumed:
             return task
+        if trigger == "git_poll":
+            ledger.record_event(
+                tenant=tenant, reason="PushFound", rule=rule, task_id=task_id,
+                message=f"{ref} moved to {revision[:7]} with no webhook; synced by the Git poll",
+            )
         if trigger == "webhook":
             ledger.record_event(
                 tenant=tenant, reason="WebhookReceived", rule=rule, task_id=task_id,

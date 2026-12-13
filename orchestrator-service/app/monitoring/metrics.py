@@ -160,6 +160,25 @@ class OrchestratorMetrics:
             registry=self._registry,
         )
 
+        self._git_poll_runs_total = Counter(
+            "orch_git_poll_runs_total",
+            "Passes of the Git poll, by how they ended: ok, errors (a repository or branch failed), failed.",
+            ["outcome"],
+            registry=self._registry,
+        )
+        self._git_poll_behind_total = Counter(
+            "orch_git_poll_behind_total",
+            "Syncs the Git poll queued: branches that had moved and that no webhook had synced.",
+            ["datasource"],
+            registry=self._registry,
+        )
+        self._git_poll_duration_seconds = Histogram(
+            "orch_git_poll_duration_seconds",
+            "Duration of one pass of the Git poll in seconds.",
+            buckets=[.05, .1, .5, 1, 5, 10, 30, 60, 300],
+            registry=self._registry,
+        )
+
         self._dependency_up = Gauge(
             "vartrack_dependency_up",
             "1 when the dependency (config.cue, git, secrets, schemas:<tenant>, redis) is usable, "
@@ -380,6 +399,13 @@ class OrchestratorMetrics:
 
     def inc_same_commit_skipped(self, datasource: str) -> None:
         self._same_commit_skipped_total.labels(datasource).inc()
+
+    def inc_git_poll_behind(self, datasource: str) -> None:
+        self._git_poll_behind_total.labels(datasource).inc()
+
+    def observe_git_poll(self, outcome: str, seconds: float) -> None:
+        self._git_poll_runs_total.labels(outcome).inc()
+        self._git_poll_duration_seconds.observe(seconds)
 
     def inc_newer_commit_applied(self, datasource: str) -> None:
         self._newer_commit_applied_total.labels(datasource).inc()

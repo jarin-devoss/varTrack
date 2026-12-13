@@ -40,6 +40,7 @@ Token handling:
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import time
 from typing import Optional
@@ -79,6 +80,11 @@ def _decode(raw: bytes) -> str:
     if raw.startswith(b'\xef\xbb\xbf'):
         return raw[3:].decode('utf-8')
     return raw.decode('utf-8', errors='replace')
+
+
+def _head_key(repo_url: str, branch: str) -> str:
+    """Where a branch's head is remembered: by the repository's address without a token, so tenants share nothing."""
+    return "sha:" + hashlib.sha256(f"{repo_url}:{branch}".encode()).hexdigest()[:24]
 
 
 class GitExtractor:
@@ -197,10 +203,8 @@ class GitExtractor:
         ref = f"refs/heads/{branch}"
 
         # Fast path: check Redis cache first (TTL=120s).
-        # Keyed on repo_url (without token) so the cache is tenant-safe.
         from app.utils.redis_cache import get_cache as _get_cache
-        import hashlib as _hashlib
-        _cache_key = "sha:" + _hashlib.sha256(f"{repo_url}:{branch}".encode()).hexdigest()[:24]
+        _cache_key = _head_key(repo_url, branch)
         _rc = _get_cache()
         if _rc is not None and not fresh:
             cached = _rc.get(_cache_key)
@@ -221,6 +225,16 @@ class GitExtractor:
             raise RuntimeError(
                 f"get_commit_sha failed for {repo_url}@{branch}"
             ) from None
+
+    def get_heads(self, repo_url: str, *, token: Optional[str] = None) -> dict[str, str]:
+        """{branch: newest commit} of every branch, asked of the remote with one command. Each answer is remembered
+        for get_commit_sha. Raises MirrorError when the remote cannot be asked."""
+        heads = get_default_mirrors().heads(repo_url, token)
+        from app.utils.redis_cache import get_cache as _get_cache
+        if (cache := _get_cache()) is not None:
+            for branch, sha in heads.items():
+                cache.set(_head_key(repo_url, branch), sha, ttl=120)
+        return heads
 
     # ── Internals ─────────────────────────────────────────────────────────────
 

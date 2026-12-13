@@ -9,6 +9,7 @@ tests/integration/test_sync_slots_redis.py.
 """
 from __future__ import annotations
 
+import fnmatch
 import threading
 from typing import Any
 
@@ -29,6 +30,7 @@ class FakeRedis:
         self.clock = clock or Clock()
         self.sets: dict[str, dict[str, float]] = {}     # sorted sets: key -> {member: score}
         self.values: dict[str, str] = {}
+        self.members: dict[str, set[str]] = {}          # plain sets
         self.fail = False                               # every call raises, as Redis that does not answer
         self.script_calls: list[tuple[str, list, list]] = []
         self._atomic = threading.Lock()      # a script is one step to every other caller, as in Redis
@@ -87,6 +89,21 @@ class FakeRedis:
     def delete(self, key: str) -> int:
         self._check()
         return 1 if self.values.pop(key, None) is not None else 0
+
+    def sadd(self, key: str, *members: str) -> int:
+        self._check()
+        held = self.members.setdefault(key, set())
+        added = len(set(members) - held)
+        held.update(members)
+        return added
+
+    def smembers(self, key: str) -> set[str]:
+        self._check()
+        return set(self.members.get(key, set()))
+
+    def scan_iter(self, match: str = "*"):
+        self._check()
+        return iter([k for k in self.values if fnmatch.fnmatchcase(k, match)])
 
     def holders(self, key: str) -> list[str]:
         zset = self.sets.get(key, {})

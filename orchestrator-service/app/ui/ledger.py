@@ -180,7 +180,7 @@ def is_preview(headers: dict[str, str] | None) -> bool:
 
 def trigger_from_headers(headers: dict[str, str] | None, default: str = "webhook") -> str:
     for k, v in (headers or {}).items():
-        if k.lower() == TRIGGER_HEADER and v in ("webhook", "cli", "self_heal", "ui"):
+        if k.lower() == TRIGGER_HEADER and v in ("webhook", "git_poll", "cli", "self_heal", "ui"):
             return v
     return default
 
