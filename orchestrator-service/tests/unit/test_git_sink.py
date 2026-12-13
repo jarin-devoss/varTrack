@@ -351,10 +351,16 @@ def test_the_destination_a_tenant_is_allowed_names_the_repository_branch_and_fol
 
 # ── secrets ──────────────────────────────────────────────────────────────────
 
+def test_a_secret_field_of_the_schema_that_the_file_does_not_hold_refuses_nothing(repo):
+    sink = _sink(repo)
+    _, result = _write(sink, "replicas: 3\n", secret_fields=frozenset({"db.password"}))
+    assert result["written"] == 1 and sink.commit("production")
+
+
 def test_a_file_with_a_secret_is_refused_naming_the_field(repo):
     sink = _sink(repo)
     with pytest.raises(ValueError, match="db.password.*does not commit a secret"):
-        _write(sink, secret_fields=frozenset({"db.password"}))
+        _write(sink, "db:\n  password: s3cret\n", secret_fields=frozenset({"db.password"}))
     assert sink.commit("production") is None and repo.commits() == 1
 
 

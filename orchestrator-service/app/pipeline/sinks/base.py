@@ -112,7 +112,8 @@ class BaseSink(IFactory, ABC):
         Labels are built once here so every concrete sink receives them
         without duplicating the construction logic.
         """
-        self.refuse_secrets(secret_fields, file_path)
+        # secret_fields is every field the file's schema marks: only one the file holds has a value fetched for it
+        self.refuse_secrets([f for f in secret_fields if f in flat_data], file_path)
         labels = VarTrackLabels.build(
             tenant_id=tenant_id,
             datasource=datasource,

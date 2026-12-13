@@ -136,6 +136,9 @@ A symbolic link or submodule in the repository is never written through. The tok
 
 A file with a resolved `@secret` field is **refused**, naming the fields: a secret committed to Git stays in its history, even after a later commit removes it. Use a secrets operator in the cluster for secrets.
 
+varTrack knows a secret by the file's CUE schema: a field marked `@secret` there. An `@secret(...)` text in a field the
+schema does not mark is not fetched, and is committed as it is written in the source repository.
+
 ---
 
 ## Drift, pruning and edits by hand
