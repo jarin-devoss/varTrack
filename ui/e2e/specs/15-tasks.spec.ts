@@ -65,15 +65,17 @@ test.describe('reading the tasks', () => {
     await expect(tasks.row(ids.ok)).toBeVisible();
   });
 
-  test('the Trigger filter offers all four ways a task starts, and each lists the task that was started that way', async ({ page, api, adminApi, gitea, stack, stores }) => {
+  test('the Trigger filter offers every way a task starts, and each lists the task that was started that way', async ({ page, api, adminApi, gitea, stack, stores }) => {
     const tasks = new TasksPage(page);
-    // one task of each kind, made here: a push, the CLI, the UI (above), and a self-heal the watcher is asked to make
+    // one task of each kind, made here: a push, the CLI, the UI (above), a self-heal the watcher is asked to make, and a
+    // commit whose webhook is never sent, which the Git poll finds
     const settings = (await gitea.read(CONFIG_REPO, 'app-settings.yaml', 'develop'))!;
     const started = {
       webhook: await stack.push('redis-string', 'develop', await gitea.head(CONFIG_REPO, 'develop')),
       cli: await adminApi.cliDryRun(await Gitea.tokenFor('demo-admin', 'VarTrack123'), 'redis-string', 'develop', settings),
       ui: ids.ok,
       self_heal: '',
+      git_poll: '',
     };
     const [seed] = await adminApi.sync('gitea/mongo', ['staging']);
     await adminApi.succeeded(seed);
@@ -86,12 +88,22 @@ test.describe('reading the tasks', () => {
       started.self_heal = (await adminApi.tasks(300)).find(t => t.trigger === 'self_heal' && !earlier.has(t.taskId))?.taskId ?? '';
       return started.self_heal;
     }, { timeout: 30_000, message: 'the heal is a task' }).not.toBe('');
-    for (const id of [started.webhook, started.cli, started.self_heal]) await adminApi.finished(id);
+    // The regression that ran on this stack holds the Git poll back (the lock of its one pass an interval): let go here.
+    await adminApi.finished(started.webhook);
+    const missed = await gitea.put(CONFIG_REPO, 'app-settings.yaml', `${settings}# ${unique('poll')}\n`, 'e2e: a push nobody is told about', 'develop');
+    stores.redis(0, 'DEL', 'vt:git-poll:pass');
+    await expect.poll(async () => {
+      started.git_poll = (await adminApi.tasks(300)).find(t => t.trigger === 'git_poll' && t.rule === RULE && t.revision === missed)?.taskId ?? '';
+      return started.git_poll;
+    }, { timeout: 60_000, message: 'the Git poll syncs the commit' }).not.toBe('');
+    stores.redis(0, 'SET', 'vt:git-poll:pass', 'held by the browser tests', 'EX', '86400');
+    stores.redis(0, 'DEL', 'vt:git-poll:status');
+    for (const id of [started.webhook, started.cli, started.self_heal, started.git_poll]) await adminApi.finished(id);
 
     await tasks.open();
     const options = await tasks.filter('Trigger').locator('option').allInnerTexts();
-    expect(options).toEqual(['Any trigger', 'Git push', 'CLI', 'Self-heal', 'Manual']);
-    for (const [label, trigger] of [['Git push', 'webhook'], ['CLI', 'cli'], ['Self-heal', 'self_heal'], ['Manual', 'ui']] as const) {
+    expect(options).toEqual(['Any trigger', 'Git push', 'Git poll', 'CLI', 'Self-heal', 'Manual']);
+    for (const [label, trigger] of [['Git push', 'webhook'], ['Git poll', 'git_poll'], ['CLI', 'cli'], ['Self-heal', 'self_heal'], ['Manual', 'ui']] as const) {
       const expected = (await api.tasks(300)).filter(t => t.trigger === trigger);
       await tasks.filter('Trigger').selectOption({ label });
       await expect(page).toHaveURL(new RegExp(`[?&]trigger=${trigger}`));

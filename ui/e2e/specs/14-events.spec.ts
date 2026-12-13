@@ -11,6 +11,7 @@ import { EventsPage } from '../pages/EventsPage';
 /** Every kind of event, and what a person reads for it. */
 const REASONS: [id: string, label: string][] = [
   ['WebhookReceived', 'Push received'],
+  ['PushFound', 'Push found'],
   ['SyncStarted', 'Sync started'],
   ['SyncSucceeded', 'Synced'],
   ['SyncFailed', 'Sync failed'],

@@ -134,7 +134,11 @@ def readiness() -> dict[str, object]:
     accepted = {"config.cue"} if "config" in active_modes() else set()   # the operator said it may be down
     blocking = [name for name in REQUIRED
                 if name not in accepted and (get(name) or Status("ok")).state == "unavailable"]
-    out: dict[str, object] = {"dependencies": snapshot(), "degraded": active_modes()}
+    degraded = active_modes()
+    from app.pipeline import git_poll
+    if late := git_poll.overdue():
+        degraded["scheduler"] = late      # pushes still sync: a warning, not a failure
+    out: dict[str, object] = {"dependencies": snapshot(), "degraded": degraded}
     if blocking:
         out["unavailable"] = blocking
     return out

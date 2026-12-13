@@ -93,6 +93,8 @@ class SyncResult:
     sync_note: str = ""
     pruned:    int = 0
     error:     str = ""
+    # The error is one trying again can get past: the sink could not be reached (push_attempts).
+    transient: bool = False
     root_key:  str = ""
     # What checked the file (ETLFile.validation, schema, schema_source, schema_note), so a task's result says which
     # schema, at the task's schema_commit, checked each file, or that none did.

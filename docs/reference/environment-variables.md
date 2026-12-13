@@ -15,6 +15,7 @@ the directories above its code).
 | Variable | Default | Description |
 |---|---|---|
 | `APP_ENV` | `test` | `production` checks webhook signatures and replays and requires TLS. **Any other value skips both checks** |
+| `VARTRACK_ALLOW_DEGRADED` | — | Comma-separated weaker modes the operator accepts. The gateway takes `nonce_store` (replay protection in-process instead of Redis; refused in production). Logged when taken and listed by `/health/readiness` while on |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARN`, `ERROR` |
 | `CONFIG_PATH` | `config.cue` | The bundle; read once, at startup, strictly: an unknown field stops the gateway |
 | `GATEWAY_ADDR` | `:5657` | Webhook and CLI API listener |
@@ -43,6 +44,7 @@ Set the same values on the API and on every Celery worker.
 | Variable | Default | Description |
 |---|---|---|
 | `APP_ENV` | `development` | `production` turns mTLS on unless `MTLS_ENABLED` says otherwise |
+| `VARTRACK_ALLOW_DEGRADED` | — | Comma-separated weaker modes the operator accepts: `config` (start on environment variables when `config.cue` cannot be read), `tls` (no TLS when there is no certificate; refused in production), `schema_validation` (write files unvalidated when the `cue` program is missing). Each is logged when taken and listed by `/health/readiness` while on. Without it, none of these is ever a fallback: the service stops, or the request fails |
 | `LOG_LEVEL` | `INFO` | |
 | `CONFIG_PATH` | — | The bundle; re-read when the file changes |
 | `ORCHESTRATOR_HTTP_ADDR` | `0.0.0.0:8000` | HTTP listener (API and web UI read API). Formerly `ORCHESTRATOR_ADDR`, which still works here for one release with a warning: everywhere else that name is the orchestrator's gRPC address to dial |
@@ -63,6 +65,7 @@ Set the same values on the API and on every Celery worker.
 | `GIT_CACHE_MAX_ENTRIES` | `20` | Mirrors kept; the least recently used go first, never one in use |
 | `SCHEMA_CACHE_DIR` | `/tmp/schema_registry` | Clones of the tenants' schema repositories; share it too |
 | `SCHEMA_TTL_SECONDS` | `300` | How often a schema repository is refreshed |
+| `GIT_POLL_INTERVAL` | `3m` | Scheduler only. How often the [Git poll](../services/orchestrator.md#the-scheduler-and-the-git-poll) asks each repository for its branch heads, to sync a push whose webhook was lost. `90s`, `3m`, `1h` or a number of seconds; `0` turns it off |
 | `SCHEMA_WARM_TIMEOUT` | `10` | Seconds a new worker pool process waits for the tenants' schemas to load before it takes its first sync; `0` turns the warm start off |
 | `SYNC_SLOT_LEASE_SECONDS` | `60` | Worker only. A slot of a [`sync_limits`](../configuration/bundle.md#sync_limits) entry is a lease this long, renewed while the sync runs: a worker that dies frees its slot after it |
 | `SYNC_SLOT_WAIT_SECONDS` | `5` | Worker only. A sync that finds no slot free waits this long in its worker process, then goes back on the queue |
@@ -101,7 +104,6 @@ Set the same values on the API and on every Celery worker.
 | Variable | Default | Description |
 |---|---|---|
 | `APP_ENV` | `development` | `production` requires the TLS files below |
-| `VARTRACK_ALLOW_DEGRADED` | — | Comma-separated weaker modes the operator accepts: `config` (start on environment variables when `config.cue` cannot be read), `nonce_store` (replay protection in-process instead of Redis), `tls` (no TLS when there is no certificate), `schema_validation` (write files unvalidated when the `cue` program is missing). Each is logged when taken and listed by `/health/readiness` while on. `nonce_store` and `tls` are refused in production. Without it, none of these is ever a fallback: the service stops, or the request fails |
 | `LOG_LEVEL` | `INFO` | |
 | `CONFIG_PATH` | `config.cue` | Read once, for `watcher_leader_election_datasource` only |
 | `ORCHESTRATOR_ADDR` | `localhost:50051` | The orchestrator's gRPC address |

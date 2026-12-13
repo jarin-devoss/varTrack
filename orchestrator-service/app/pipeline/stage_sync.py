@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Iterator
 
-from app.pipeline import write_order
+from app.pipeline import push_attempts, write_order
 from app.pipeline.models import PayloadContext, ETLResult, SyncResult
 from app.pipeline.newest_commit import PUSH_TRIGGERS
 from app.pipeline.change_logger import emit_field_changes
@@ -622,6 +622,7 @@ def _commit(sink: Any, written: list, results: list[SyncResult]) -> Iterator[lis
             failed = f"the commit of {env} failed"
             for *_, res in mine:
                 res.status, res.written, res.error = "error", 0, str(exc)
+                res.transient = push_attempts.is_passing(exc)
                 res.let_go, res.pruned = [], 0
             continue
         note = getattr(sink, "notes", {}).get(env, "")
@@ -808,6 +809,7 @@ def run_stage_sync(
                                      etl_file.file_path, len(written_files))
                     sync_result.status = "error"
                     sync_result.error  = str(exc)
+                    sync_result.transient = push_attempts.is_passing(exc)
                     results.append(sync_result)
 
                     kind = _sink_kind(sink)

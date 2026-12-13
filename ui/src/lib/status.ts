@@ -53,6 +53,7 @@ export const FILE_DRY_RUN: Partial<Record<FileStatus, StatusMeta>> = {
 
 export const TRIGGER: Record<TaskTrigger, string> = {
   webhook: 'Git push',
+  git_poll: 'Git poll',
   cli: 'CLI',
   self_heal: 'Self-heal',
   ui: 'Manual',

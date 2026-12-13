@@ -42,6 +42,7 @@ Full `.env` reference:
 | `VARTRACK_WORKER_MAX_TASKS_PER_CHILD` | *(unset)* | Syncs a worker process does before it is replaced, `0` for never. Unset: `workers.max_tasks_per_child`, then 200 |
 | `WORKER_CONCURRENCY` | *(unset)* | The old name of `VARTRACK_WORKER_CONCURRENCY`, read for one release with a warning |
 | `WATCHER_POLL_INTERVAL` | `60s` | How often the watcher checks for drift |
+| `GIT_POLL_INTERVAL` | `3m` | How often the [scheduler](../services/orchestrator.md#the-scheduler-and-the-git-poll) looks for a push whose webhook was lost; `0` is off |
 | `CORS_ORIGINS` | *(empty)* | Browser origin for CORS headers (optional) |
 
 ---
@@ -117,6 +118,7 @@ vartrack-redis-1        running (healthy)
 vartrack-mongo-1        running (healthy)
 vartrack-orchestrator-api-1    running (healthy)
 vartrack-orchestrator-worker-1 running
+vartrack-orchestrator-scheduler-1 running
 vartrack-gateway-1      running (healthy)
 vartrack-watcher-1      running (healthy)
 ```
@@ -198,13 +200,13 @@ syncs six of its seven rules (the seventh is refused on purpose, for the tour to
 
 `e2e/` is a stack of its own, and shares no file with `demo/`: its own `docker-compose.yml` (the Compose project `e2e`),
 `config.cue`, configs, schemas, Gitea image and seed (`e2e-seed`, which creates no webhook). Its `e2e-regression` container
-waits for the seed and runs the 29 suites of `e2e/init/test_runner.py`:
+waits for the seed and runs the 30 suites of `e2e/init/test_runner.py`:
 
 ```bash
 cd e2e
 docker compose up --build --detach
 docker compose wait e2e-regression # the exit code is the regression's: 0 only when every suite passed
-python3 check_results.py           # 29 suites, none failed, none skipped; prints the table
+python3 check_results.py           # 30 suites, none failed, none skipped; prints the table
 ```
 
 - **A suite that fails fails the run.** `e2e-regression` exits with the runner's status, CI checks the report as well (`e2e/check_results.py`), and the report (`e2e/results/benchmark.json`)

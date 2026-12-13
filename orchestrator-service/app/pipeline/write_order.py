@@ -93,6 +93,11 @@ def forget_applied(*, datasource: str, place: str, file_path: str, client: Any =
         logger.debug("write order: the record of what %s holds could not be forgotten (%s)", file_path, exc)
 
 
+def written_commit(*, datasource: str, place: str, repo_url: str, file_path: str, client: Any = None) -> str | None:
+    """The commit last written for this file of this repository at this place; None when none is recorded."""
+    return (client if client is not None else _client()).get(_key(datasource, place, repo_url, file_path))
+
+
 def newer_commit_written(
     *, datasource: str, place: str, repo_url: str, file_path: str, commit_sha: str, rule_config: dict,
     client: Any = None,

@@ -126,14 +126,22 @@ def _is_behind(ctx: PayloadContext, token: "str | None", head: str, pushed: str)
 
 
 def commit_info(ctx: PayloadContext) -> "tuple[str, str] | None":
-    """(first line of the message, author) of the applied commit when it is not the pushed one, whose own the
-    payload has. ("", "") when the mirror cannot say: the payload's would describe another commit."""
-    if not ctx.pushed_sha:
+    """(first line of the message, author) of the applied commit when the payload does not have them: a newer commit
+    than the pushed one, or one the Git poll found. ("", "") when the mirror cannot say: the payload's would
+    describe another commit."""
+    if not ctx.pushed_sha and ctx.trigger != "git_poll":
         return None
+    from app.pipeline.git_credentials import credential_for
     from app.utils.git.mirror import get_default_mirrors
 
     try:
-        return get_default_mirrors().commit_info(ctx.repo_url, ctx.commit_sha)
+        mirrors = get_default_mirrors()
+        if not mirrors.has_commit(ctx.repo_url, ctx.commit_sha):
+            token = credential_for(ctx.rule_config, ctx.repo_url)
+            mirrors.ensure(ctx.repo_url, token)
+            if not mirrors.has_commit(ctx.repo_url, ctx.commit_sha):
+                mirrors.fetch(ctx.repo_url, token, sha=ctx.commit_sha, ref=ctx.ref)
+        return mirrors.commit_info(ctx.repo_url, ctx.commit_sha)
     except Exception as exc:
         logger.warning("the message of %s could not be read: %s", ctx.commit_sha[:12], exc)
         return "", ""

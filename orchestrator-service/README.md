@@ -145,7 +145,7 @@ Priority order when resolving the environment from a webhook event:
 |---|---|---|
 | `webhooks` | `process_webhook_task` | Full ETL pipeline per webhook |
 | `schema` | `refresh_schema_task` | Re-clone schema repo on push |
-| `sync` | `sync_all_task` | Periodic full re-sync (every 5 min) |
+| `sync` | `git_poll_task`, `sync_all_task` | The Git poll's pass; the re-sync the watcher asks for on drift |
 | `dlq` | — | Dead-letter queue for permanently failed tasks |
 
 ---
@@ -165,6 +165,7 @@ Priority order when resolving the environment from a webhook event:
 | `CUE_TIMEOUT_SECONDS` | `15` | Subprocess timeout for `cue vet` |
 | `ORCHESTRATOR_HTTP_ADDR` | `0.0.0.0:8000` | HTTP listen address (formerly `ORCHESTRATOR_ADDR`, still read for one release) |
 | `GRPC_PORT` | `50051` | gRPC listen port |
+| `GIT_POLL_INTERVAL` | `3m` | Scheduler only: how often lost webhooks are looked for; `0` is off |
 | `MTLS_ENABLED` | `false` (non-prod) / `true` (prod) | Enable mTLS for inbound gRPC |
 | `DEBUG` | `false` | Enable FastAPI debug mode |
 | `CORS_ORIGINS` | `[]` | Allowed CORS origins |
@@ -195,8 +196,8 @@ make dev           # uvicorn --reload on :8000
 # Start the Celery worker (separate terminal)
 make worker        # queues: webhooks, sync
 
-# Start Celery beat for periodic re-sync (separate terminal)
-make beat
+# Start the scheduler for the Git poll, one per deployment (separate terminal)
+make scheduler
 
 # Monitor tasks with Flower (separate terminal; it is an optional extra: pip install -e ".[monitoring]")
 make flower        # http://localhost:5555
@@ -237,7 +238,7 @@ make docker-worker
 |---|---|
 | API + gRPC (default) | `python main.py` |
 | Celery worker | `python -m app.worker` (syncs at once: `workers.concurrency` in `config.cue`, `VARTRACK_WORKER_CONCURRENCY`, or `--concurrency`) |
-| Celery beat | `celery -A app.worker.celery beat -l info` |
+| Scheduler (one per deployment) | `python -m app.scheduler`: the [Git poll](../docs/services/orchestrator.md#the-scheduler-and-the-git-poll), every `GIT_POLL_INTERVAL` |
 | Flower (needs `pip install -e ".[monitoring]"`) | `celery -A app.worker.celery flower --port=5555` |
 
 ---

@@ -304,8 +304,8 @@ message Rule {
 
   // ── Self-heal / scheduling ───────────────────────────────────────────────────
 
-  // The watcher compares the datasource with Git on every poll and, on drift,
-  // has the orchestrator write Git's values back.
+  // The watcher compares the datasource with what varTrack last synced from Git
+  // on every poll and, on drift, has the orchestrator write those values back.
   bool self_heal = 20 [
     (google.api.field_behavior) = OPTIONAL,
     (vartrack.v1.config) = {settable_in: CONFIG_CUE}

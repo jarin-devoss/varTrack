@@ -3251,6 +3251,120 @@ def suite_29_newest_commit(orchestrator, gitea, gitea_url, document_rules):
     return result
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Suite 30 — a lost webhook is found by the Git poll
+# ─────────────────────────────────────────────────────────────────────────────
+
+POLL_BRANCH = "e2e-poll"
+POLL_PATH = "poll.yaml"
+# The stack's scheduler queues a Git poll every 10 s. The suites push commits and send their webhooks themselves, so a
+# pass in between would sync a commit before its suite does: the runner holds the lock that lets one pass run an
+# interval, and only suite 30 lets it go.
+GIT_POLL_LOCK = "vt:git-poll:pass"
+GIT_POLL_STATUS = "vt:git-poll:status"
+
+
+def _broker():
+    return redis_lib.Redis(host="redis", port=6379, db=0, socket_timeout=5, decode_responses=True)
+
+
+def hold_git_poll() -> None:
+    r = _broker()
+    try:
+        r.set(GIT_POLL_LOCK, "held by the e2e regression", ex=86400)
+        r.delete(GIT_POLL_STATUS)          # or readiness would call a held poll stopped
+    finally:
+        r.close()
+
+
+def release_git_poll() -> None:
+    r = _broker()
+    try:
+        r.delete(GIT_POLL_LOCK)
+    finally:
+        r.close()
+
+
+def suite_30_git_poll(orchestrator, gitea, gitea_url, document_rules):
+    """A commit whose webhook never arrives is synced by the scheduler's Git poll, as its push would have been."""
+    result = SuiteResult(30, "A lost webhook is found by the Git poll", "12_mongo_document_strategy.json",
+                         "mongo-document")
+    banner("Suite 30: the Git poll")
+    if not HAS_MONGO:
+        result.add_check("pymongo is available", False, "not installed")
+        result.finish("fail")
+        return result
+    rules = _variant(document_rules, file_name=POLL_PATH, branch_as_env=False, destination_template="e2e-poll-docs",
+                     branch_map={POLL_BRANCH: POLL_BRANCH})
+    rule = rules[0]
+    tenant = rule.get("tenant_id", DEMO_TENANT)
+
+    def stored() -> dict:
+        return _env_documents(rule).get(POLL_BRANCH, {}).get("feature", {})
+
+    try:
+        reset_destination(rule, (POLL_BRANCH,))
+        result.schema_commit = gitea.push_bundle(rules)
+        warmed = warm_schema(orchestrator, tenant)
+        result.add_check("Schema registry warmed at the pushed commit",
+                         warmed["schema_commit"] == result.schema_commit and warmed["rules_loaded"] > 0,
+                         f"holds={warmed['schema_commit'][:12] or '(none)'} pushed={result.schema_commit[:12]}")
+        gitea.ensure_branch(CONFIG_REPO, POLL_BRANCH)
+        first = gitea.push_file_on(CONFIG_REPO, POLL_PATH, b"vartrack:\n  feature:\n    flag: one\n",
+                                   "e2e: poll, first", POLL_BRANCH)
+        task_id = trigger_push(orchestrator, "mongo-document", POLL_BRANCH, first, gitea_url, [POLL_PATH])
+        result.add_check("the first push is accepted", task_id is not None, str(task_id))
+        if task_id:
+            check_synced(result, wait_for_task(orchestrator, task_id), "first push: ")
+
+        missed = gitea.push_file_on(CONFIG_REPO, POLL_PATH, b"vartrack:\n  feature:\n    flag: two\n",
+                                    "e2e: poll, a push nobody is told about", POLL_BRANCH)
+        session = ui_session(orchestrator, gitea_url)
+        release_git_poll()
+
+        def polled() -> dict:
+            resp = session.get(f"{orchestrator}/v1/ui/tasks", params={"limit": 500}, timeout=30)
+            tasks = resp.json() if resp.ok else []
+            tasks = tasks.get("tasks", []) if isinstance(tasks, dict) else tasks
+            return next((t for t in tasks if t.get("trigger") == "git_poll" and t.get("revision") == missed
+                         and t.get("datasource") == "mongo-document"), {})
+
+        deadline = time.monotonic() + 90
+        task = polled()
+        while not task and time.monotonic() < deadline:
+            time.sleep(1)
+            task = polled()
+        result.add_check("the Git poll queued a sync of the commit", bool(task), str(task.get("taskId", "none in 90 s")))
+        if task:
+            result.task_id = task["taskId"]
+            check_synced(result, wait_for_task(orchestrator, task["taskId"]), "poll: ")
+            result.add_check("the store holds the commit no webhook told of", stored().get("flag") == "two",
+                             str(stored()))
+            resp = session.get(f"{orchestrator}/v1/ui/events", params={"limit": 500}, timeout=30)
+            events = resp.json() if resp.ok else []
+            events = events.get("events", []) if isinstance(events, dict) else events
+            found = next((e for e in events if e.get("reason") == "PushFound" and e.get("taskId") == task["taskId"]), {})
+            result.add_check("an event says the push was found", missed[:7] in str(found.get("message")),
+                             str(found.get("message")))
+
+        result.finish("pass" if all(c["passed"] for c in result.checks) else "fail")
+    except Exception as exc:
+        result.error = traceback.format_exc()
+        err(f"Suite 30 raised exception: {exc}")
+        result.finish("fail")
+    finally:
+        try:
+            hold_git_poll()
+            gitea.delete_file_on(CONFIG_REPO, POLL_PATH, "e2e: poll done", POLL_BRANCH)
+            gitea.delete_branch(CONFIG_REPO, POLL_BRANCH)
+        except Exception:
+            pass
+
+    colour_code = colour.GREEN if result.status == "pass" else colour.RED
+    print(f"\n  {colour_code}→ Suite 30 {result.status.upper()} ({result.duration_ms:.0f} ms){colour.NC}")
+    return result
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="VarTrack E2E test runner")
     parser.add_argument("--settings-dir", default="/e2e/schemas/settings")
@@ -3272,7 +3386,8 @@ def main() -> None:
 
     gitea = GiteaClient(args.gitea, args.gitea_user, args.gitea_pass)
 
-    banner("VarTrack E2E Test Runner — 29 Suites / 9 Sinks + CUE + Vault")
+    hold_git_poll()          # until suite 30
+    banner("VarTrack E2E Test Runner — 30 Suites / 9 Sinks + CUE + Vault")
     run_started = datetime.now(timezone.utc).isoformat()
     global_t0 = time.monotonic()
 
@@ -3377,6 +3492,9 @@ def main() -> None:
 
     # ── A push applies the newest commit of its branch (29) ───────────────────
     results.append(suite_29_newest_commit(args.orchestrator, gitea, args.gitea, mongo_docs))
+
+    # ── A lost webhook is found by the Git poll (30) ──────────────────────────
+    results.append(suite_30_git_poll(args.orchestrator, gitea, args.gitea, mongo_docs))
 
     # ── Summary ───────────────────────────────────────────────────────────────
     total_ms   = (time.monotonic() - global_t0) * 1000

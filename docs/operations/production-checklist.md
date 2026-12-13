@@ -68,6 +68,8 @@ without it.
 
 - [ ] **Redis persistent** (AOF): it holds the sync ledger prune and drift work from, the
       locks, and the UI's history.
+- [ ] **One scheduler runs** (`python -m app.scheduler`), so a push whose webhook is lost is still synced. The
+  orchestrator's `/health/readiness` shows no `scheduler` under `degraded`.
 - [ ] **Shared `GIT_CACHE_DIR` and `SCHEMA_CACHE_DIR`** for the API and the workers of a host.
 - [ ] **`gateway_nonce_datasource`**: production requires it (the gateway does not start
       without a Redis it can reach), and **`watcher_leader_election_datasource`** when the

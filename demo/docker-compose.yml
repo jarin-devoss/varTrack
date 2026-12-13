@@ -236,6 +236,29 @@ services:
       zookeeper:        {condition: service_healthy}
       orchestrator-api: {condition: service_healthy}
 
+# ── Scheduler ─────────────────────────────────────────────────────────────────
+
+  # Queues the Git poll: a commit whose webhook never arrived is synced within about 30 seconds.
+  orchestrator-scheduler:
+    build:
+      # The repository root: the image generates its Python stubs from proto/.
+      context: ..
+      dockerfile: orchestrator-service/docker/Dockerfile
+    networks: [vartrack]
+    command: ["python", "-m", "app.scheduler"]
+    environment:
+      APP_ENV: demo
+      LOG_LEVEL: INFO
+      CONFIG_PATH: /app/config.cue
+      CELERY_BROKER_URL: "redis://redis:6379/0"
+      CELERY_RESULT_BACKEND: "redis://redis:6379/0"
+      GIT_POLL_INTERVAL: "30s"
+    volumes:
+      - ./config.cue:/app/config.cue:ro,z
+      - demo-state:/demo-state:ro
+    depends_on:
+      redis: {condition: service_healthy}
+
 # ── Watcher ───────────────────────────────────────────────────────────────────
 
   watcher:

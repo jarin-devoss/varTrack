@@ -11,6 +11,11 @@ A typical CI/CD setup uses two steps:
 1. **On pull request** — validate the config file against the CUE schema. Block the PR if validation fails.
 2. **On merge to main** — sync the config to the production datasource.
 
+With a webhook from the repository to varTrack, the merge is synced without the second step, and one whose webhook is
+lost is found by the [Git poll](../services/orchestrator.md#the-scheduler-and-the-git-poll): a sync on merge then writes
+every merge a second time. Keep the second step when the Git server cannot reach varTrack, or when the pipeline has to
+fail if the value was not written (`--wait`).
+
 ---
 
 ## GitHub Actions

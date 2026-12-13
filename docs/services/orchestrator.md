@@ -29,6 +29,9 @@ uvicorn main:app --host 0.0.0.0 --port 8000
 
 # Celery worker (separate terminal)
 python -m app.worker
+
+# The scheduler, one per deployment (separate terminal)
+python -m app.scheduler
 ```
 
 `python -m app.worker` serves the `webhooks`, `sync` and `schema` queues. How many syncs it runs at once is `workers.concurrency` in `config.cue` (default 4); `VARTRACK_WORKER_CONCURRENCY` or `--concurrency 8` gives this machine another number. See [`workers`](../configuration/bundle.md#workers).
@@ -50,7 +53,56 @@ docker run \
   -v ./config.cue:/config.cue:ro \
   jarin-devoss/orchestrator-service:latest \
   python -m app.worker
+
+# The scheduler: one container, it needs no port
+docker run \
+  -e CONFIG_PATH=/config.cue \
+  -v ./config.cue:/config.cue:ro \
+  jarin-devoss/orchestrator-service:latest \
+  python -m app.scheduler
 ```
+
+---
+
+## The scheduler and the Git poll
+
+A push reaches varTrack as a webhook, and a webhook can be lost: the Git server gave up, the gateway was down, the message
+was dropped. Nothing else says the branch moved, so the sink would stay behind until the next push. The **Git poll** finds
+these pushes. Every `GIT_POLL_INTERVAL` (default `3m`) it asks each repository for its branch heads, compares them with
+the commit varTrack last wrote, and syncs a branch that moved as its push would have.
+
+**The scheduler** (`python -m app.scheduler`) only queues the pass; a worker runs it, and the syncs it finds run on the
+`webhooks` queue like any other push. Run one. It is its own process because workers are scaled, and each would schedule
+passes of its own. A second scheduler does no harm, since one pass runs an interval however many ask, and each logs that
+it sees the other. The compose files start it. `GIT_POLL_INTERVAL=0` turns the poll off; `90s`, `3m`, `1h` or a number
+of seconds set it.
+
+**What a pass looks at** is what was written before:
+
+- every environment that a sync has written, of every rule that is not suspended
+- the branches that feed it, as `config.cue` and the tenant's `bundle.json` map them; a branch that only a repository's
+  own `vartrack.json` maps is not polled
+- where two branches feed one environment, only the one it was last written from, so the poll never puts one branch's
+  content over the other's
+- not tags or pull requests, and not a deleted branch: what it wrote stays
+- not a branch or environment never synced: its first sync still needs a push or the web UI's *Sync*
+
+One `git ls-remote` per repository and credential answers for all its branches; nothing is fetched unless a branch moved.
+The sync it queues is checked like a push (the repository and tenant the rule allows, `suspend`, the schema), shows in
+the web UI as **Git poll** with a **Push found** event, and counts in `orch_git_poll_behind_total`.
+
+**What it does not sync again.** A head being synced, or already synced, is left alone. So is one that failed for a
+reason another try will not change, such as a file that does not parse or fails its schema, or a sink that refuses it:
+it is tried again with the next commit, or once the rule or the schemas change. A passing failure (a sink or the Git
+server not reached, a lock, a slot that never came) is tried again on the next pass. A sync queued and never finished is
+tried again after 15 minutes, or three intervals if that is longer.
+
+**The poll is not drift detection.** It finds commits, not values changed in the sink by hand; the
+[watcher](watcher.md) finds those, on rules with `self_heal`.
+
+**When it stops.** The orchestrator's `/health/readiness` lists `scheduler` under `degraded` once no pass has run for
+three intervals (`no Git poll for 9 min`). It stays ready, since pushes still sync. The metrics and an alert are in
+[Monitoring](../operations/monitoring.md).
 
 ---
 
@@ -66,6 +118,7 @@ docker run \
 | `SCHEMA_CACHE_DIR` | `/tmp/schema_registry` | CUE schema clone directory |
 | `ORCHESTRATOR_HTTP_ADDR` | `0.0.0.0:8000` | HTTP listen address (formerly `ORCHESTRATOR_ADDR`, still read for one release) |
 | `GRPC_PORT` | `50051` | gRPC listen port |
+| `GIT_POLL_INTERVAL` | `3m` | Scheduler only: how often the [Git poll](#the-scheduler-and-the-git-poll) runs; `0` is off |
 | `UI_DEFAULT_TENANT` | `default` | Tenant the web UI reads when no tenant is registered at all |
 | `UI_COMPARE_TTL_SECONDS` | `10` | How long a sink comparison is answered as is before it is refreshed in the background |
 | `UI_AUTH_PLATFORMS` | — | Web UI sign-in when the bundle has no `ui.auth` block; see [Web UI sign-in](../configuration/auth.md#web-ui-sign-in-with-your-git-platform) |
