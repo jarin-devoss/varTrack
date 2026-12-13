@@ -291,6 +291,8 @@ export interface SyncRequest {
   envs: string[];
   dryRun: boolean;
   prune: boolean;
+  /** Write every key, also what the store already holds (a Helm release gets a new revision). */
+  writeAll?: boolean;
   /** A dry run started only to learn what a sync would delete: it is not listed among the tasks. */
   preview?: boolean;
 }

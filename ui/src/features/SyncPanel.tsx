@@ -38,6 +38,7 @@ export function SyncPanel({ rule, open, onClose, initialEnvs, initialDryRun = fa
   const notify = useToast();
   const [envs, setEnvs] = useState<string[]>([]);
   const [dryRun, setDryRun] = useState(initialDryRun);
+  const [writeAll, setWriteAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -58,6 +59,7 @@ export function SyncPanel({ rule, open, onClose, initialEnvs, initialDryRun = fa
     const fedNow = syncableEnvs(rule.targets);
     setEnvs(initialEnvs?.length ? initialEnvs.filter(e => fedNow.includes(e)) : fedNow);
     setDryRun(initialDryRun || readOnly);
+    setWriteAll(false);
     setRun(null);
     setFromRun(null);
     setError(null);
@@ -155,7 +157,14 @@ export function SyncPanel({ rule, open, onClose, initialEnvs, initialDryRun = fa
     setBusy(true);
     setError(null);
     try {
-      const { taskIds } = await api.sync({ rule: rule.name, tenant: rule.tenant, envs: runEnvs, dryRun: asDryRun, prune: false });
+      const { taskIds } = await api.sync({
+        rule: rule.name,
+        tenant: rule.tenant,
+        envs: runEnvs,
+        dryRun: asDryRun,
+        prune: false,
+        ...(writeAll && !asDryRun ? { writeAll: true } : {}),
+      });
       onChanged?.();
       setConfirming(false);
       if (asDryRun) {
@@ -188,7 +197,8 @@ export function SyncPanel({ rule, open, onClose, initialEnvs, initialDryRun = fa
     const totals = dryRunVerdict(t).totals;
     return !totals || totals.added + totals.changed + totals.deleted > 0;
   });
-  const syncTheseWhy = !runEnded ? 'The dry run is still running.' : !passed ? 'The dry run failed.' : !wouldChangeSomething ? 'A sync would change nothing.' : undefined;
+  const nothingToDo = !wouldChangeSomething && !writeAll;
+  const syncTheseWhy = !runEnded ? 'The dry run is still running.' : !passed ? 'The dry run failed.' : nothingToDo ? 'A sync would change nothing.' : undefined;
   const syncThese = () => {
     if (!run) return;
     const wouldPrune: Record<string, string[]> = {};
@@ -336,6 +346,17 @@ export function SyncPanel({ rule, open, onClose, initialEnvs, initialDryRun = fa
                 <span className="check__text">
                   <span>Dry run</span>
                   <span className="check__hint">Run parse, validation and diff without writing. Secret values are masked.</span>
+                </span>
+              </label>
+            )}
+            {!readOnly && !dryRun && (
+              <label className="check">
+                <input type="checkbox" checked={writeAll} onChange={e => setWriteAll(e.target.checked)} />
+                <span className="check__text">
+                  <span>Write even if nothing changed</span>
+                  <span className="check__hint">
+                    Writes every key again, for this sync only: a Helm release gets a new revision and a Linux server runs its post-write commands.
+                  </span>
                 </span>
               </label>
             )}

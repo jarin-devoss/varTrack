@@ -260,3 +260,30 @@ def test_a_secret_field_with_no_secret_manager_in_config_cue_fails_the_file():
         result = stage_etl.run_stage_etl(ctx, "mongo", "default")
     assert result.files == [] and result.errors == ["app.yaml"]
     assert "no usable secret manager" in result.failure("app.yaml")
+
+
+def test_write_even_if_unchanged_wins_over_the_repositorys_sync_mode():
+    """The UI's one-off "Write even if nothing changed" is applied after vartrack.json."""
+    ctx = _ctx()
+    result = ETLResult()
+    result.errors.append("app.yaml")
+    result.files.append(MagicMock(file_path="other.yaml"))
+
+    def repo_says(c, t=None):
+        c.rule_config = {"sync_mode": "GIT_SMART_REPAIR"}
+        return c
+
+    seen = []
+    with (
+        patch.object(etl, "run_stage_payload", return_value=ctx),
+        patch("app.pipeline.repo_overrides.apply_repo_overrides", side_effect=repo_says),
+        patch.object(etl, "run_stage_etl", return_value=result),
+        patch.object(etl, "run_stage_sync", side_effect=lambda **kw: seen.append(kw["ctx"].rule_config) or []),
+        patch.object(etl, "ui_recorder"),
+        patch.object(etl.process_webhook_task, "update_state"),
+        patch("app.monitoring.tracer.start_webhook_span"),
+    ):
+        etl.process_webhook_task.run(
+            platform="github", datasource="mongo", raw_payload="{}", headers={}, received_at=0.0,
+            rule_config={}, tenant_id="default", write_all=True)
+    assert seen == [{"sync_mode": "GIT_UPSERT_ALL"}]

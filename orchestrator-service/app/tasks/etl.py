@@ -242,6 +242,7 @@ def process_webhook_task(
     rule_config: dict,
     tenant_id:   str = "default",
     dry_run:     bool = False,
+    write_all:   bool = False,
 ) -> dict[str, Any]:
     """Payload → ETL → Sync pipeline in a single Celery task."""
     from celery.exceptions import SoftTimeLimitExceeded
@@ -313,6 +314,10 @@ def process_webhook_task(
 
         # A dry run is the task's own argument (the UI's Dry run, the dry-run webhook): never the rule's.
         ctx.dry_run = dry_run
+
+        # "Write even if nothing changed", asked for one sync: applied after vartrack.json, which cannot take it back.
+        if write_all:
+            ctx.rule_config = {**ctx.rule_config, "sync_mode": "GIT_UPSERT_ALL"}
 
         ui_task = ui_recorder.task_started(
             task_id,
