@@ -334,6 +334,14 @@ def test_configmap_that_differs_is_replaced():
     assert out["written"] == 2 and sink._api.replace_namespaced_config_map.call_count == 1
 
 
+def test_configmap_compares_first_so_auto_leaves_an_unchanged_one_alone_at_any_size():
+    from app.pipeline import stage_sync
+    from app.pipeline.sinks.configmap import ConfigmapSink
+
+    compares = ConfigmapSink.compares_first(Settings.of("configmap", namespace="n", configmap_name="c"), {})
+    assert compares and stage_sync._decide_sync_mode(1, SyncMode.AUTO, compares) == SMART
+
+
 def test_configmap_upsert_all_replaces_it_every_time():
     sink = _configmap({"a": "1"})
     sink._write(flat_data={"a": "1"}, sync_mode=UPSERT, labels=_labels(), **WRITE)
