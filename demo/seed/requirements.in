@@ -1,3 +1,7 @@
 # What the demo's seed imports. Installed by demo/seed/Dockerfile (python:3.14-slim).
 # Change a line here, then: sh scripts/lock-python.sh
 requests
+# live/seed.py (the full demo) edits the sinks it seeded
+boto3
+pymongo
+redis
