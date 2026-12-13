@@ -77,51 +77,13 @@ A second repository is a second datasource (`tag`).
 - **No commit when nothing changed.** The sync reports `written: 0`.
 - A push refused because the branch moved is made again on the new tip, up to five times. A protected branch, a branch that requires signed commits, a token without permission and a server hook fail at once, with that reason. Commits are not signed.
 
-Terraform reads `.tfvars`: name the source file `terraform.tfvars`, or set `file_format: "tfvars"`.
+Terraform reads `.tfvars`: name the source file `terraform.tfvars`, or set `file_format: "tfvars"` ([Terraform guide](../guides/terraform.md)).
 
 ---
 
-## Argo CD
+## Argo CD and Terraform
 
-Point Argo CD at the folders with one `ApplicationSet` that an administrator owns. A new environment folder becomes a new `Application` with nobody writing one:
-
-```yaml
-apiVersion: argoproj.io/v1alpha1
-kind: ApplicationSet
-metadata:
-  name: checkout
-  namespace: argocd
-spec:
-  generators:
-    - git:
-        repoURL: https://github.com/acme/deploy.git
-        revision: main
-        directories:
-          - path: apps/checkout/*
-  template:
-    metadata:
-      name: "checkout-{{path.basename}}"
-    spec:
-      project: apps            # written out, never taken from the repository
-      sources:
-        - repoURL: https://github.com/acme/charts.git
-          targetRevision: main
-          path: checkout
-          helm:
-            valueFiles:
-              - "$values/apps/checkout/{{path.basename}}/values.yaml"
-        - repoURL: https://github.com/acme/deploy.git
-          targetRevision: main
-          ref: values
-      destination:
-        server: https://kubernetes.default.svc
-        namespace: "checkout-{{path.basename}}"
-```
-
-!!! warning "varTrack never writes an `Application`"
-    Whoever can write an `Application` chooses its project, cluster and namespace. Argo CD's own guidance is that only administrators create `ApplicationSets`. varTrack commits values into folders that an administrator's `ApplicationSet` already reads, so someone who can push config cannot move a workload somewhere else.
-
-[The full demo](../guides/full-demo.md) runs this on k3s, with an `ApplicationSet` over a chart kept in the deploy repository.
+Each has a guide: [Argo CD](../guides/argo-cd.md) and [Terraform](../guides/terraform.md).
 
 ---
 
