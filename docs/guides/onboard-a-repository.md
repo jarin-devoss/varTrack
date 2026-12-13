@@ -60,7 +60,7 @@ repository.
 ## 3. Lay out the config file
 
 The rule reads the file at `file_name` (or, per environment, the paths in `file_path_map`) at
-the commit that was pushed. Any of the [supported formats](../configuration/formats.md) works.
+the branch's newest commit. Any of the [supported formats](../configuration/formats.md) works.
 
 By default only the `vartrack` section of the file is synced, when there is one:
 
@@ -95,7 +95,7 @@ under `.github/`, `.gitea/` or `.gitlab/`:
 `branch_map` adds `release` to the rule's branches; `root_key` and `prune` replace the rule's
 values. A repository can set only some options — which ones is in
 [Rule options](../configuration/rule-options.md) — and `config.cue`'s `force` block still wins.
-The file is read at each pushed commit, so `main` and `develop` can carry different ones.
+The file is read at the commit each sync applies, so `main` and `develop` can carry different ones.
 See [Per-repo overrides](../configuration/per-repo-overrides.md).
 
 ## 5. Check it in CI

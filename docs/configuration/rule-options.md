@@ -28,6 +28,7 @@ Every option a rule can have, and where it may be set. A rule is built from up t
 | [`destination_template`](#destination_template) | string | yes | yes | — | the upper layer replaces it |
 | [`variables_map`](#variables_map) | object (string → string) | yes | yes | yes | merged key by key |
 | [`sync_mode`](#sync_mode) | string: `AUTO`, `GIT_UPSERT_ALL`, `GIT_SMART_REPAIR` | yes | yes | yes | the upper layer replaces it |
+| [`apply_commit`](#apply_commit) | string: `NEWEST`, `PUSHED` | yes | yes | — | the upper layer replaces it |
 | [`exclude_repositories`](#exclude_repositories) | list | yes | — | — | only `config.cue` sets it |
 | [`overrides`](#overrides) | list | yes | — | — | only `config.cue` sets it |
 | [`prune`](#prune) | boolean, or object (`enabled`, `protection`) | yes | yes | yes | merged key by key; `protection` patterns add up |
@@ -239,12 +240,22 @@ Renames of flat keys before they are written: {"NEW_NAME": "path.in.file"} write
 
 ## `sync_mode`
 
-How a sync writes. AUTO (the default) uses GIT_UPSERT_ALL for a file of up to 500 keys and GIT_SMART_REPAIR above. GIT_UPSERT_ALL writes every key. GIT_SMART_REPAIR reads what the sink holds and writes only what differs, by content: the changed keys in Redis, ZooKeeper and MongoDB key-value, and in a sink that holds the file as one object (a MongoDB document, an S3 object, a file, a ConfigMap, a Helm values file or release) the whole file, or nothing when it already holds the file. If the sink cannot be read, every key is written. The proto names (SYNC_MODE_AUTO, ...) are read too. Any other value is refused.
+How a sync writes. AUTO (the default) uses GIT_UPSERT_ALL for a file of up to 500 keys and GIT_SMART_REPAIR above; for a Helm release, a ConfigMap and a Linux server it uses GIT_SMART_REPAIR at any size, so a sync that changes nothing writes nothing. GIT_UPSERT_ALL writes every key. GIT_SMART_REPAIR reads what the sink holds and writes only what differs, by content: the changed keys in Redis, ZooKeeper and MongoDB key-value, and in a sink that holds the file as one object (a MongoDB document, an S3 object, a file, a ConfigMap, a Helm values file or release) the whole file, or nothing when it already holds the file. If the sink cannot be read, every key is written. The proto names (SYNC_MODE_AUTO, ...) are read too. Any other value is refused.
 
 | | |
 |---|---|
 | Type | string: `AUTO`, `GIT_UPSERT_ALL`, `GIT_SMART_REPAIR` |
 | Set in | `config.cue`, `bundle.json`, `vartrack.json` |
+| Across layers | the upper layer replaces it |
+
+## `apply_commit`
+
+Which commit a push to a branch applies. NEWEST (the default): the branch's newest commit, asked of the Git server when the sync runs, so a queued or late webhook applies what the branch holds now. PUSHED: the commit the push names, so every pushed commit is applied in turn, and a late webhook means a late value. Tags, pull requests and dry runs always read the commit they name. The proto names (APPLY_COMMIT_NEWEST, ...) are read too. Any other value is refused. Not settable in vartrack.json, which is read at the commit this option chooses.
+
+| | |
+|---|---|
+| Type | string: `NEWEST`, `PUSHED` |
+| Set in | `config.cue`, `bundle.json` |
 | Across layers | the upper layer replaces it |
 
 ## `exclude_repositories`
@@ -279,7 +290,7 @@ Delete keys varTrack wrote before that Git no longer holds: true, or {enabled, p
 
 ## `self_heal`
 
-The watcher compares the datasource with Git on every poll and, on drift, has the orchestrator write Git's values back.
+The watcher compares the datasource with what varTrack last synced from Git on every poll and, on drift, has the orchestrator write those values back.
 
 | | |
 |---|---|

@@ -193,7 +193,7 @@ export function createLiveApi(cfg: LiveConfig): VarTrackApi {
       const { body } = await requestJson<{ taskIds: string[] }>(orch(`/v1/ui/rules/${rulePath(req.rule)}/sync${tenantQuery(req.tenant)}`), {
         ...auth,
         method: 'POST',
-        body: { envs: req.envs, dryRun: req.dryRun, prune: req.prune, preview: req.preview },
+        body: { envs: req.envs, dryRun: req.dryRun, prune: req.prune, preview: req.preview, writeAll: req.writeAll },
       });
       return body;
     },

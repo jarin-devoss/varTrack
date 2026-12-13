@@ -6,15 +6,15 @@ Celery application.
 Start worker (how many syncs it runs at once comes from config.cue, the environment or a flag):
     python -m app.worker
 
-Start beat (periodic tasks):
-    celery -A app.worker.celery beat -l info
+Start the scheduler (the Git poll; one per deployment):
+    python -m app.scheduler
 """
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 
 from celery import Celery
-from celery.schedules import crontab
 from celery.signals import task_failure
 from kombu import Queue
 
@@ -23,12 +23,27 @@ from app.worker.options import DEFAULT_MAX_TASKS_PER_CHILD
 
 _dlq_logger = logging.getLogger(__name__)
 
+
+def poll_schedule(interval: float) -> dict:
+    """The one periodic task, the Git poll, every *interval* seconds; nothing when it is 0. A pass nobody took before
+    the next one is due is dropped, so a stopped worker does not come back to a queue of them."""
+    if not interval:
+        return {}
+    return {"git-poll": {
+        "task":     "app.tasks.git_poll.git_poll_task",
+        "schedule": timedelta(seconds=interval),
+        "kwargs":   {"interval": interval},
+        "options":  {"expires": interval},
+    }}
+
+
 celery = Celery(
     "orchestrator",
     broker=settings.CELERY_BROKER_URL,
     backend=settings.CELERY_RESULT_BACKEND,
     include=[
         "app.tasks.etl",
+        "app.tasks.git_poll",
     ],
 )
 
@@ -53,18 +68,11 @@ celery.conf.update(
         "app.tasks.etl.process_webhook_task": {"queue": "webhooks"},
         "app.tasks.etl.refresh_schema_task":  {"queue": "schema"},
         "app.tasks.etl.sync_all_task":        {"queue": "sync"},
+        "app.tasks.git_poll.git_poll_task":   {"queue": "sync"},
     },
 
-    # periodic self-heal every 5 min
-    # rules=[] → sync_all_task loads all self_heal=true rules from the bundle at runtime
-    # tenant_id=None → sync_all_task iterates ALL registered tenants at runtime
-    beat_schedule={
-        "sync-all-every-5min": {
-            "task":     "app.tasks.etl.sync_all_task",
-            "schedule": crontab(minute="*/5"),
-            "kwargs":   {"rules": [], "tenant_id": None},
-        },
-    },
+    # What the scheduler (app/scheduler) queues. Drift is healed by the watcher, which dispatches sync_all_task.
+    beat_schedule=poll_schedule(settings.GIT_POLL_INTERVAL_SECONDS),
 
     broker_connection_timeout=5,
 

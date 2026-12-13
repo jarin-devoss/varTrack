@@ -45,11 +45,26 @@ removal):
   repository's `vartrack.json`, then `force`. A `bundle.json` holds only what it changes;
   options only `config.cue` sets are dropped from it with a warning. See
   [Configuration files](../configuration/index.md).
-- **Files are read at the pushed commit**, from a bare mirror per repository under
+- **A push applies the newest commit of its branch**, asked of the Git server when the sync runs, so a queued or late
+  webhook writes what the branch holds now, and pushes that arrive together are written once. To apply every pushed
+  commit in turn, set `apply_commit: "PUSHED"` on the rule.
+- **A webhook delivered twice writes once.** To write a commit again (a rotated secret, a store someone emptied), use the
+  web UI's *Sync*, not a redelivery.
+- **Files are read from a commit**, never from a branch that may move while they are read, from a bare mirror per
+  repository under
   `GIT_CACHE_DIR`; a push that lands while a sync runs no longer changes what that sync
   reads. Give the API and the workers the same `GIT_CACHE_DIR` volume. The temporary
   `vt_gitcache_*` directories older versions left are removed at startup.
-- **`GIT_SMART_REPAIR` compares content on every sink.** On MongoDB with a document strategy it used to compare only the commit a document was stamped with, so a document edited in MongoDB was not written back by a heal; it now is. Redis, ZooKeeper, S3, a Linux file, a ConfigMap and Helm used to write everything in this mode and now write only what differs.- **Prune is an inventory diff**, once per environment: it deletes the keys varTrack wrote
+- **`GIT_SMART_REPAIR` compares content on every sink.** On MongoDB with a document strategy it used to compare only the commit a document was stamped with, so a document edited in MongoDB was not written back by a heal; it now is. Redis, ZooKeeper, S3, a Linux file, a ConfigMap and Helm used to write everything in this mode and now write only what differs.
+- **A lost webhook is found.** The compose files start a new service, the scheduler (`python -m app.scheduler`), which
+  runs the [Git poll](../services/orchestrator.md#the-scheduler-and-the-git-poll) every `GIT_POLL_INTERVAL` (`3m`, `0`
+  is off). If you deploy the services yourself, run one. The five-minute re-sync that `celery beat`, started by hand,
+  used to queue is gone: beat now runs the Git poll, and drift is healed by the watcher.
+- **A sync that changes nothing does not rewrite a Helm release, a ConfigMap or a Linux file**, at any size in `AUTO`:
+  no new release revision, no `post_write_commands`. The first sync of each Helm release after the upgrade still makes
+  a revision, because there is no record yet of how the release was applied. `sync_mode: "GIT_UPSERT_ALL"` keeps the
+  old behaviour.
+- **Prune is an inventory diff**, once per environment: it deletes the keys varTrack wrote
   before that no file of the environment holds any more, keeps a key something else changed
   (`PruneSkipped`), and never deletes a key another target holds in the same key space
   (`SharedKeySpace`). Targets synced before the upgrade are matched by their rules until

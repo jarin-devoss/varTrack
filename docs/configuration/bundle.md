@@ -198,6 +198,7 @@ rules: [{
   // Sync behavior
   sync_mode:     "AUTO"                       // AUTO, GIT_UPSERT_ALL, GIT_SMART_REPAIR
                                               // (SYNC_MODE_AUTO etc. work too)
+  apply_commit:  "NEWEST"                     // NEWEST: a push applies the branch's newest commit; PUSHED: the one it names
   prune: {
     enabled:    false                         // delete keys no longer in Git
     protection: ["SYSTEM_*", "_vt_*"]         // glob patterns for keys that must never be deleted

@@ -69,7 +69,8 @@ The words varTrack's docs, logs and web UI use, and what each one means here.
     deletes a key another target still holds there.
 
 **Sync**
-:   One run that reads the pushed files at the pushed commit, validates them, and writes them
+:   One run that reads the rule's files at the newest commit of the pushed branch (the pushed commit with `apply_commit: PUSHED`, and for tags and pull requests),
+    validates them, and writes them
     to the datasource: started by a push, by `vt sync`, by the web UI, or by self-heal. Each
     sync is a **task**.
 

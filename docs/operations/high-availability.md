@@ -8,6 +8,7 @@ what has to be shared for replicas to work together, and what one replica does a
 | gateway | any number, behind a load balancer | the webhook replay store | `gateway_nonce_datasource` in `config.cue` |
 | orchestrator API | any number | Redis (broker, sync ledger), the Git and schema caches | `CELERY_BROKER_URL`, shared `GIT_CACHE_DIR` and `SCHEMA_CACHE_DIR` volumes |
 | orchestrator workers | any number; more workers sync more targets at once | the same | the same, `workers.concurrency` in `config.cue` per worker, and how many containers (below) |
+| scheduler | one | Redis (broker) | `CELERY_BROKER_URL` |
 | watcher | any number; one leads, the others wait | a lock | `watcher_leader_election_datasource` in `config.cue` |
 
 ---
@@ -72,6 +73,13 @@ Each host can have its own volume; a mirror is a cache and is cloned again where
 should hold, per file), the web UI's tasks and events, and the locks. Losing it loses that
 history and the inventory prune works from: the next sync of a target prunes nothing, as on a
 first sync. Run Redis with persistence (AOF) in production.
+
+## scheduler
+
+One per deployment: it queues the [Git poll](../services/orchestrator.md#the-scheduler-and-the-git-poll), and a worker
+runs it. It holds no state worth keeping. While it is down no lost webhook is found, pushes keep syncing, and the next
+pass after it returns catches up. A second one does no harm, because only one pass runs an interval, and both log a
+warning that names the other.
 
 ## watcher
 

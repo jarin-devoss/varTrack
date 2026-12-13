@@ -1,6 +1,6 @@
 # watcher-service
 
-For every rule with `self_heal: true`, the watcher-service asks the orchestrator on each poll whether the datasource still matches Git (`CheckDatasource`), and has it restore the ones that drifted (`SyncDatasource`). The orchestrator reads the sinks and builds the rules; the watcher holds no sink credentials and reads no rule. It needs only the orchestrator's address, and `config.cue` for [leader election](../concepts/drift-detection.md#multi-replica-deployments).
+For every rule with `self_heal: true`, the watcher-service asks the orchestrator on each poll whether the datasource still matches Git (`CheckDatasource`), and has it restore the ones that drifted (`SyncDatasource`). The orchestrator reads the sinks and builds the rules; the watcher holds no sink credentials and reads no rule. It needs only the orchestrator's address, and `config.cue` for [leader election](../concepts/drift-detection.md#multi-replica-deployments). It finds drift: values that no longer match what varTrack last synced. Commits that no webhook reported are found by the orchestrator's [Git poll](orchestrator.md#the-scheduler-and-the-git-poll).
 
 ---
 

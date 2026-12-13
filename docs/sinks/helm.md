@@ -128,6 +128,33 @@ datasources: [{
 
 ---
 
+## Unchanged releases
+
+A sync that would change nothing leaves the release at its revision, so a push to a file the release does not take its
+values from, a second delivery of a webhook or a heal that finds the values in place adds nothing to `helm history`.
+The task says *release myapp-production left at revision 7*.
+
+The release is upgraded when any of these is true:
+
+- it is not installed;
+- its last revision is not `deployed` (a failed or pending upgrade);
+- it is on another chart: the `chart_version` pinned as an exact version, or the version in a local chart's
+  `Chart.yaml`;
+- varTrack applied it differently last time: another chart, repository, strategy, flag, namespace or cluster, or a
+  file of a local chart changed. A digest of these is kept in Redis after each upgrade that succeeded, for 90 days;
+  with no record the release is upgraded;
+- its values differ from Git's. With `VALUES_ONLY` only the values varTrack sets are compared.
+
+If the release cannot be read, it is upgraded, and the file's result says why.
+
+A remote chart whose `chart_version` is unset or a range (`^1.2`) is not checked against the repository: a newer chart
+published there does not by itself upgrade the release. Pin an exact version and change it to roll a chart out.
+
+To upgrade anyway, tick **Write even if nothing changed** in the web UI's *Sync* panel, or set
+`sync_mode: "GIT_UPSERT_ALL"` on the rule to upgrade on every sync.
+
+---
+
 ## Drift detection
 
 The watcher asks the orchestrator each poll; the orchestrator reads the release's current values and compares them with what it last synced from Git — a changed or missing key is drift ([Drift Detection](../concepts/drift-detection.md)).

@@ -69,6 +69,7 @@ describe('history', () => {
 
   it('says who started a sync', () => {
     expect(initiatedBy(task('a', 'p', '', { trigger: 'self_heal' }))).toBe('Automated · self-heal');
+    expect(initiatedBy(task('a', 'p', '', { trigger: 'git_poll' }))).toBe('Automated · Git poll');
     expect(initiatedBy(task('a', 'p', '', { submittedBy: 'dana' }))).toBe('Git push by dana');
   });
 });

@@ -10,6 +10,7 @@ working tree to move under a reader: a file is read with `git cat-file blob
 
   resolve(url, token, ref)   a branch, tag or full ref to a commit, with
                              `git ls-remote`: no clone, no fetch
+  heads(url, token)          every branch and its commit, the same way
   ensure(url, token)         the mirror exists (cloned once, then reused)
   has_commit(url, sha)       the commit is in the mirror
   fetch(url, token, ...)     bring heads and tags up to date, and fetch the
@@ -134,6 +135,13 @@ class RepoMirrors:
                 return sha
         raise MirrorError(f"{ref} not found in {strip_userinfo(url)}")
 
+    def heads(self, url: str, token: Optional[str]) -> dict[str, str]:
+        """{branch: commit} of every branch on the remote, with one `git ls-remote`: no clone, no fetch."""
+        out = self._run(["ls-remote", "--heads", "--", url], url=url, token=token).stdout.decode(errors="replace")
+        prefix = "refs/heads/"
+        lines = (line.partition("\t") for line in out.splitlines())
+        return {name.removeprefix(prefix): sha for sha, _, name in lines if sha and name.startswith(prefix)}
+
     def ensure(self, url: str, token: Optional[str]) -> Path:
         """The mirror of *url*, cloned the first time. A half-written or broken
         directory is replaced: the clone goes to a temporary directory and is
@@ -228,6 +236,12 @@ class RepoMirrors:
                           *(clean_path(p) for p in paths)])
         found = proc.stdout.decode(errors="replace").split("\0", 2)
         return (found[0], found[1], found[2]) if len(found) == 3 else None
+
+    def commit_info(self, url: str, sha: str) -> tuple[str, str]:
+        """(first line of the message, author's name) of commit *sha*, which has to be in the mirror."""
+        proc = self._run(["--git-dir", str(self.path(url)), "log", "-1", "--format=%s%x00%an", sha])
+        subject, _, author = proc.stdout.decode(errors="replace").rstrip("\n").partition("\0")
+        return subject, author
 
     def written_by(self, url: str, sha: str, folder: str, lines: list[str]) -> list[str]:
         """The files of *folder* at *sha* that a commit holding every one of *lines* in its message changed."""

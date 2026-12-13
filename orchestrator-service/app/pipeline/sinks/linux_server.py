@@ -59,7 +59,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol, TYPE_CHECKING
 
-from app.pipeline.sinks.base import BaseSink, update_strategy
+from app.pipeline.sinks.base import BaseSink, Plan, update_strategy
 from app.pipeline.sinks.file_output import file_output
 from app.pipeline.sinks.labels import VarTrackLabels
 from app.pipeline.sinks.key_formatter import (
@@ -81,6 +81,11 @@ _DEFAULT_FORMAT = KeyFormat.DOT
 
 class LinuxServerSink(BaseSink):
     object_name = "file"
+
+    @classmethod
+    def compares_first(cls, settings: Any, rule_config: dict) -> bool:
+        # A write takes a new copy to .bak and runs post_write_commands (a reload, say), even with the same content.
+        return True
 
     @staticmethod
     def file_path_of(settings: Any) -> str | None:
@@ -185,15 +190,12 @@ class LinuxServerSink(BaseSink):
         if self._file_mode:
             return self._write_as_file(target, flat_data, sync_mode, file_path, data, source_text)
         formatted = format_keys(flat_data, self._key_format)
+        content = _render(formatted, self._file_format, labels, env)
 
-        # GIT_SMART_REPAIR: a file that already holds exactly these keys is not written (no temp file, no
-        # rename, no backup copy).
-        plan = self._plan_object(formatted, sync_mode, lambda: self._stored_flat(target))
+        plan = self._plan_file(formatted, sync_mode, target, content)
         outcome = {"unchanged": plan.unchanged, **({"note": plan.note, "sync_mode": plan.mode} if plan.note else {})}
         if not plan.write:
             return {"written": 0, "path": str(target), **outcome}
-
-        content = _render(formatted, self._file_format, labels, env)
 
         _write_file(self._fs, target.as_posix(), content, self._write_opts)
         logger.info("LinuxServerSink: wrote %s env=%s%s", target.as_posix(), env, " over SSH" if self._ssh else "")
@@ -206,36 +208,38 @@ class LinuxServerSink(BaseSink):
         file_format does), as it is in Git when nothing changed it."""
         out = file_output(source_text=source_text, file_path=file_path, data=data, flat_data=flat_data,
                           file_format=self._explicit_format, given_name=target.name, xml_root=self._xml_root)
-        plan = self._plan_object(flat_data, sync_mode, lambda: self._stored_file(target, out.fmt))
+        content = out.content.decode("utf-8")
+        plan = self._plan_file(flat_data, sync_mode, target, content)
         outcome = {"unchanged": plan.unchanged, **({"note": plan.note, "sync_mode": plan.mode} if plan.note else {})}
         if not plan.write:
             return {"written": 0, "path": str(target), **outcome}
-        _write_file(self._fs, target.as_posix(), out.content.decode("utf-8"), self._write_opts)
+        _write_file(self._fs, target.as_posix(), content, self._write_opts)
         logger.info("LinuxServerSink: wrote %s (%s%s)%s", target.as_posix(), out.fmt.name,
                     ", as it is in Git" if out.copied else "", " over SSH" if self._ssh else "")
         return {"written": len(flat_data), "path": str(target), **outcome}
 
-    def _stored_file(self, target: Any, fmt: Any) -> "dict[str, str] | None":
-        """What the file holds now, as the flat keys Git's file has; None when there is no file."""
-        from app.parsers import formats
-        try:
-            text = self._fs.read(target.as_posix())
-        except FileNotFoundError:
-            return None
-        return formats.stored_flat(text, fmt, source_family=self._source_family, xml_root=self._xml_root)
+    def _plan_file(self, flat_data: dict[str, str], sync_mode: Any, target: Any, content: str) -> Plan:
+        """GIT_SMART_REPAIR: nothing when the file already is *content*. The text is compared, not only its keys, so
+        a change of a comment, the order or the quoting of a file kept as it is in Git is written too."""
+        if sync_mode != SyncMode.GIT_SMART_REPAIR:
+            return Plan(flat_data)
+
+        def held() -> "str | None":
+            try:
+                return self._fs.read(target.as_posix())
+            except FileNotFoundError:
+                return None
+
+        def compare(text: "str | None") -> tuple[dict[str, str], int]:
+            return ({}, len(flat_data)) if text == content else (flat_data, 0)
+
+        return self._look(flat_data, held, compare)
 
     def _file_format_of(self, target: Any) -> Any:
         """The format a FILE rule's file at *target* is in: the rule's, else the one its name says, else its source's."""
         from app.parsers import formats
         return (formats.target(self._explicit_format) or formats.format_named_by(target.name)
                 or formats.default_target(self._source_family or "kv", target.name))
-
-    def _stored_flat(self, target: Any) -> "dict[str, str] | None":
-        """The keys the file holds now, in the sink's key format; None when there is no file."""
-        try:
-            return _parse(self._fs.read(target.as_posix()), self._file_format)
-        except FileNotFoundError:
-            return None
 
     def close(self) -> None:
         if self._ssh:
@@ -520,7 +524,8 @@ class _LocalFs:
         os.makedirs(path, exist_ok=True)
 
     def read(self, path: str) -> str:
-        with open(path, encoding="utf-8") as fh:
+        # newline="": the text as the file holds it, as a read over SSH gives it.
+        with open(path, encoding="utf-8", newline="") as fh:
             return fh.read()
 
     def put(self, path: str, content: str) -> None:

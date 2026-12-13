@@ -99,6 +99,8 @@ def _type(name: str) -> str:
         return "object (string → string)"
     if name == "prune":
         return "boolean, or object (`enabled`, `protection`)"
+    if name == "apply_commit":
+        return "string: `NEWEST`, `PUSHED`"
     if name == "sync_mode":
         return "string: `AUTO`, `GIT_UPSERT_ALL`, `GIT_SMART_REPAIR`"
     return " or ".join(shown) or "—"

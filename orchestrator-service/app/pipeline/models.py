@@ -17,6 +17,11 @@ class PayloadContext:
     # This run is a dry run: whatever started it (the UI's Dry run, `vt sync --dry-run`, the dry-run webhook) said
     # so. A rule has no say in it. @secret values are fetched and masked in the report; nothing is written.
     dry_run:        bool = False
+    # What started the sync (ledger.TRIGGER_HEADER: webhook, git_poll, self_heal, ui, cli).
+    trigger:        str = ""
+    # The commit the push named, when a newer one of its branch is applied instead (pipeline/newest_commit.py);
+    # commit_sha is then the applied one. "" when the pushed commit is the one applied.
+    pushed_sha:     str = ""
 
 @dataclass
 class ETLFile:
@@ -88,6 +93,8 @@ class SyncResult:
     sync_note: str = ""
     pruned:    int = 0
     error:     str = ""
+    # The error is one trying again can get past: the sink could not be reached (push_attempts).
+    transient: bool = False
     root_key:  str = ""
     # What checked the file (ETLFile.validation, schema, schema_source, schema_note), so a task's result says which
     # schema, at the task's schema_commit, checked each file, or that none did.

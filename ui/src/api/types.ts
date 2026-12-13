@@ -30,7 +30,7 @@ export type FileStatus =
   | 'rolled_back';
 
 /** What started a task. */
-export type TaskTrigger = 'webhook' | 'cli' | 'self_heal' | 'ui';
+export type TaskTrigger = 'webhook' | 'git_poll' | 'cli' | 'self_heal' | 'ui';
 
 export interface PruneConfig {
   enabled: boolean;
@@ -55,6 +55,8 @@ export interface Rule {
   tagAsEnv: boolean;
   destinationTemplate: string;
   syncMode: SyncMode;
+  /** Which commit a push to a branch applies; NEWEST when absent. */
+  applyCommit?: string;
   selfHeal: boolean;
   /** Pushes and self-heal skip the rule; syncs started by hand still run. */
   suspended?: boolean;
@@ -169,6 +171,8 @@ export interface Task {
   repository?: string;
   ref?: string;
   revision?: string;
+  /** The commit a push named, when a newer one of its branch (revision) was applied instead. */
+  pushedRevision?: string;
   submittedBy?: string;
   dryRun: boolean;
   createdAt: string;
@@ -184,6 +188,7 @@ export type EventType = 'Normal' | 'Warning';
 
 export type EventReason =
   | 'WebhookReceived'
+  | 'PushFound'
   | 'SyncStarted'
   | 'SyncSucceeded'
   | 'SyncFailed'
@@ -291,6 +296,8 @@ export interface SyncRequest {
   envs: string[];
   dryRun: boolean;
   prune: boolean;
+  /** Write every key, also what the store already holds (a Helm release gets a new revision). */
+  writeAll?: boolean;
   /** A dry run started only to learn what a sync would delete: it is not listed among the tasks. */
   preview?: boolean;
 }

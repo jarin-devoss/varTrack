@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from typing import Any
+from typing import Any, Callable
 
 from celery.exceptions import Retry
 
@@ -35,6 +35,7 @@ from app.pipeline.models import PayloadContext, ETLResult
 from app.ui import ledger
 from app.ui import recorder as ui_recorder
 from app.ui.ledger import TRIGGER_HEADER, trigger_from_headers
+from app.pipeline import newest_commit, push_attempts
 
 logger = logging.getLogger(__name__)
 
@@ -153,6 +154,10 @@ def _error_files(etl: Any) -> list[dict[str, Any]]:
     return [{"file": path, "status": "error", "error": etl.failure(path)} for path in etl.errors]
 
 
+def _say_nothing(outcome: str) -> None:
+    """What a sync that is no branch push says to the Git poll."""
+
+
 # ── Sync limits ────────────────────────────────────────────────────────────────
 
 # A sync goes back on the queue this many times at most for want of a slot: more than any wait can need
@@ -242,6 +247,7 @@ def process_webhook_task(
     rule_config: dict,
     tenant_id:   str = "default",
     dry_run:     bool = False,
+    write_all:   bool = False,
 ) -> dict[str, Any]:
     """Payload → ETL → Sync pipeline in a single Celery task."""
     from celery.exceptions import SoftTimeLimitExceeded
@@ -267,6 +273,8 @@ def process_webhook_task(
 
     _t0 = time.perf_counter()
     ui_task = None
+    # What the Git poll reads before it syncs a branch's head again (push_attempts): set once the push is read.
+    noted: Callable[[str], None] = _say_nothing
 
     try:
         # ── Stage 1 · PAYLOAD ─────────────────────────────────────────────────
@@ -292,12 +300,22 @@ def process_webhook_task(
         # A suspended rule takes no push and no heal; a sync started by hand
         # still runs.
         trigger = trigger_from_headers(headers)
-        if ctx.rule_config.get("suspend") and trigger in ("webhook", "self_heal"):
+        if ctx.rule_config.get("suspend") and trigger in ("webhook", "git_poll", "self_heal"):
             logger.info("process_webhook task=%s: %s/%s is suspended — %s skipped",
                         task_id, platform, datasource, trigger)
             return ok(task_id, f"{datasource} is suspended: {trigger} skipped")
 
         logger.info("stage=payload ref=%s branch=%s commit=%s", ctx.ref, ctx.branch, ctx.commit_sha)
+
+        # A push to a branch applies the branch's newest commit (apply_commit), chosen before vartrack.json is read,
+        # so the repository's settings, the files and the records all come from one commit.
+        ctx.trigger = trigger
+        newest_note = ""
+        if newest_commit.applies(ctx, trigger, dry_run):
+            newest_note = newest_commit.apply_newest(ctx)
+        noted = push_attempts.noter(ctx=ctx, trigger=trigger, dry_run=dry_run, tenant=tenant_id,
+                                    datasource=datasource, rule_config=rule_config)
+        noted(push_attempts.QUEUED)
 
         # ── Repo-level overrides (vartrack.json) ──────────────────────────────
         # If the repo contains a vartrack.json at its root, its settings
@@ -309,10 +327,15 @@ def process_webhook_task(
         except RepoConfigError as exc:
             # An invalid vartrack.json: stop, and say why.
             logger.warning("process_webhook task=%s: %s", task_id, exc)
+            noted(push_attempts.FAILED)
             return fail(task_id, str(exc))
 
         # A dry run is the task's own argument (the UI's Dry run, the dry-run webhook): never the rule's.
         ctx.dry_run = dry_run
+
+        # "Write even if nothing changed", asked for one sync: applied after vartrack.json, which cannot take it back.
+        if write_all:
+            ctx.rule_config = {**ctx.rule_config, "sync_mode": "GIT_UPSERT_ALL"}
 
         ui_task = ui_recorder.task_started(
             task_id,
@@ -327,7 +350,18 @@ def process_webhook_task(
             parsed_payload=ctx.parsed_payload,
             preview=dry_run and ledger.is_preview(headers),
             resumed=bool(self.request.retries),
+            pushed_revision=ctx.pushed_sha,
+            commit=newest_commit.commit_info(ctx),
+            submitted_by="git-poll" if trigger == "git_poll" else None,
         )
+
+        # Every file of this commit is where it goes already (an earlier push of a burst applied it): nothing to do.
+        if not dry_run and newest_commit.already_applied(ctx, datasource, tenant_id):
+            message = f"nothing to do: {ctx.commit_sha[:12]} is already applied"
+            logger.info("task=%s %s", task_id, message)
+            ui_recorder.task_finished(ui_task, tenant=tenant_id, message=message)
+            noted(push_attempts.DONE)
+            return ok(task_id, message, dry_run=False, files=[])
 
         # ── Stage 2 · ETL ─────────────────────────────────────────────────────
         self.update_state(
@@ -351,6 +385,7 @@ def process_webhook_task(
             message = _failed_message(etl)
             logger.error("stage=etl failed: %s", message)
             ui_recorder.task_errored(ui_task, tenant=tenant_id, error=message)
+            noted(push_attempts.FAILED)
             return fail(task_id, message, dry_run=dry_run, files=_error_files(etl), errors=len(etl.errors),
                         schema_commit=etl.schema_commit)
 
@@ -359,12 +394,14 @@ def process_webhook_task(
             message = "nothing to do: " + "; ".join(dict.fromkeys(etl.unfed.values()))
             logger.info("stage=etl result=nothing_to_do %s", message)
             ui_recorder.task_finished(ui_task, tenant=tenant_id, message=message)
+            noted(push_attempts.DONE)
             return ok(task_id, "nothing_to_do", **{"dry_run": dry_run, "files": [], "unfed": etl.unfed,
                                                    "schema_commit": etl.schema_commit})
 
         if not etl.files and not etl.skipped:
             logger.info("stage=etl result=no_files")
             ui_recorder.task_finished(ui_task, tenant=tenant_id, message="no matching files in this push")
+            noted(push_attempts.DONE)
             return ok(task_id, "no_files", **{"dry_run": dry_run, "files": [], "schema_commit": etl.schema_commit})
 
         logger.info(
@@ -394,6 +431,7 @@ def process_webhook_task(
                 message = f"datasource {datasource}: {exc}"
                 logger.error("task=%s failed: %s", task_id, message)
                 ui_recorder.task_errored(ui_task, tenant=tenant_id, error=message)
+                noted(push_attempts.RETRY)
                 return fail(task_id, message)
         _t_sync = time.perf_counter()
         sync_span = start_etl_span(task_id=task_id, stage="sync")
@@ -420,16 +458,20 @@ def process_webhook_task(
         overall = "completed" if not failed else (
             f"failed: {len(failed)} of {len(sync_results)} file(s): "
             + "; ".join(f"{r.file_path}: {r.error or r.status}" for r in failed))
+        # What was left alone, and why (write_order: a newer commit, or this one, is already written), and that the
+        # newest commit could not be asked for.
+        said = list(dict.fromkeys(r.sync_note for r in sync_results
+                                  if r.status == "skipped" and r.sync_note.startswith("skipped:")))
+        said = ([newest_note] if newest_note else []) + said
+        noted(push_attempts.DONE if not failed else
+              push_attempts.RETRY if any(r.transient for r in failed) else push_attempts.FAILED)
         let_go = ui_recorder.task_finished(ui_task, tenant=tenant_id, etl=etl, results=sync_results,
-                                           message=overall if failed else "")
+                                           message=overall if failed else "", note="; ".join(said))
         if let_go and not failed:
             # A file the rule no longer reads was let go: the task's result says so, as its page in the UI does.
             overall = "; ".join([overall, *let_go])
-        # A file an older commit would have written over a newer one is left alone, and said (write_order).
-        older = list(dict.fromkeys(r.sync_note for r in sync_results
-                                   if r.status == "skipped" and r.sync_note.startswith("skipped:")))
-        if older and not failed:
-            overall = "; ".join([overall, *older])
+        if said and not failed:
+            overall = "; ".join([overall, *said])
         if slot_waited >= 1.0 and not failed and limit is not None:
             overall = f"{overall} (waited {slot_waited:.1f} s for a slot of {limit.name})"
 
@@ -459,6 +501,7 @@ def process_webhook_task(
         message = f"{exc.dependency} unavailable: {exc.reason}"
         logger.error("task=%s failed: %s", task_id, message)
         ui_recorder.task_errored(ui_task, tenant=tenant_id, error=message)
+        noted(push_attempts.RETRY)
         return fail(task_id, message, dependency=exc.dependency)
 
     except SoftTimeLimitExceeded:
@@ -467,12 +510,14 @@ def process_webhook_task(
         # Left RUNNING, the watcher would wait on this sync for good. A retry
         # records itself as running again under the same id.
         ui_recorder.task_errored(ui_task, tenant=tenant_id, error="hit the time limit — retrying once")
+        noted(push_attempts.RETRY)
         raise self.retry(countdown=30, max_retries=1)
 
     except Exception as exc:
         span.end(exc)
         logger.exception("task=%s unhandled error: %s", task_id, exc)
         ui_recorder.task_errored(ui_task, tenant=tenant_id, error=str(exc))
+        noted(push_attempts.RETRY)
         raise
 
     finally:

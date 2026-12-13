@@ -153,8 +153,8 @@ ENV APP_VERSION="${VERSION}" \
 # Celery webhook/sync worker (syncs at once: config.cue's workers block, VARTRACK_WORKER_CONCURRENCY, --concurrency):
 #   command: ["python", "-m", "app.worker"]
 #
-# Celery beat (periodic self-heal):
-#   command: ["celery", "-A", "app.worker.celery", "beat", "--loglevel=info"]
+# Scheduler (queues the Git poll every GIT_POLL_INTERVAL; one per deployment):
+#   command: ["python", "-m", "app.scheduler"]
 #
 # Flower (task monitoring) is not in the image: it is the `monitoring` extra of
 # pyproject.toml, which this image does not install.

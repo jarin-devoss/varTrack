@@ -12,6 +12,8 @@ export function initiatedBy(t: Task): string {
   switch (t.trigger) {
     case 'self_heal':
       return 'Automated · self-heal';
+    case 'git_poll':
+      return 'Automated · Git poll';
     case 'webhook':
       return `Git push${t.submittedBy ? ` by ${t.submittedBy}` : ''}`;
     case 'cli':

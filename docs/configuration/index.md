@@ -13,7 +13,7 @@ files combine into the rule a sync runs with.
 | [`config.cue`](bundle.md) | The hosts that run varTrack, at the path in `CONFIG_PATH`; every service mounts the same file | The team that runs varTrack | gateway, orchestrator, watcher | orchestrator: the next time it reads the file after it changed. gateway: when it starts, so restart it after changing platforms or rules. watcher: when it starts, for its leader election only — it gets the rules from the orchestrator |
 | [`bundle.json`](schema-registry.md#bundlejson) (or `rules.json`) | The root of a tenant's **schema repository** | The tenant | orchestrator | First use, then every `SCHEMA_TTL_SECONDS` (300 s), and at once on a push to that repository |
 | [CUE schemas](schema-registry.md) (`*.cue`) | The same schema repository | The tenant | orchestrator, before a file is written | As `bundle.json` |
-| [`vartrack.json`](per-repo-overrides.md) | A **config repository** (the one that is pushed): `vartrack.json`, `.github/vartrack.json`, `.gitea/vartrack.json` or `.gitlab/vartrack.json`, the first found | The repository's owners | orchestrator | On every sync, at the pushed commit |
+| [`vartrack.json`](per-repo-overrides.md) | A **config repository** (the one that is pushed): `vartrack.json`, `.github/vartrack.json`, `.gitea/vartrack.json` or `.gitlab/vartrack.json`, the first found | The repository's owners | orchestrator | On every sync, at the commit the sync applies |
 | [Presets](schema-registry.md#presets-extends) | Any repository a file names in `extends` | Whoever owns that repository | orchestrator | With the file that extends them |
 | [`tenants`](bundle.md#tenants) in `config.cue` (before it, `SCHEMA_TENANT_<ID>_REPO` / `_BRANCH` / `_TOKEN`, deprecated) | `config.cue`, or the environment of the orchestrator API and its workers | The team that runs varTrack | orchestrator | When it starts |
 | `~/.config/vt/config.yaml` | The machine that runs `vt` | Each user (`vt login`, `vt config`) | `vt` | On every command |
@@ -53,7 +53,7 @@ Each layer overrides the one before it, option by option:
 
 1. **`config.cue`** — the rule as the team running varTrack wrote it.
 2. **`bundle.json`** — the tenant's settings for the same platform and datasource.
-3. **`vartrack.json`** — the pushed repository's settings, read at the pushed commit.
+3. **`vartrack.json`** — the pushed repository's settings, read at the newest commit of the pushed branch (the pushed commit with `apply_commit: PUSHED`, and for tags and pull requests).
 4. **`force`** — the `config.cue` rule's `force` block, applied last: what no tenant or
    repository may change.
 

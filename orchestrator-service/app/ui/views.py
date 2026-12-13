@@ -56,6 +56,15 @@ def _sync_mode(raw: Any) -> str:
     return SyncMode.AUTO.name if mode == SyncMode.UNSPECIFIED else mode.name
 
 
+def _apply_commit(raw: Any) -> str:
+    """The rule's apply_commit by its short name; unset is NEWEST. A refused rule's is shown as written."""
+    from app.utils.enums.apply_commit import ApplyCommit, apply_commit_problem, applies_newest
+
+    if apply_commit_problem(raw):
+        return str(raw)
+    return (ApplyCommit.NEWEST if applies_newest({"apply_commit": raw}) else ApplyCommit.PUSHED).name
+
+
 def _prune(rule: dict) -> dict:
     p = extract_prune_config(rule)
     return {"enabled": p.enabled, "protection": p.protection}
@@ -150,6 +159,7 @@ def rule_base(rule: dict, tenant: str) -> dict[str, Any]:
         "tagAsEnv": bool(rule.get("tag_as_env", False)),
         "destinationTemplate": destination_template(rule),
         "syncMode": _sync_mode(rule.get("sync_mode")),
+        "applyCommit": _apply_commit(rule.get("apply_commit")),
         "selfHeal": bool(rule.get("self_heal", False)),
         "suspended": bool(rule.get("suspend", False)),
         "prune": _prune(rule),

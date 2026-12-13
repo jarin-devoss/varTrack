@@ -1,5 +1,5 @@
 import { expect, test, as, WORLD } from '../fixtures';
-import { CONFIG_REPO } from '../fixtures/gitea';
+import { CONFIG_REPO, unique, type Gitea } from '../fixtures/gitea';
 import { RulePage } from '../pages/RulePage';
 import { RulesPage } from '../pages/RulesPage';
 import { SettingsPage } from '../pages/SettingsPage';
@@ -65,6 +65,19 @@ test.describe('a sink refuses a write', () => {
   });
 });
 
+/**
+ * A commit that changes both teams' files, pushed by nobody yet. A push of a commit that is already applied writes
+ * nothing, so a spec that needs the database to be written to (and to refuse) makes a commit of its own.
+ */
+async function changeTeamFiles(gitea: Gitea): Promise<string> {
+  let sha = '';
+  for (const team of ['team-a', 'team-b']) {
+    const text = `owner: ${team}\nnote: ${unique('change')}\n`;
+    sha = await gitea.put(CONFIG_REPO, `${team}/app-settings.yaml`, text, `ui-e2e: change ${team}'s file`, WORLD.openBranch);
+  }
+  return sha;
+}
+
 test.describe('one file of a multi-file sync is refused', () => {
   const COLLECTION = 'ui-mongo-document';
 
@@ -72,7 +85,7 @@ test.describe('one file of a multi-file sync is refused', () => {
     // a collection that refuses team-b's document, as a schema validator on the database would
     stores.mongo(`db.runCommand({ collMod: ${JSON.stringify(COLLECTION)}, validator: { $expr: { $ne: ['$_vt_env', 'team-b'] } }, validationLevel: 'strict', validationAction: 'error' })`);
     try {
-      const sha = await gitea.head(CONFIG_REPO, WORLD.openBranch);
+      const sha = await changeTeamFiles(gitea);
       const taskId = await stack.push('mongo-document', WORLD.openBranch, sha, ['team-a/app-settings.yaml', 'team-b/app-settings.yaml']);
       const task = await api.finished(taskId);
       expect(task.state).toBe('FAILED');
@@ -110,7 +123,7 @@ test.describe('a file before the refused one is not reached', () => {
     // now it is team-a that the collection refuses: team-b comes after it
     stores.mongo(`db.runCommand({ collMod: ${JSON.stringify(COLLECTION)}, validator: { $expr: { $ne: ['$_vt_env', 'team-a'] } }, validationLevel: 'strict', validationAction: 'error' })`);
     try {
-      const sha = await gitea.head(CONFIG_REPO, WORLD.openBranch);
+      const sha = await changeTeamFiles(gitea);
       const taskId = await stack.push('mongo-document', WORLD.openBranch, sha, ['team-a/app-settings.yaml', 'team-b/app-settings.yaml']);
       const task = await api.finished(taskId);
       expect(task.state).toBe('FAILED');

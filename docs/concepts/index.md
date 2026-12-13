@@ -29,7 +29,7 @@ When a webhook arrives at the gateway-service, varTrack resolves:
 
 The orchestrator-service:
 
-1. Reads the files at the pushed commit, from a bare mirror of the repository kept under `GIT_CACHE_DIR` (at most 20 repos, least recently used removed first)
+1. Reads the files at [the commit the sync applies](#a-push-applies-the-newest-commit-of-its-branch), from a bare mirror of the repository kept under `GIT_CACHE_DIR` (at most 20 repos, least recently used removed first)
 2. Parses the file (YAML / JSON / TOML / .env / HCL / XML / INI)
 3. Extracts the subtree under the `vartrack` root key (if present)
 4. Reads the settings of the environment being synced out of the file ([several environments in one file](environment-resolution.md#several-environments-in-one-file))
@@ -43,11 +43,32 @@ Writes the validated flat map to every configured sink:
 
 - Takes a slot of the datasource's [sync limit](../configuration/bundle.md#sync_limits), if `config.cue` gives it one, and waits for one when none is free
 - Takes the lock of the place it writes: one sync at a time writes a place, whatever the number of workers
-- Leaves a file alone when a newer commit of it is already written there ([below](#an-older-commit-never-overwrites-a-newer-one))
+- Leaves a file alone when a newer commit of it is already written there ([below](#an-older-commit-never-overwrites-a-newer-one)), or, for a push, when this commit of it already is
 - Picks the sync strategy (`AUTO`, `GIT_UPSERT_ALL` or `GIT_SMART_REPAIR`)
 - Runs writes to all matching sinks in parallel
 - Prunes stale keys once per environment, after all its files are written, if `prune` is enabled on the rule
 - Rolls back (deletes written data) if a write fails partway through
+
+### A push applies the newest commit of its branch
+
+A webhook names the commit that was pushed, and by the time its sync runs the branch may have moved on: it waited behind
+other pushes, or the Git server delivered it late. So when the sync runs, varTrack asks the Git server what the branch
+holds now, and reads, writes and records that commit. The task says *Applied the newest commit of main, a1b2c3d (the
+push was 9f8e7d6)*.
+
+- It is only a step forward. If the server answers with a commit older than the pushed one (a replica that lags), the
+  pushed one is applied. After a force push the branch's commit is applied, since that is what the branch holds.
+- If the server cannot be asked, the pushed commit is applied and the task says so.
+- Tags, pull requests and dry runs read the commit they name.
+
+A rule that has to see every pushed commit's values in turn sets
+[`apply_commit: "PUSHED"`](../configuration/rule-options.md#apply_commit). A late webhook then means a late value.
+
+After a burst of pushes the first sync applies the newest commit and the rest find it there: they end *nothing to do:
+a1b2c3d4e5f6 is already applied*, or, when they were already past that check, skip the file under the lock. So does a
+webhook delivered a second time. A changed rule or schema writes the commit again. A heal, the web UI's *Sync* and
+`vt sync` always write: that is how they repair a store, and how you apply a change varTrack cannot see (a rotated
+secret, a changed datasource block).
 
 ### An older commit never overwrites a newer one
 
@@ -89,7 +110,7 @@ A push from the CLI (`vt sync`) carries a label rather than a commit, so it is n
                     ┌────────────────▼─────────────────────┐
                     │        orchestrator-service           │
                     │  ┌────────────────────────────────┐  │
-                    │  │  read files at pushed commit    │  │
+                    │  │  read files at newest commit    │  │
                     │  │  parse + flatten                │  │
                     │  │  validate CUE schema            │  │
                     │  │  write to sinks                 │──┼──► MongoDB

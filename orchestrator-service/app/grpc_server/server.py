@@ -158,6 +158,10 @@ class OrchestratorServicer:
             },
             queue="webhooks",
         )
+        # So a Git poll that runs while this waits in the queue does not take the push for a lost one.
+        from app.pipeline import push_attempts
+        push_attempts.accepted(tenant=tenant, datasource=request.datasource, platform=request.platform,
+                               rule_config=rule_config, raw_payload=request.raw_payload)
 
         span.set_attr("task_id", task.id).end()
         m = _m()

@@ -429,7 +429,7 @@ def _run(repo, monkeypatch, files, errors=()):
         flat = transformer._flatten(parsed)
         etl_files.append(ETLFile(file_path=path, env=env, flat_data=flat, source_text=text, root_key="",
                                  data=transformer.file_shape(parsed, flat, {}), secret_fields=frozenset(secrets)))
-    ctx = SimpleNamespace(rule_config=rule, repo_url="acme/checkout", branch="main", commit_sha=SHA)
+    ctx = SimpleNamespace(rule_config=rule, repo_url="acme/checkout", branch="main", commit_sha=SHA, trigger="")
     return stage_sync.run_stage_sync(ctx, ETLResult(files=etl_files, errors=list(errors)), "git-deploy", "default", 1)
 
 

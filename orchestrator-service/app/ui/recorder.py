@@ -40,16 +40,24 @@ def task_started(
     submitted_by: str | None = None,
     preview: bool = False,
     resumed: bool = False,
+    pushed_revision: str = "",
+    commit: tuple[str, str] | None = None,
 ) -> dict[str, Any] | None:
     """*preview*: a dry run started to learn what a sync would delete. It is recorded (its page answers) but not
     listed, and it leaves no events: nobody asked for a sync, so nothing in the history says one ran.
 
     *resumed*: the task is coming back from the queue (it waited for a slot of a sync limit, or retried): the
-    sync it records was started before, so the history does not say it started again."""
+    sync it records was started before, so the history does not say it started again.
+
+    *pushed_revision*: the commit the push named, when *revision* is a newer one of its branch that is applied
+    instead; *commit* is then that one's (message, author), which the payload does not have."""
     try:
         rule = f"{platform}/{datasource}"
         repo = ledger.repo_name(repo_url)
-        message, author = _commit_info(parsed_payload)
+        pushed_message, author = _commit_info(parsed_payload)
+        message = pushed_message
+        if commit is not None:
+            message, author = commit
         task: dict[str, Any] = {
             "taskId": task_id,
             "state": "RUNNING",
@@ -61,6 +69,7 @@ def task_started(
             "repository": repo,
             "ref": ref,
             "revision": revision,
+            **({"pushedRevision": pushed_revision} if pushed_revision else {}),
             "submittedBy": submitted_by or author or None,
             "dryRun": dry_run,
             "createdAt": ledger.now_iso(),
@@ -74,14 +83,21 @@ def task_started(
         ledger.record_task(task, tenant=tenant, new=not preview)
         if preview or resumed:
             return task
+        if trigger == "git_poll":
+            ledger.record_event(
+                tenant=tenant, reason="PushFound", rule=rule, task_id=task_id,
+                message=f"{ref} moved to {revision[:7]} with no webhook; synced by the Git poll",
+            )
         if trigger == "webhook":
             ledger.record_event(
                 tenant=tenant, reason="WebhookReceived", rule=rule, task_id=task_id,
-                message=f"push to {repo}@{ref}" + (f" ({message})" if message else ""),
+                message=f"push to {repo}@{ref}" + (f" ({pushed_message})" if pushed_message else ""),
             )
         ledger.record_event(
             tenant=tenant, reason="SyncStarted", rule=rule, env=env, task_id=task_id,
-            message=f"{'dry run of' if dry_run else 'syncing'} {repo}@{ref} to {datasource}",
+            message=f"{'dry run of' if dry_run else 'syncing'} {repo}@{ref} to {datasource}"
+                    + (f" at {revision[:7]}, the newest commit (the push was {pushed_revision[:7]})"
+                       if pushed_revision else ""),
         )
         return task
     except Exception:
@@ -195,6 +211,7 @@ def task_finished(
     dry_run_files: list[dict] | None = None,
     would_prune: dict[str, list[str]] | None = None,
     message: str = "",
+    note: str = "",
 ) -> list[str]:
     """Record the outcome of a task and, for written files, the new desired state. *would_prune* is what a dry run
     found a sync would delete, per environment (empty when nothing, or when the rule does not prune).
@@ -213,6 +230,11 @@ def task_finished(
         pruned = sum(f["pruned"] for f in files)
         checked = sum((f.get("keys") or 0) for f in files)
 
+        # *note* is said after the counts, or instead of them when every file was left alone.
+        if note and not message and files and all(f["status"] == "skipped" for f in files):
+            message = note
+        elif note and not message:
+            message = f"{_written_sentence(written, unchanged)}{f', {pruned} pruned' if pruned else ''}; {note}"
         task.update({
             "state": "FAILED" if failed else "SUCCEEDED",
             "finishedAt": ledger.now_iso(),

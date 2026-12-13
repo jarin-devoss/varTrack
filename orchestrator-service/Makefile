@@ -12,7 +12,7 @@
 #   make check          lint + typecheck + test (full CI gate)
 #   make dev            Start the API server locally (uvicorn --reload)
 #   make worker         Start a Celery worker locally
-#   make beat           Start Celery beat (periodic self-heal)
+#   make scheduler      Start the scheduler (the Git poll)
 #   make flower         Start Flower task monitor
 #   make docker-build   Build the Docker image
 #   make docker-run     Run the Docker image locally
@@ -98,9 +98,9 @@ dev: ## Start the FastAPI + gRPC server with auto-reload
 worker: ## Start a Celery worker (webhooks, sync and schema queues); syncs at once: config.cue, VARTRACK_WORKER_CONCURRENCY
 	python -m app.worker
 
-.PHONY: beat
-beat: ## Start Celery beat for periodic self-heal
-	celery -A $(CELERY_APP) beat --loglevel=info
+.PHONY: scheduler
+scheduler: ## Start the scheduler: the Git poll (one per deployment)
+	python -m app.scheduler
 
 .PHONY: flower
 flower: ## Start Flower task monitoring UI (port 5555; needs: pip install -e ".[monitoring]")

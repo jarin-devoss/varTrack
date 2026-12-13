@@ -14,7 +14,7 @@ written in (one sync at a time on a limited datasource, and an older commit neve
 Every suite waits for the task it started (GET /v1/tasks/{id}), never for the clock, and asserts what the
 task itself reports: its state, the files it synced, and the commit of the tenant's schema repository it
 validated against. A suite that cannot pass is a bug to fix, not to retry: the run exits 1 when any suite
-fails, and CI reads benchmark.json (28 suites, 0 failed, 0 skipped).
+fails, and CI reads benchmark.json (29 suites, 0 failed, 0 skipped).
 
 Outputs a benchmark JSON report to /results/benchmark.json.
 
@@ -1058,6 +1058,40 @@ def sync_and_wait(result: "SuiteResult", orchestrator: str, datasource: str, ten
     return outcome
 
 
+def ui_sync(result: "SuiteResult", orchestrator: str, gitea_url: str, datasource: str, env: str,
+            label: str = "") -> TaskOutcome | None:
+    """The web UI's Sync of one environment, which writes the branch's head again whatever was written before (a push
+    of a commit that is applied already writes nothing). None when nothing was accepted."""
+    session = ui_session(orchestrator, gitea_url)
+    resp = session.post(f"{orchestrator}/v1/ui/rules/gitea/{datasource}/sync", json={"envs": [env], "dryRun": False},
+                        timeout=30)
+    ids = resp.json().get("taskIds", []) if resp.ok else []
+    result.add_check(f"{label}UI Sync accepted", bool(ids), f"{resp.status_code} {_detail(resp)}" if not ids else ids[0])
+    if not ids:
+        return None
+    outcome = wait_for_task(orchestrator, ids[0])
+    check_synced(result, outcome, label)
+    return outcome
+
+
+def forget_applied(r, datasource: str) -> None:
+    """Forget what varTrack knows the datasource holds, so the next push of the same commit writes it: for a suite
+    that pushes one commit several times to watch the writes themselves."""
+    for key in r.keys(f"vt:applied-commit:{datasource}:*"):
+        r.delete(key)
+
+
+def check_already_applied(result: "SuiteResult", outcome: TaskOutcome | None, commit_sha: str, label: str) -> None:
+    """The task found every file of *commit_sha* written already: SUCCEEDED, and nothing written."""
+    result.add_check(f"{label}the task finished SUCCEEDED", bool(outcome) and outcome.state == "SUCCEEDED",
+                     outcome.said() if outcome else "no task")
+    message = (outcome.message or "") if outcome else ""
+    result.add_check(f"{label}it says the commit is already applied",
+                     message == f"nothing to do: {commit_sha[:12]} is already applied", message[:200])
+    result.add_check(f"{label}it wrote nothing", not outcome or not any(f.get("written") for f in outcome.files),
+                     _files_summary(outcome.files) if outcome else "")
+
+
 def check_dry_run(result: "SuiteResult", rule: dict, orchestrator: str, gitea_url: str, commit_sha: str,
                   tenant: str, datasource: str) -> TaskOutcome | None:
     """A dry run previews the sync the push would run: the report's task SUCCEEDED, validated every file,
@@ -1204,7 +1238,10 @@ def suite_02_mongo_doc_prune(orchestrator, gitea, gitea_url, rules):
         _default_etl_check(result, rule, orchestrator, gitea_url, commit_sha, tenant, datasource)
         # Second push (idempotent) — confirms prune doesn't wipe valid keys
         sha2 = gitea.get_head_sha(CONFIG_REPO)
-        sync_and_wait(result, orchestrator, datasource, tenant, sha2, gitea_url, label="Second push: ")
+        task_id = trigger_webhook(orchestrator, datasource, tenant, sha2, gitea_url)
+        result.add_check("Second push: Webhook accepted (task_id returned)", task_id is not None, str(task_id))
+        if task_id:
+            check_already_applied(result, wait_for_task(orchestrator, task_id), sha2, "Second push: ")
         verify_mongo(rule, result)
 
     return run_suite(2, "MongoDB prune idempotency",
@@ -1471,12 +1508,14 @@ def suite_16_dual_mongo_secret(orchestrator, gitea, gitea_url, dual_rules):
 # ─────────────────────────────────────────────────────────────────────────────
 
 def suite_17_self_heal_drift(orchestrator, gitea, gitea_url, rules):
-    """Self-heal: corrupt a value in MongoDB directly, re-sync, verify the value is restored."""
+    """Drift: corrupt a value in MongoDB directly, sync again (the web UI's Sync, which writes a commit again where a
+    redelivered webhook does not), verify the value is restored."""
     own = _variant(rules, destination_template="e2e-self-heal-{env}")
 
     def _fn(result, rule, orchestrator, gitea_url, commit_sha, tenant, datasource):
         # First, do a normal write so there is something to corrupt.
-        _default_etl_check(result, rule, orchestrator, gitea_url, commit_sha, tenant, datasource)
+        first = _default_etl_check(result, rule, orchestrator, gitea_url, commit_sha, tenant, datasource)
+        env = first.files[0].get("env", "") if first and first.files else ""
 
         if not HAS_MONGO:
             result.add_check("pymongo available (self-heal)", False, "not installed")
@@ -1509,10 +1548,8 @@ def suite_17_self_heal_drift(orchestrator, gitea, gitea_url, rules):
             result.add_check("Drift injection", False, _exc_type(exc))
             return
 
-        # Re-trigger the webhook — self_heal=true should overwrite the injected value. The re-sync is
-        # waited for by its task, not by a pause.
-        heal_sha = gitea.get_head_sha(CONFIG_REPO)
-        sync_and_wait(result, orchestrator, datasource, tenant_id, heal_sha, gitea_url, label="Heal: ")
+        # A sync writes Git's value over the injected one. It is waited for by its task, not by a pause.
+        ui_sync(result, orchestrator, gitea_url, datasource, env, label="Heal: ")
 
         # Verify the corrupted key no longer has the injected value.
         try:
@@ -1526,7 +1563,7 @@ def suite_17_self_heal_drift(orchestrator, gitea, gitea_url, rules):
         except Exception as exc:
             result.add_check("Post-heal MongoDB check", False, _exc_type(exc))
 
-    return run_suite(17, "Self-heal: drift correction via re-trigger",
+    return run_suite(17, "Drift: a sync puts Git's value back",
                      "01_mongo_document.json", own, orchestrator, gitea, gitea_url, extra_fn=_fn)
 
 
@@ -1800,6 +1837,11 @@ def suite_21_structured_prune(orchestrator, gitea, gitea_url, rules):
         _default_etl_check(result, rule, orchestrator, gitea_url, commit_sha, tenant, datasource)
 
         # Second write — confirms prune doesn't corrupt existing data.
+        r = redis_lib.Redis(host="redis", port=6379, db=0, socket_timeout=5, decode_responses=True)
+        try:
+            forget_applied(r, datasource)          # or the second push would find its commit applied
+        finally:
+            r.close()
         sha2 = gitea.get_head_sha(CONFIG_REPO)
         sync_and_wait(result, orchestrator, datasource, tenant, sha2, gitea_url,
                       label="Second push (structured prune): ")
@@ -2717,7 +2759,7 @@ def suite_26_file_formats(orchestrator, gitea, gitea_url, s3_rules, linux_rules)
                 _ssh_run(command.format(path=f"{FORMATS_ROOT[sink]}/drift/{name}"))
             drift = _drift_of(session, orchestrator, datasource, name)
             result.add_check(f"{sink}/drift: the edited {name} reads as drifted", drift == "drifted", drift)
-            sync_and_wait(result, orchestrator, datasource, DEMO_TENANT, sha, gitea_url, label=f"{sink}/drift: ")
+            ui_sync(result, orchestrator, gitea_url, datasource, name, label=f"{sink}/drift: ")
             body = single(sink, stored(sink, "drift", name), name)
             result.add_check(f"{sink}/drift: a sync puts {name} back as it is in Git", body == fixtures[name],
                              "" if body == fixtures[name] else "still different")
@@ -2787,7 +2829,8 @@ def suite_27_limits_and_order(orchestrator, gitea, gitea_url, mongo_rules, docum
 
     limit_rules = _variant(mongo_rules, datasource="mongo-kv", destination_template="e2e-limit-{env}")
     order_rules = _variant(document_rules, file_name=ORDER_PATH, prune=True, branch_as_env=False,
-                           branch_map={ORDER_BRANCH: ORDER_BRANCH}, destination_template="e2e-order-docs")
+                           branch_map={ORDER_BRANCH: ORDER_BRANCH}, destination_template="e2e-order-docs",
+                           apply_commit="PUSHED")          # or A's push would apply B, the branch's newest
     tenant = limit_rules[0].get("tenant_id", DEMO_TENANT)
     r = redis_lib.Redis(host="redis", port=6379, db=0, socket_timeout=5, decode_responses=True)
     holder = "e2e-suite-27"
@@ -2811,6 +2854,7 @@ def suite_27_limits_and_order(orchestrator, gitea, gitea_url, mongo_rules, docum
         result.add_check("free slot: the slot is given back", _slot_holders(r) == [], str(_slot_holders(r)))
 
         # the slot held: the sync waits, goes back on the queue, and finishes once the slot is let go
+        forget_applied(r, "mongo-kv")          # or the push would find its commit applied and need no slot
         now = r.time()
         r.zadd(LIMIT_KEY, {holder: now[0] + now[1] / 1e6 + 120})
         task_id = trigger_webhook(orchestrator, "mongo-kv", tenant, commit_sha, gitea_url)
@@ -2850,6 +2894,7 @@ def suite_27_limits_and_order(orchestrator, gitea, gitea_url, mongo_rules, docum
                 time.sleep(0.005)
             sampler.close()
 
+        forget_applied(r, "mongo-kv")
         sampler_thread = threading.Thread(target=sample, daemon=True)
         sampler_thread.start()
         try:
@@ -2863,8 +2908,11 @@ def suite_27_limits_and_order(orchestrator, gitea, gitea_url, mongo_rules, docum
         result.add_check("burst: all five syncs finished SUCCEEDED",
                          len(outcomes) == 5 and all(o.state == "SUCCEEDED" for o in outcomes),
                          "; ".join(o.state for o in outcomes))
-        result.add_check("burst: every file was written", all(
-            o.files and all(f.get("status") == "ok" and f.get("written", 0) > 0 for f in o.files) for o in outcomes), "")
+        wrote = [o for o in outcomes if any(f.get("written", 0) > 0 for f in o.files)]
+        left = [o for o in outcomes if o not in wrote]
+        result.add_check("burst: one commit pushed five times is written, and the rest find it applied",
+                         bool(wrote) and all("already" in (o.message or "") for o in left),
+                         f"{len(wrote)} wrote; " + "; ".join((o.message or "")[:80] for o in left))
         result.add_check("burst: never more than one slot was held at a time (sampled while they ran)",
                          peak["max"] == 1, f"most held at once: {peak['max']} in {peak['samples']} samples")
         result.add_check("burst: the slots are all given back", _slot_holders(r) == [], str(_slot_holders(r)))
@@ -3039,6 +3087,11 @@ def suite_28_git_sink(orchestrator, gitea, gitea_url, git_rules):
         result.add_check("first: the author is varTrack", head["author"] == "varTrack", head["author"])
 
         # ── The same commit again: nothing to commit ──
+        r = redis_lib.Redis(host="redis", port=6379, db=0, socket_timeout=5, decode_responses=True)
+        try:
+            forget_applied(r, datasource)          # so the sink itself is asked, and finds the file as it is
+        finally:
+            r.close()
         again = sync("e2e-live", sha)
         result.add_check("unchanged: the task finished SUCCEEDED", bool(again) and again.state == "SUCCEEDED",
                          again.said() if again else "no task")
@@ -3072,7 +3125,8 @@ def suite_28_git_sink(orchestrator, gitea, gitea_url, git_rules):
         result.add_check("hand edit: the changed key says someone else changed it",
                          replicas.get("state") == "drifted" and "not by varTrack" in str(replicas.get("reason")),
                          f"{resp.status_code} {replicas}"[:240])
-        restored = sync("e2e-live", changed_sha)
+        # A push of the same commit would write nothing: a UI Sync is what puts the file back.
+        restored = ui_sync(result, orchestrator, gitea_url, datasource, "e2e-live", "hand edit: ")
         result.add_check("hand edit: syncing again puts Git's value back",
                          bool(restored) and restored.state == "SUCCEEDED" and _deploy_file(gitea, "e2e-live") == GIT_CHANGED,
                          restored.said() if restored else "no task")
@@ -3118,6 +3172,199 @@ def load_settings(settings_dir: str) -> dict[str, list[dict]]:
     return result
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Suite 29 — a push applies the newest commit of its branch
+# ─────────────────────────────────────────────────────────────────────────────
+
+NEWEST_BRANCH = "e2e-newest"
+NEWEST_PATH = "newest.yaml"
+
+
+def suite_29_newest_commit(orchestrator, gitea, gitea_url, document_rules):
+    """Two commits are pushed and only the first one's webhook is delivered (the second is late, or lost). The sync
+    asks the Git server and applies the second. The webhook that arrives late, and the first one delivered again, find
+    it applied and write nothing."""
+    result = SuiteResult(29, "A push applies the newest commit of its branch", "12_mongo_document_strategy.json",
+                         "mongo-document")
+    banner("Suite 29: the newest commit is applied")
+    if not HAS_MONGO:
+        result.add_check("pymongo is available", False, "not installed")
+        result.finish("fail")
+        return result
+    rules = _variant(document_rules, file_name=NEWEST_PATH, branch_as_env=False, destination_template="e2e-newest-docs",
+                     branch_map={NEWEST_BRANCH: NEWEST_BRANCH})
+    rule = rules[0]
+    tenant = rule.get("tenant_id", DEMO_TENANT)
+    try:
+        reset_destination(rule, (NEWEST_BRANCH,))
+        result.schema_commit = gitea.push_bundle(rules)
+        warmed = warm_schema(orchestrator, tenant)
+        result.add_check("Schema registry warmed at the pushed commit",
+                         warmed["schema_commit"] == result.schema_commit and warmed["rules_loaded"] > 0,
+                         f"holds={warmed['schema_commit'][:12] or '(none)'} pushed={result.schema_commit[:12]}")
+        gitea.ensure_branch(CONFIG_REPO, NEWEST_BRANCH)
+        first = gitea.push_file_on(CONFIG_REPO, NEWEST_PATH, b"vartrack:\n  feature:\n    flag: one\n",
+                                   "e2e: newest, first", NEWEST_BRANCH)
+        second = gitea.push_file_on(CONFIG_REPO, NEWEST_PATH, b"vartrack:\n  feature:\n    flag: two\n",
+                                    "e2e: newest, second", NEWEST_BRANCH)
+
+        def push_and_wait(sha: str, label: str) -> TaskOutcome | None:
+            tid = trigger_push(orchestrator, "mongo-document", NEWEST_BRANCH, sha, gitea_url, [NEWEST_PATH])
+            result.add_check(f"{label}push accepted", tid is not None, str(tid))
+            if not tid:
+                return None
+            result.task_id = result.task_id or tid
+            return wait_for_task(orchestrator, tid)
+
+        def stored() -> dict:
+            return _env_documents(rule).get(NEWEST_BRANCH, {}).get("feature", {})
+
+        early = push_and_wait(first, "first push: ")
+        if early:
+            check_synced(result, early, "first push: ")
+            task = ui_session(orchestrator, gitea_url).get(f"{orchestrator}/v1/ui/tasks/{early.task_id}", timeout=15)
+            record = task.json() if task.ok else {}
+            result.add_check("first push: the task records the second commit, and the pushed one",
+                             record.get("revision") == second and record.get("pushedRevision") == first,
+                             f"revision={str(record.get('revision'))[:12]} pushed={str(record.get('pushedRevision'))[:12]}")
+        result.add_check("first push: the store holds the second commit's value", stored().get("flag") == "two",
+                         str(stored()))
+
+        check_already_applied(result, push_and_wait(second, "second push, late: "), second, "second push, late: ")
+        check_already_applied(result, push_and_wait(first, "first push again: "), second, "first push again: ")
+        result.add_check("the store still holds the second commit's value", stored().get("flag") == "two", str(stored()))
+
+        result.finish("pass" if all(c["passed"] for c in result.checks) else "fail")
+    except Exception as exc:
+        result.error = traceback.format_exc()
+        err(f"Suite 29 raised exception: {exc}")
+        result.finish("fail")
+    finally:
+        try:
+            gitea.delete_file_on(CONFIG_REPO, NEWEST_PATH, "e2e: newest done", NEWEST_BRANCH)
+            gitea.delete_branch(CONFIG_REPO, NEWEST_BRANCH)
+        except Exception:
+            pass
+
+    colour_code = colour.GREEN if result.status == "pass" else colour.RED
+    print(f"\n  {colour_code}→ Suite 29 {result.status.upper()} ({result.duration_ms:.0f} ms){colour.NC}")
+    return result
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Suite 30 — a lost webhook is found by the Git poll
+# ─────────────────────────────────────────────────────────────────────────────
+
+POLL_BRANCH = "e2e-poll"
+POLL_PATH = "poll.yaml"
+# The stack's scheduler queues a Git poll every 10 s. The suites push commits and send their webhooks themselves, so a
+# pass in between would sync a commit before its suite does: the runner holds the lock that lets one pass run an
+# interval, and only suite 30 lets it go.
+GIT_POLL_LOCK = "vt:git-poll:pass"
+GIT_POLL_STATUS = "vt:git-poll:status"
+
+
+def _broker():
+    return redis_lib.Redis(host="redis", port=6379, db=0, socket_timeout=5, decode_responses=True)
+
+
+def hold_git_poll() -> None:
+    r = _broker()
+    try:
+        r.set(GIT_POLL_LOCK, "held by the e2e regression", ex=86400)
+        r.delete(GIT_POLL_STATUS)          # or readiness would call a held poll stopped
+    finally:
+        r.close()
+
+
+def release_git_poll() -> None:
+    r = _broker()
+    try:
+        r.delete(GIT_POLL_LOCK)
+    finally:
+        r.close()
+
+
+def suite_30_git_poll(orchestrator, gitea, gitea_url, document_rules):
+    """A commit whose webhook never arrives is synced by the scheduler's Git poll, as its push would have been."""
+    result = SuiteResult(30, "A lost webhook is found by the Git poll", "12_mongo_document_strategy.json",
+                         "mongo-document")
+    banner("Suite 30: the Git poll")
+    if not HAS_MONGO:
+        result.add_check("pymongo is available", False, "not installed")
+        result.finish("fail")
+        return result
+    rules = _variant(document_rules, file_name=POLL_PATH, branch_as_env=False, destination_template="e2e-poll-docs",
+                     branch_map={POLL_BRANCH: POLL_BRANCH})
+    rule = rules[0]
+    tenant = rule.get("tenant_id", DEMO_TENANT)
+
+    def stored() -> dict:
+        return _env_documents(rule).get(POLL_BRANCH, {}).get("feature", {})
+
+    try:
+        reset_destination(rule, (POLL_BRANCH,))
+        result.schema_commit = gitea.push_bundle(rules)
+        warmed = warm_schema(orchestrator, tenant)
+        result.add_check("Schema registry warmed at the pushed commit",
+                         warmed["schema_commit"] == result.schema_commit and warmed["rules_loaded"] > 0,
+                         f"holds={warmed['schema_commit'][:12] or '(none)'} pushed={result.schema_commit[:12]}")
+        gitea.ensure_branch(CONFIG_REPO, POLL_BRANCH)
+        first = gitea.push_file_on(CONFIG_REPO, POLL_PATH, b"vartrack:\n  feature:\n    flag: one\n",
+                                   "e2e: poll, first", POLL_BRANCH)
+        task_id = trigger_push(orchestrator, "mongo-document", POLL_BRANCH, first, gitea_url, [POLL_PATH])
+        result.add_check("the first push is accepted", task_id is not None, str(task_id))
+        if task_id:
+            check_synced(result, wait_for_task(orchestrator, task_id), "first push: ")
+
+        missed = gitea.push_file_on(CONFIG_REPO, POLL_PATH, b"vartrack:\n  feature:\n    flag: two\n",
+                                    "e2e: poll, a push nobody is told about", POLL_BRANCH)
+        session = ui_session(orchestrator, gitea_url)
+        release_git_poll()
+
+        def polled() -> dict:
+            resp = session.get(f"{orchestrator}/v1/ui/tasks", params={"limit": 500}, timeout=30)
+            tasks = resp.json() if resp.ok else []
+            tasks = tasks.get("tasks", []) if isinstance(tasks, dict) else tasks
+            return next((t for t in tasks if t.get("trigger") == "git_poll" and t.get("revision") == missed
+                         and t.get("datasource") == "mongo-document"), {})
+
+        deadline = time.monotonic() + 90
+        task = polled()
+        while not task and time.monotonic() < deadline:
+            time.sleep(1)
+            task = polled()
+        result.add_check("the Git poll queued a sync of the commit", bool(task), str(task.get("taskId", "none in 90 s")))
+        if task:
+            result.task_id = task["taskId"]
+            check_synced(result, wait_for_task(orchestrator, task["taskId"]), "poll: ")
+            result.add_check("the store holds the commit no webhook told of", stored().get("flag") == "two",
+                             str(stored()))
+            resp = session.get(f"{orchestrator}/v1/ui/events", params={"limit": 500}, timeout=30)
+            events = resp.json() if resp.ok else []
+            events = events.get("events", []) if isinstance(events, dict) else events
+            found = next((e for e in events if e.get("reason") == "PushFound" and e.get("taskId") == task["taskId"]), {})
+            result.add_check("an event says the push was found", missed[:7] in str(found.get("message")),
+                             str(found.get("message")))
+
+        result.finish("pass" if all(c["passed"] for c in result.checks) else "fail")
+    except Exception as exc:
+        result.error = traceback.format_exc()
+        err(f"Suite 30 raised exception: {exc}")
+        result.finish("fail")
+    finally:
+        try:
+            hold_git_poll()
+            gitea.delete_file_on(CONFIG_REPO, POLL_PATH, "e2e: poll done", POLL_BRANCH)
+            gitea.delete_branch(CONFIG_REPO, POLL_BRANCH)
+        except Exception:
+            pass
+
+    colour_code = colour.GREEN if result.status == "pass" else colour.RED
+    print(f"\n  {colour_code}→ Suite 30 {result.status.upper()} ({result.duration_ms:.0f} ms){colour.NC}")
+    return result
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="VarTrack E2E test runner")
     parser.add_argument("--settings-dir", default="/e2e/schemas/settings")
@@ -3139,7 +3386,8 @@ def main() -> None:
 
     gitea = GiteaClient(args.gitea, args.gitea_user, args.gitea_pass)
 
-    banner("VarTrack E2E Test Runner — 28 Suites / 9 Sinks + CUE + Vault")
+    hold_git_poll()          # until suite 30
+    banner("VarTrack E2E Test Runner — 30 Suites / 9 Sinks + CUE + Vault")
     run_started = datetime.now(timezone.utc).isoformat()
     global_t0 = time.monotonic()
 
@@ -3241,6 +3489,12 @@ def main() -> None:
 
     # ── A Git repository as the sink (28) ─────────────────────────────────────
     results.append(suite_28_git_sink(args.orchestrator, gitea, args.gitea, git_sink))
+
+    # ── A push applies the newest commit of its branch (29) ───────────────────
+    results.append(suite_29_newest_commit(args.orchestrator, gitea, args.gitea, mongo_docs))
+
+    # ── A lost webhook is found by the Git poll (30) ──────────────────────────
+    results.append(suite_30_git_poll(args.orchestrator, gitea, args.gitea, mongo_docs))
 
     # ── Summary ───────────────────────────────────────────────────────────────
     total_ms   = (time.monotonic() - global_t0) * 1000

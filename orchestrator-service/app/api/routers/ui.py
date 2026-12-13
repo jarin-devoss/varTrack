@@ -56,6 +56,9 @@ class SyncRequest(BaseModel):
     # A dry run started only to learn what a sync would delete (the Sync panel's list of keys): it is not listed
     # among the tasks and leaves no events. Always a dry run.
     preview: bool = False
+    # "Write even if nothing changed": this one sync writes every key, whatever the rule's or the repository's
+    # sync_mode says, so a Helm release gets a new revision and a Linux server runs its post-write commands.
+    writeAll: bool = False
 
 
 def _all_tenants() -> list[str]:
@@ -430,6 +433,8 @@ def sync_rule(request: Request, platform: str, datasource: str, body: SyncReques
                 "rule_config": rule_config,
                 "tenant_id": tenant,
                 "dry_run": dry_run,
+                # Sent only when asked for: a worker of the version before does not know it.
+                **({"write_all": True} if body.writeAll and not dry_run else {}),
             },
             queue="sync",
         )
@@ -447,7 +452,8 @@ def forget_target(request: Request, platform: str, datasource: str, env: str, te
                   viewer: access.Viewer = Depends(_viewer)) -> Response:
     """Forget an environment no branch feeds any more. Only an administrator may (with sign-in on), and only an
     environment the rule no longer writes: one it does write would simply be recorded again by the next sync."""
-    from app.pipeline import repo_scope
+    from app.pipeline import repo_scope, write_order
+    from app.pipeline.stage_sync import place_of
 
     tenant, rule, _, _ = _resolve_rule(request, viewer, platform, datasource, tenant)
     if viewer.authenticated and not viewer.is_admin:
@@ -455,8 +461,16 @@ def forget_target(request: Request, platform: str, datasource: str, env: str, te
     if repo_scope.branch_for(rule, env):
         raise HTTPException(status_code=409, detail=f"{env} is still fed by a branch of the rule: it is not forgotten, "
                                                     f"and the next sync records it again")
+    try:
+        held = ledger.entries_of(ledger.get_target(tenant, datasource, env))
+    except Exception:
+        held = {}           # forget_target says what is wrong
     if not ledger.forget_target(tenant, datasource, env):
         raise HTTPException(status_code=404, detail=f"{env} is not recorded for this rule")
+    # What was applied there is forgotten with it, so a push of the same commit writes and records it again.
+    place = place_of(datasource, rule, tenant, env)
+    for name, entry in held.items():
+        write_order.forget_applied(datasource=datasource, place=place, file_path=ledger.entry_file(name, entry))
     return Response(status_code=204)
 
 

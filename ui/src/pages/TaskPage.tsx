@@ -102,6 +102,11 @@ export function TaskPage() {
               <dt>Revision</dt>
               <dd>
                 <Revision sha={t.revision} />
+                {t.revision && t.pushedRevision && (
+                  <div className="muted">
+                    Applied the newest commit of {t.ref}, {t.revision.slice(0, 7)} (the push was {t.pushedRevision.slice(0, 7)})
+                  </div>
+                )}
               </dd>
             </div>
             <div>

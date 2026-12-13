@@ -476,6 +476,7 @@ Every option, with the files that may set it, is in [Rule options](rule-options.
 | `branch_map` | No | `{ branch → env }` label mapping — merged |
 | `variables_map` | No | Key renames, `{NEW_NAME: flat.key}` — merged |
 | `sync_mode` | No | `AUTO`, `GIT_UPSERT_ALL`, `GIT_SMART_REPAIR`; any other value is refused |
+| `apply_commit` | No | `NEWEST` (default): a push applies the [newest commit of its branch](../concepts/index.md#a-push-applies-the-newest-commit-of-its-branch); `PUSHED`: the commit it names. Not settable in `vartrack.json` |
 | `prune` | No | `true`, or `{enabled, protection}` — merged with the other layers; `protection` patterns add up, and an object with only `protection` does not enable pruning |
 | `prune_protection` | No | Former flat name of `prune.protection`, still read. `prune_last` and `prune.last` were removed and are ignored |
 | `root_key` | No | Subtree key to extract before flattening (default: `"vartrack"`) |

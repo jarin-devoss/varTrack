@@ -10,7 +10,7 @@ The plain demo ([Getting started](../getting-started.md#option-a-the-demo-fastes
 cd demo
 docker compose -f docker-compose.yml -f docker-compose.live.yml up -d --build \
   gitea redis mongo zookeeper minio minio-init vault vault-init \
-  k3s k3s-kubeconfig orchestrator-api orchestrator-worker gateway watcher live-seed argocd
+  k3s k3s-kubeconfig orchestrator-api orchestrator-worker orchestrator-scheduler gateway watcher live-seed argocd
 
 cd ../ui && npm install && npm run dev
 ```

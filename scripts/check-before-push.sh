@@ -13,7 +13,7 @@
 #   generated  buf generate, then libs/go/gen must not change      (.github/workflows/ci.yml, job libs/go)
 #   lock       npm ci in ui/ into a clean node_modules             (a package.json that names a package its lock lacks)
 #   tidy       go mod tidy, then go.mod / go.sum must not change   (jobs libs/go, gateway-service, watcher-service, orchestrator-service: tools/cue)
-#   tests      ruff and pytest (orchestrator), go vet and go test (libs/go), tsc and vitest (ui)
+#   tests      ruff, mypy and pytest (orchestrator), go vet and go test (libs/go), tsc and vitest (ui)
 #
 # Exit status: 0 every check passed, 1 a check failed (it says which file, and the command that fixes it), 2 a tool is missing.
 set -eu
@@ -109,13 +109,14 @@ check_tidy() {
 }
 
 check_tests() {
-    echo "== tests: ruff and pytest, go vet and go test, tsc and vitest"
+    echo "== tests: ruff, mypy and pytest, go vet and go test, tsc and vitest"
     generate  # the orchestrator imports the generated Python stubs, which are not committed
     need python "https://www.python.org"
     need go "https://go.dev/dl"
     need npm "https://nodejs.org"
-    (cd "$tree/orchestrator-service" && python -m ruff check . && python -m pytest tests/unit -q -p no:cacheprovider) \
-        || fail "the orchestrator's ruff or unit tests failed (pip install -e \"orchestrator-service[test]\" if a module is missing)"
+    (cd "$tree/orchestrator-service" && python -m ruff check . && python -m mypy app --ignore-missing-imports --platform linux \
+        && python -m pytest tests/unit -q -p no:cacheprovider) \
+        || fail "the orchestrator's ruff, mypy or unit tests failed (pip install -e \"orchestrator-service[test,dev]\" if a module is missing)"
     (cd "$tree/libs/go" && go vet ./... && go test ./... -timeout 120s) || fail "libs/go: go vet or go test failed"
     [ -d "$tree/ui/node_modules" ] || (cd "$tree/ui" && npm ci --no-audit --no-fund --ignore-scripts >/dev/null 2>&1) \
         || fail "npm ci failed in ui/ (run --only lock)"

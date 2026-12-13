@@ -71,7 +71,7 @@ Helm values files in Git are a common pattern, but they have limitations:
 - No fan-out to non-Helm sinks (MongoDB, Redis, etc.)
 - No runtime drift detection — if someone `kubectl edit`s the ConfigMap, nobody knows
 
-varTrack's Helm sink triggers `helm upgrade` on push and the watcher can detect if the deployed values diverge from what Git says.
+varTrack's Helm sink triggers `helm upgrade` on push and the watcher can detect if the deployed values diverge from what varTrack last synced from Git.
 
 ---
 

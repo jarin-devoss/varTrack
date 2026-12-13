@@ -385,6 +385,14 @@ def _secret_env(name: str) -> str:
         raise RuntimeError(f"{name}_FILE={path!r} cannot be read: {exc}") from exc
 
 
+def _interval(name: str, text: str) -> float:
+    """The seconds in *text* ("90", "90s", "3m", "1h"); 0 means off."""
+    match = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([smh]?)\s*", text)
+    if not match:
+        raise ValueError(f"{name}={text!r} is not an interval: write 90s, 3m or 1h, or 0 to turn it off")
+    return float(match[1]) * {"": 1, "s": 1, "m": 60, "h": 3600}[match[2]]
+
+
 # ── Settings ──────────────────────────────────────────────────────────────────
 
 class _Settings:
@@ -422,6 +430,11 @@ class _Settings:
     # A new worker pool process clones the tenants' schemas before it takes its first sync, and waits for
     # them at most this long (seconds); 0 turns the warm start off (app/worker/warm.py).
     SCHEMA_WARM_TIMEOUT: float = float(os.getenv("SCHEMA_WARM_TIMEOUT", "10"))
+
+    # ── The Git poll (app/pipeline/git_poll.py), read by the scheduler ────────
+    # How often each rule's branches are asked for their newest commit, so a push whose webhook was lost is found.
+    # 0 turns the poll off.
+    GIT_POLL_INTERVAL_SECONDS: float = _interval("GIT_POLL_INTERVAL", os.getenv("GIT_POLL_INTERVAL") or "3m")
 
     # ── Sync limits (config.cue's sync_limits; app/pipeline/sync_slots.py) ────
     # A slot is a lease this long, renewed while the sync runs: a worker that dies frees its slot after it.

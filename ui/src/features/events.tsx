@@ -10,6 +10,7 @@ import { envHref, ruleHref, taskHref } from './links';
 
 export const REASON: Record<EventReason, { label: string; icon: IconName; tone: Tone }> = {
   WebhookReceived: { label: 'Push received', icon: 'webhook', tone: 'neutral' },
+  PushFound: { label: 'Push found', icon: 'webhook', tone: 'warning' },
   SyncStarted: { label: 'Sync started', icon: 'loader', tone: 'progress' },
   SyncSucceeded: { label: 'Synced', icon: 'checkCircle', tone: 'good' },
   SyncFailed: { label: 'Sync failed', icon: 'xCircle', tone: 'critical' },
