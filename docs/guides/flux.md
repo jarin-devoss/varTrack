@@ -9,7 +9,7 @@ varTrack and no [Git sink](../sinks/git.md):
 config file in Git  ->  varTrack  ->  ConfigMap  ->  Flux Kustomization  ->  cluster
 ```
 
-Use the Git sink instead when the tool reading the values takes files from a repository, such as Argo CD or Terraform.
+Use the Git sink instead when the tool reading the values takes files from a repository, such as [Argo CD](argo-cd.md) or [Terraform](terraform.md).
 
 ## The varTrack side
 

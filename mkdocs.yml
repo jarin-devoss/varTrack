@@ -12,9 +12,6 @@ nav:
     - index.md
     - Getting Started: getting-started.md
     - Why varTrack?: why-vartrack.md
-    - Examples:
-      - examples/index.md
-      - Gitea platform: examples/gitea.md
   - Concepts:
     - concepts/index.md
     - Environment Resolution: concepts/environment-resolution.md
@@ -27,8 +24,11 @@ nav:
     - Onboard a Config Repository: guides/onboard-a-repository.md
     - Add a Tenant: guides/add-a-tenant.md
     - The Full Demo: guides/full-demo.md
-    - Feed Flux from a ConfigMap: guides/flux.md
     - CI/CD Integration: cli/cicd.md
+    - GitOps tools:
+      - Argo CD: guides/argo-cd.md
+      - Flux: guides/flux.md
+      - Terraform: guides/terraform.md
   - Configuration:
     - configuration/index.md
     - config.cue: configuration/bundle.md
@@ -48,6 +48,9 @@ nav:
       - Helm: sinks/helm.md
       - Linux Server: sinks/linux-server.md
       - Git repository: sinks/git.md
+    - Examples:
+      - examples/index.md
+      - Gitea platform: examples/gitea.md
   - Operations:
     - Docker Compose: deployment/docker-compose.md
     - Production Checklist: operations/production-checklist.md
