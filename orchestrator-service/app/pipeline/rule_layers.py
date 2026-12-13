@@ -223,7 +223,7 @@ ENV_STRATEGIES = ("branch_map", "file_path_map", "branch_as_env", "pr_as_env", "
 FILE_KEYS = ("file_name", "file_path_map")
 
 
-def refusal(rule: dict) -> str:
+def refusal(rule: dict, siblings: Iterable[dict] = ()) -> str:
     """Why *rule* (as config.cue and the tenant's bundle.json build it) is refused, or "". A rule must name where its
     environments come from, and the file it reads, in those layers: a repository's vartrack.json may change them but is
     not read here, and a rule that waited on it would be loaded by nobody who could say what it reads or writes. Its
@@ -232,8 +232,16 @@ def refusal(rule: dict) -> str:
     placement = _placement_refusal(rule, name)
     mode = sync_mode_problem(rule["sync_mode"]) if "sync_mode" in rule else ""
     values = _values_file_refusal(rule)
-    others = [f"{name}: {why}" for why in (mode, values) if why]
+    git = _git_refusal(rule, siblings)
+    others = [f"{name}: {why}" for why in (mode, values, git) if why]
     return "; ".join(([placement] if placement else []) + others)
+
+
+def _git_refusal(rule: dict, siblings: Iterable[dict]) -> str:
+    """The part of refusal() about a rule of a git datasource (git_rules)."""
+    from app.pipeline.git_rules import git_problem
+
+    return git_problem(rule, siblings=siblings)
 
 
 def _values_file_refusal(rule: dict) -> str:
@@ -311,7 +319,7 @@ def _keep(tenant_id: str, rules: list[dict]) -> list[dict]:
     kept: list[dict] = []
     refused: dict[tuple, tuple[dict, str]] = {}
     for rule in rules:
-        why = refusal(rule)
+        why = refusal(rule, rules)
         if why:
             refused[(rule.get("platform"), rule.get("datasource"))] = (rule, why)
             _say_refused(tenant_id, rule, why)

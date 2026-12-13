@@ -30,6 +30,8 @@ path strings.  DOT format is the natural representation:
 Slash or flat keys would be wrong for Mongo and are rejected at construction.
 """
 from __future__ import annotations
+
+import re
 from enum import Enum
 
 
@@ -45,6 +47,7 @@ SINK_ALLOWED_FORMATS: dict[str, list[KeyFormat]] = {
     "mongo":        [KeyFormat.DOT],
     "s3":           [KeyFormat.DOT],
     "helm":         [KeyFormat.DOT],
+    "git":          [KeyFormat.DOT],
     "redis":        [KeyFormat.DOT, KeyFormat.FLAT],
     "zookeeper":    [KeyFormat.SLASH, KeyFormat.SLASH_DOT],
     "configmap":    [KeyFormat.FLAT, KeyFormat.DOT],
@@ -55,6 +58,7 @@ SINK_DEFAULT_FORMAT: dict[str, KeyFormat] = {
     "mongo":        KeyFormat.DOT,
     "s3":           KeyFormat.DOT,
     "helm":         KeyFormat.DOT,
+    "git":          KeyFormat.DOT,
     "redis":        KeyFormat.DOT,
     "zookeeper":    KeyFormat.SLASH,
     "configmap":    KeyFormat.FLAT,
@@ -127,6 +131,12 @@ def resolve_destination(template: str, *, tenant: str, env: str) -> str:
     'acme:main'
     """
     return template.format(tenant=tenant, env=env)
+
+
+def path_segment(value: str) -> str:
+    """*value* (an environment's or a tenant's name) as one part of a file path, never a way out of it."""
+    name = re.sub(r"[^\w.\-]", "_", value)
+    return "_" if name in ("", ".", "..") else name
 
 
 def key_format_from_str(name: str) -> KeyFormat:

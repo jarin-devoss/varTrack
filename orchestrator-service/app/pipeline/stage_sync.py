@@ -49,8 +49,6 @@ def target_locks(tenant_id: str, datasource: str, envs: Iterable[str],
     """Hold the lock of every place written, taken in a fixed order so two syncs
     cannot wait on each other. The lock is keyed by the destination, not the tenant:
     two writers of one place meet whoever they act for. Without Redis there is no lock."""
-    from app.ui import ledger
-
     # One lock per place, not per environment: environments that share a place (a destination_template
     # without {env}, several files of one push) would otherwise take the same lock twice and wait on themselves.
     by_place: dict[str, str] = {}
@@ -59,33 +57,53 @@ def target_locks(tenant_id: str, datasource: str, envs: Iterable[str],
     held = []
     try:
         for place, env in sorted(by_place.items()):
-            lock = ledger._redis().lock(f"vt:sync-lock:{datasource}:{place}",
-                                        timeout=LOCK_LEASE_SECONDS, blocking_timeout=LOCK_WAIT_SECONDS)
-            try:
-                acquired = lock.acquire()
-            except Exception as exc:  # Redis unreachable: the broker is too
-                from app import dependencies
-
-                dependencies.down("redis", f"the sync lock for {datasource}/{env} cannot be taken: {exc}")
-                if dependencies.production():
-                    # Two tenants (or two replicas of one) writing a place must not be allowed to
-                    # race because the thing that keeps them apart is down.
-                    raise dependencies.LockUnavailable(
-                        f"the sync lock for {datasource}/{env} cannot be taken: {exc}") from None
-                logger.warning("sync lock for %s/%s not taken (no lock outside production): %s",
-                               datasource, env, exc)
-                continue
-            if not acquired:
-                raise TargetBusy(f"another sync of {datasource}/{env} is still running "
-                                 f"after {LOCK_WAIT_SECONDS}s")
-            held.append(lock)
+            if lock := _take(f"{datasource}:{place}", f"{datasource}/{env}"):
+                held.append(lock)
         yield
     finally:
         for lock in reversed(held):
-            try:
-                lock.release()
-            except Exception:
-                pass  # the lease ran out: the lock is gone already
+            _release(lock)
+
+
+@contextmanager
+def place_lock(place: str, label: str) -> Iterator[None]:
+    """Hold one more lock, for a sink whose writers meet at something wider than its destination (a branch)."""
+    lock = _take(place, label)
+    try:
+        yield
+    finally:
+        if lock:
+            _release(lock)
+
+
+def _take(place: str, label: str) -> Any:
+    """The sync lock of *place*, taken; None when Redis is down outside production."""
+    from app.ui import ledger
+
+    lock = ledger._redis().lock(f"vt:sync-lock:{place}",
+                                timeout=LOCK_LEASE_SECONDS, blocking_timeout=LOCK_WAIT_SECONDS)
+    try:
+        acquired = lock.acquire()
+    except Exception as exc:  # Redis unreachable: the broker is too
+        from app import dependencies
+
+        dependencies.down("redis", f"the sync lock for {label} cannot be taken: {exc}")
+        if dependencies.production():
+            # Two tenants (or two replicas of one) writing a place must not be allowed to
+            # race because the thing that keeps them apart is down.
+            raise dependencies.LockUnavailable(f"the sync lock for {label} cannot be taken: {exc}") from None
+        logger.warning("sync lock for %s not taken (no lock outside production): %s", label, exc)
+        return None
+    if not acquired:
+        raise TargetBusy(f"another sync of {label} is still running after {LOCK_WAIT_SECONDS}s")
+    return lock
+
+
+def _release(lock: Any) -> None:
+    try:
+        lock.release()
+    except Exception:
+        pass  # the lease ran out: the lock is gone already
 
 
 def _check_destinations(tenant_id: str, datasource: str, rule_config: dict, envs: Iterable[str]) -> None:
@@ -556,6 +574,52 @@ def _roll_back(sink: Any, written: list[tuple[str, str, str, list, SyncResult]],
             _count(lambda m: (m.inc_sink_error(kind, "rollback"), m.inc_sink_not_rolled_back(kind)))
 
 
+def _record_written(written: list, datasource: str, rule_config: dict, tenant_id: str, repo: str,
+                    commit_sha: str) -> None:
+    for _ds, env, path, _snap, _res in written:
+        write_order.record_written(datasource=datasource, place=place_of(datasource, rule_config, tenant_id, env),
+                                   repo_url=repo, file_path=path, commit_sha=commit_sha)
+
+
+def _commits_once(sink: Any) -> bool:
+    """Whether *sink* keeps what it is given until commit() (BaseSink.deferred_commit)."""
+    return getattr(sink, "deferred_commit", False) is True
+
+
+def _not_committed(written: list, why: str) -> None:
+    """A sink that commits once had these files to write and committed none of them."""
+    for _ds, _env, _path, _snap, res in written:
+        res.status, res.written, res.error = "rolled_back", 0, f"not committed: {why}"
+
+
+def _commit(sink: Any, written: list, results: list[SyncResult]) -> Iterator[list]:
+    """Commit each environment's files; yields those that reached the sink. A commit that fails marks its files,
+    and the environments after it, as failed."""
+    failed = ""
+    for env in sorted({entry[1] for entry in written}):
+        mine = [entry for entry in written if entry[1] == env]
+        if failed:
+            _not_committed(mine, failed)
+            continue
+        try:
+            made = sink.commit(env)
+        except Exception as exc:
+            logger.exception("commit of %s failed", env)
+            kind = _sink_kind(sink)
+            _count(lambda m: (m.inc_sink_error(kind, "commit"), m.inc_etl_file("error")))
+            failed = f"the commit of {env} failed"
+            for *_, res in mine:
+                res.status, res.written, res.error = "error", 0, str(exc)
+                res.let_go, res.pruned = [], 0
+            continue
+        note = getattr(sink, "notes", {}).get(env, "")
+        for *_, res in mine:
+            if made is None:            # the sink already held exactly this
+                res.written, res.unchanged = 0, res.written + res.unchanged
+            res.sync_note = "; ".join(n for n in (res.sync_note, note) if n)
+        yield mine
+
+
 def run_stage_sync(
     ctx:           PayloadContext,
     etl:           ETLResult,
@@ -674,6 +738,7 @@ def run_stage_sync(
                         file_path=etl_file.file_path,
                         tenant_id=tenant_id,
                         total_sources=total_sources,
+                        secret_fields=etl_file.secret_fields,
                     )
                     _write_elapsed = time.perf_counter() - _t_write
 
@@ -720,7 +785,11 @@ def run_stage_sync(
                     _count(lambda m: (m.inc_sink_error(kind, "write"), m.inc_etl_file("error")))
 
                     # ── Rollback: put back what this sink can, say what it cannot ──
-                    _roll_back(sink, written_files, failed_file=etl_file.file_path, reason=str(exc))
+                    if _commits_once(sink):
+                        _not_committed(written_files, f"{etl_file.file_path} failed — {exc}")
+                        written_by_env.clear()
+                    else:
+                        _roll_back(sink, written_files, failed_file=etl_file.file_path, reason=str(exc))
 
                     # Mark all remaining un-attempted files as aborted
                     for remaining in files_iter[idx + 1:]:
@@ -737,11 +806,9 @@ def run_stage_sync(
             else:
                 # Every file was written (no break): remember the commit each one now holds, so an older commit
                 # that arrives later does not overwrite it. Only now: a sync that failed and rolled back leaves
-                # the earlier record as it was.
-                for _ds, written_env, written_path, _snap, _res in written_files:
-                    write_order.record_written(
-                        datasource=datasource, place=place_of(datasource, rule_config, tenant_id, written_env),
-                        repo_url=repo, file_path=written_path, commit_sha=ctx.commit_sha)
+                # the earlier record as it was. A sink that commits afterwards has nothing to remember yet.
+                if not _commits_once(sink):
+                    _record_written(written_files, datasource, rule_config, tenant_id, repo, ctx.commit_sha)
 
                 # Now prune, once per environment. Not when
                 # a file of this push could not even be read or parsed: what is missing from
@@ -775,6 +842,13 @@ def run_stage_sync(
                     last.shared_with = outcome.shared_with
                     if outcome.pruned:
                         _count(lambda m: m.inc_sink_pruned(_sink_kind(sink), datasource, outcome.pruned))
+
+                if _commits_once(sink):
+                    if etl.errors:
+                        _not_committed(written_files, f"{', '.join(etl.errors)} failed before the sync")
+                    else:
+                        for committed in _commit(sink, written_files, results):
+                            _record_written(committed, datasource, rule_config, tenant_id, repo, ctx.commit_sha)
         finally:
             sink.close()
 

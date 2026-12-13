@@ -99,6 +99,7 @@ class BaseSink(IFactory, ABC):
         total_sources: int = 1,
         data: Any = None,
         source_text: str = "",
+        secret_fields: Collection[str] = (),
     ) -> dict[str, Any]:
         """
         Build VarTrack labels then delegate to ``_write()``.
@@ -111,6 +112,7 @@ class BaseSink(IFactory, ABC):
         Labels are built once here so every concrete sink receives them
         without duplicating the construction logic.
         """
+        self.refuse_secrets(secret_fields, file_path)
         labels = VarTrackLabels.build(
             tenant_id=tenant_id,
             datasource=datasource,
@@ -134,6 +136,23 @@ class BaseSink(IFactory, ABC):
             data=data,
             source_text=source_text,
         )
+
+    def refuse_secrets(self, secret_fields: Collection[str], file_path: str) -> None:
+        """Raise, before anything is written, for a sink that may not hold a file's secrets (the git sink)."""
+
+    # ── One commit for a whole sync ───────────────────────────────────────────
+    # A sink with deferred_commit keeps what write() and delete_file_data() are given, and stage_sync calls
+    # commit(env) once every file of the sync has succeeded. A failed sync commits nothing, so there is nothing to
+    # take back.
+    deferred_commit: bool = False
+
+    def commit(self, env: str) -> str | None:
+        """Write what was kept for *env*; the commit's id, or None when there was nothing to change."""
+        return None
+
+    def drift_note(self, env: str) -> str:
+        """What the drift report should add about a difference in *env*, such as who made it."""
+        return ""
 
     # ── Interface every sink must implement ───────────────────────────────────
 

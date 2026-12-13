@@ -19,6 +19,7 @@ from app.pipeline.sinks.zookeeper    import ZookeeperSink    # noqa: F401
 from app.pipeline.sinks.configmap    import ConfigmapSink    # noqa: F401
 from app.pipeline.sinks.linux_server import LinuxServerSink  # noqa: F401
 from app.pipeline.sinks.helm         import HelmSink         # noqa: F401
+from app.pipeline.sinks.git          import GitSink          # noqa: F401
 
 # ── Sink registry: datasource name → sink class ───────────────────────────────
 
@@ -30,6 +31,7 @@ SINK_REGISTRY: dict[str, type[BaseSink]] = {
     "helm":         HelmSink,
     "linux_server": LinuxServerSink,
     "zookeeper":    ZookeeperSink,
+    "git":          GitSink,
 }
 
 
@@ -57,6 +59,7 @@ def create_sink(datasource: str, rule_config: dict, tenant_id: str) -> BaseSink:
         "helm"         → HelmSink
         "linux_server" → LinuxServerSink
         "zookeeper"    → ZookeeperSink
+        "git"          → GitSink
 
     Parameters
     ----------

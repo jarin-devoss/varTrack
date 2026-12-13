@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+package vartrack.v1;
+
+import "vartrack/v1/options.proto";
+import "vartrack/v1/utils/secret_ref.proto";
+import "buf/validate/validate.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/duration.proto";
+
+// A Git repository varTrack commits files to, for tools that read Git (Argo CD, Terraform pipelines).
+// Every setting is the datasource's: a rule chooses only the folder under base_path (destination_template)
+// and the format (file_format). See docs/sinks/git.md.
+message GitConfig {
+  optional string tag = 1 [(google.api.field_behavior) = OPTIONAL];
+
+  // The repository written to, as https://host/owner/repo.git, with no user name in it. Plain http:// only with
+  // insecure_skip_verify.
+  string url = 2 [
+    (buf.validate.field).string.min_len = 1,
+    (google.api.field_behavior) = REQUIRED
+  ];
+
+  // The branch committed to; it must exist. "{env}" is the environment.
+  string branch = 3 [
+    (buf.validate.field).string.min_len = 1,
+    (google.api.field_behavior) = REQUIRED
+  ];
+
+  // Commit to this branch instead, so that a person can review before it reaches branch. Created from branch
+  // when it is missing. "{env}" is the environment.
+  optional string push_branch = 4 [(google.api.field_behavior) = OPTIONAL];
+
+  // The folder nothing is written outside of. A rule's destination_template is under it.
+  optional string base_path = 5 [(google.api.field_behavior) = OPTIONAL];
+
+  // A token that may push to this repository. It is used for this url only, and no other token takes its place.
+  SecretRef token = 6 [
+    (buf.validate.field).required = true,
+    (google.api.field_behavior) = REQUIRED
+  ];
+
+  // Who the commits are by. Left out, "varTrack" <vartrack@localhost>.
+  optional string author_name = 7 [(google.api.field_behavior) = OPTIONAL];
+  optional string author_email = 8 [(google.api.field_behavior) = OPTIONAL];
+
+  // The commit's first line. {env}, {rule}, {tenant} and {source} may be used, and nothing else.
+  // Left out, "varTrack: {rule} {env} from {source}".
+  optional string commit_message = 9 [(google.api.field_behavior) = OPTIONAL];
+
+  // Added to every commit's body as it is, such as "[skip ci]".
+  optional string commit_body = 10 [(google.api.field_behavior) = OPTIONAL];
+
+  // Allow plain http://, and do not check the server's certificate.
+  bool insecure_skip_verify = 11 [(google.api.field_behavior) = OPTIONAL];
+
+  // The longest one git command may take. Left out, 5 minutes.
+  google.protobuf.Duration timeout = 12 [
+    (buf.validate.field).duration.gte = {seconds: 1},
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
