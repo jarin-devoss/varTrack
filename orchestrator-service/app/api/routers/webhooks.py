@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException, Path, Request
 from pydantic import BaseModel, Field
 
 from app.api.deps import request_grant, route_push
+from app.pipeline import push_attempts
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -117,6 +118,9 @@ async def ingest_webhook(
             queue="webhooks",
         )
         breaker.record_success()
+        # So a Git poll that runs while this waits in the queue does not take the push for a lost one.
+        push_attempts.accepted(tenant=tenant_id, datasource=datasource, platform=platform, rule_config=rule_config,
+                               raw_payload=raw_payload)
     except Exception as _dispatch_exc:
         breaker.record_failure()
         logger.error(
