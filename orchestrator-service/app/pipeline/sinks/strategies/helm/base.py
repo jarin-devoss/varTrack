@@ -25,8 +25,13 @@ class HelmWriteStrategy(ABC):
         context: str | None,
         extra_flags: list[str],
         dry_run: bool,
+        *,
+        values: dict | None = None,
+        env: str = "",
+        source_text: str = "",
     ) -> dict[str, Any]:
         """
-        Apply flat_data to the Helm target.
+        Apply flat_data to the Helm target. *values* is the same data as a tree that keeps its types and lists
+        (values_file.values_tree), for a strategy that writes a values file.
         Returns dict with at least {"written": int}.
         """

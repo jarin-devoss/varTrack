@@ -231,9 +231,25 @@ def refusal(rule: dict) -> str:
     name = f"{rule.get('platform')}/{rule.get('datasource')}"
     placement = _placement_refusal(rule, name)
     mode = sync_mode_problem(rule["sync_mode"]) if "sync_mode" in rule else ""
-    if placement and mode:
-        return f"{placement}; {name}: {mode}"
-    return placement or (f"{name}: {mode}" if mode else "")
+    values = _values_file_refusal(rule)
+    others = [f"{name}: {why}" for why in (mode, values) if why]
+    return "; ".join(([placement] if placement else []) + others)
+
+
+def _values_file_refusal(rule: dict) -> str:
+    """The part of refusal() about a Helm rule whose environments would share one values file."""
+    from app.pipeline.sinks.settings import for_rule, kind_of
+    from app.pipeline.sinks.strategies.helm import ValuesFileStrategy, get_strategy, values_file_problem
+
+    datasource = str(rule.get("datasource") or "")
+    if kind_of(datasource) != "helm":
+        return ""
+    try:
+        settings = for_rule(rule, datasource)
+        strategy = get_strategy(str(settings.get("upgrade_strategy") or "values_file"), settings, rule)
+    except Exception:
+        return ""       # settings that cannot be read fail the sync with their own error
+    return values_file_problem(rule, strategy) if isinstance(strategy, ValuesFileStrategy) else ""
 
 
 def _placement_refusal(rule: dict, name: str) -> str:

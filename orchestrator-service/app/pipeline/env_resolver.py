@@ -76,6 +76,16 @@ def heal_branches(rule: dict) -> list[str]:
     return list(dict.fromkeys(branches)) or [str(rule.get("branch") or "main")]
 
 
+def several_environments(rule: dict) -> bool:
+    """Whether *rule* can feed more than one environment: it names two, or takes them from git (any branch, tag or
+    pull request). What a sink that keeps one object per environment asks before it lets them share one."""
+    if rule.get("branch_as_env") or rule.get("pr_as_env") or rule.get("tag_as_env"):
+        return True
+    named = {str(v) for v in (rule.get("branch_map") or {}).values()}
+    named.update(str(k) for k in (rule.get("file_path_map") or {}))
+    return len(named) > 1
+
+
 def resolve(
     branch: str | None = None,
     file_path: str | None = None,

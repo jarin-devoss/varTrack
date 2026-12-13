@@ -12,11 +12,12 @@ Strategy factory for Helm write modes.
 """
 from __future__ import annotations
 
+from app.pipeline.env_resolver import several_environments
 from app.pipeline.sinks.strategies.helm.base import HelmWriteStrategy
 from app.pipeline.sinks.strategies.helm.values_file import ValuesFileStrategy
 from app.pipeline.sinks.strategies.helm.upgrade import UpgradeStrategy
 
-__all__ = ["HelmWriteStrategy", "ValuesFileStrategy", "UpgradeStrategy", "get_strategy"]
+__all__ = ["HelmWriteStrategy", "ValuesFileStrategy", "UpgradeStrategy", "get_strategy", "values_file_problem"]
 
 _ALIASES: dict[str, str] = {
     "install_or_upgrade": "upgrade",
@@ -29,6 +30,14 @@ _UPGRADE_MODES: dict[str, tuple[bool, bool]] = {
     "full_upgrade": (False, False),
     "values_only":  (False, True),
 }
+
+
+def values_file_problem(rule: dict, strategy: ValuesFileStrategy) -> str:
+    """Why *rule* cannot write *strategy*'s values file, or "": several environments need a file each."""
+    if "{env}" in strategy._path or not several_environments(rule):
+        return ""
+    return (f"the rule has several environments and they would all write the one values file {strategy._path}: "
+            f"put {{env}} in the Helm datasource's values_file_path (for example values-{{env}}.yaml)")
 
 
 def get_strategy(name: str, settings, rule_config: dict | None = None) -> HelmWriteStrategy:

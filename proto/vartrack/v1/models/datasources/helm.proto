@@ -80,7 +80,8 @@ message HelmValuesConfig {
   repeated string extra_flags = 35 [(google.api.field_behavior) = OPTIONAL];
 
   // The values file the values-file strategy writes, relative to the chart directory or
-  // absolute. Left out, "values.yaml".
+  // absolute. Left out, "values.yaml". "{env}" is the environment, and is required for a
+  // rule that has several.
   optional string values_file_path = 36 [
     (google.api.field_behavior) = OPTIONAL,
     (vartrack.v1.config) = {path_or_content: "path"}
