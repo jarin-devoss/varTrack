@@ -32,6 +32,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -168,9 +169,16 @@ def push_repo_configs() -> None:
 
 
 def warm_tenant(tenant: str, repo_url: str) -> None:
+    """Make the orchestrator read the tenant's schema repository now. It may have started before the seed made it,
+    and until it has a copy it refuses every push as one no rule names."""
+    # The call needs a grant: the seed signs one with the demo's secret, as the plain demo's seed does.
+    grant = subprocess.run(["python3", "/grant.py", "mint", "--audience", "sync", "--subject", "demo-seed"],
+                           check=True, capture_output=True, text=True).stdout.strip()
     warm = requests.post(f"{ORCH}/v1/tenants/{tenant}/schemas/warm", timeout=60,
+                         headers={"Authorization": f"Bearer {grant}"},
                          json={"repo_url": repo_url, "branch": "main"})
     log(f"schema registry warm-up ({tenant}): {warm.status_code} {warm.text[:200]}")
+    warm.raise_for_status()
 
 
 def ensure_user(user: tuple[str, str], server: Server = MAIN) -> None:
