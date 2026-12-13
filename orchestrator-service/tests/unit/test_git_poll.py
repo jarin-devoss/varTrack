@@ -7,6 +7,7 @@ one is behind, which heads it leaves alone (push_attempts), and that one pass ru
 from __future__ import annotations
 
 import json
+import threading
 import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -365,3 +366,16 @@ def test_a_second_scheduler_is_seen(caplog):
     with caplog.at_level("WARNING"):
         assert heartbeat(redis, "two") == ["one"]
     assert "another scheduler is running (one)" in caplog.text
+
+
+def test_a_stopped_scheduler_takes_its_heartbeat_back(redis):
+    from app.scheduler.__main__ import HEARTBEAT_PREFIX, _beat_until
+
+    class StopAfterOneBeat(threading.Event):
+        def wait(self, timeout=None):
+            assert HEARTBEAT_PREFIX + "one" in redis.values
+            self.set()
+            return True
+
+    _beat_until(StopAfterOneBeat(), "one")
+    assert HEARTBEAT_PREFIX + "one" not in redis.values

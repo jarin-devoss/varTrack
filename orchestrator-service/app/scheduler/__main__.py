@@ -43,15 +43,20 @@ def heartbeat(client: Any, me: str) -> list[str]:
     return others
 
 
-def _beat_forever(me: str) -> None:
+def _beat_until(stopped: threading.Event, me: str) -> None:
+    """Heartbeat until *stopped*, then take it back, so the scheduler that replaces this one does not see it."""
     from app.ui import ledger
 
-    while True:
+    while not stopped.is_set():
         try:
             heartbeat(ledger._redis(), me)
         except Exception as exc:
             logger.debug("the heartbeat could not be written (%s)", exc)
-        time.sleep(HEARTBEAT_EVERY)
+        stopped.wait(HEARTBEAT_EVERY)
+    try:
+        ledger._redis().delete(HEARTBEAT_PREFIX + me)
+    except Exception as exc:
+        logger.debug("the heartbeat could not be removed (%s)", exc)
 
 
 def main() -> int:
@@ -69,9 +74,15 @@ def main() -> int:
         git_poll.forget_status()
 
     me = f"{socket.gethostname()}-{uuid.uuid4().hex[:6]}"
-    threading.Thread(target=_beat_forever, args=(me,), name="heartbeat", daemon=True).start()
-    # The schedule file holds when each entry last ran, nothing that matters if it is lost.
-    celery.Beat(schedule=os.path.join(tempfile.gettempdir(), "vartrack-beat"), loglevel="INFO").run()
+    stopped = threading.Event()
+    beating = threading.Thread(target=_beat_until, args=(stopped, me), name="heartbeat", daemon=True)
+    beating.start()
+    try:
+        # The schedule file holds when each entry last ran, nothing that matters if it is lost.
+        celery.Beat(schedule=os.path.join(tempfile.gettempdir(), "vartrack-beat"), loglevel="INFO").run()
+    finally:        # beat returns on SIGTERM
+        stopped.set()
+        beating.join(timeout=5)
     return 0
 
 
