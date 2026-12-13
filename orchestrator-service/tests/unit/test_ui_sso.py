@@ -1102,6 +1102,17 @@ class TestForgetAnEnvironment:
         resp = tenants.delete(self.URL.format(env="staging"), params={"tenant": "acme"})
         assert resp.status_code == 204 and forgotten == [("acme", "mongo", "staging")]
 
+    def test_what_was_applied_there_is_forgotten_with_it(self, tenants, monkeypatch):
+        from app.pipeline import write_order
+        monkeypatch.setattr(sessions, "config", lambda: None)
+        self._forgotten(monkeypatch)
+        monkeypatch.setattr(ledger, "get_target",
+                            lambda tenant, ds, env: {"desiredByFile": {"acme/configs:app.yaml": {"file": "app.yaml"}}})
+        unapplied = []
+        monkeypatch.setattr(write_order, "forget_applied", lambda **kw: unapplied.append((kw["datasource"], kw["file_path"])))
+        resp = tenants.delete(self.URL.format(env="staging"), params={"tenant": "acme"})
+        assert resp.status_code == 204 and unapplied == [("mongo", "app.yaml")]
+
     def test_an_environment_a_branch_still_feeds_is_refused(self, tenants, monkeypatch):
         monkeypatch.setattr(sessions, "config", lambda: None)
         forgotten = self._forgotten(monkeypatch)

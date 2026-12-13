@@ -452,7 +452,8 @@ def forget_target(request: Request, platform: str, datasource: str, env: str, te
                   viewer: access.Viewer = Depends(_viewer)) -> Response:
     """Forget an environment no branch feeds any more. Only an administrator may (with sign-in on), and only an
     environment the rule no longer writes: one it does write would simply be recorded again by the next sync."""
-    from app.pipeline import repo_scope
+    from app.pipeline import repo_scope, write_order
+    from app.pipeline.stage_sync import place_of
 
     tenant, rule, _, _ = _resolve_rule(request, viewer, platform, datasource, tenant)
     if viewer.authenticated and not viewer.is_admin:
@@ -460,8 +461,16 @@ def forget_target(request: Request, platform: str, datasource: str, env: str, te
     if repo_scope.branch_for(rule, env):
         raise HTTPException(status_code=409, detail=f"{env} is still fed by a branch of the rule: it is not forgotten, "
                                                     f"and the next sync records it again")
+    try:
+        held = ledger.entries_of(ledger.get_target(tenant, datasource, env))
+    except Exception:
+        held = {}           # forget_target says what is wrong
     if not ledger.forget_target(tenant, datasource, env):
         raise HTTPException(status_code=404, detail=f"{env} is not recorded for this rule")
+    # What was applied there is forgotten with it, so a push of the same commit writes and records it again.
+    place = place_of(datasource, rule, tenant, env)
+    for name, entry in held.items():
+        write_order.forget_applied(datasource=datasource, place=place, file_path=ledger.entry_file(name, entry))
     return Response(status_code=204)
 
 
