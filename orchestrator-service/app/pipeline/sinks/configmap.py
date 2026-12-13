@@ -59,6 +59,12 @@ _DEFAULT_FORMAT = KeyFormat.FLAT
 class ConfigmapSink(BaseSink):
     object_name = "ConfigMap"
 
+    @classmethod
+    def compares_first(cls, settings: Any, rule_config: dict) -> bool:
+        # A replaced ConfigMap has a new resourceVersion even with the same data: what watches it (Flux, a
+        # reloader) acts on it.
+        return True
+
     def __init__(
         self,
         *,

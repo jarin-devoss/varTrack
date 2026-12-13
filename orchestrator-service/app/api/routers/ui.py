@@ -56,6 +56,9 @@ class SyncRequest(BaseModel):
     # A dry run started only to learn what a sync would delete (the Sync panel's list of keys): it is not listed
     # among the tasks and leaves no events. Always a dry run.
     preview: bool = False
+    # "Write even if nothing changed": this one sync writes every key, whatever the rule's or the repository's
+    # sync_mode says, so a Helm release gets a new revision and a Linux server runs its post-write commands.
+    writeAll: bool = False
 
 
 def _all_tenants() -> list[str]:
@@ -430,6 +433,8 @@ def sync_rule(request: Request, platform: str, datasource: str, body: SyncReques
                 "rule_config": rule_config,
                 "tenant_id": tenant,
                 "dry_run": dry_run,
+                # Sent only when asked for: a worker of the version before does not know it.
+                **({"write_all": True} if body.writeAll and not dry_run else {}),
             },
             queue="sync",
         )

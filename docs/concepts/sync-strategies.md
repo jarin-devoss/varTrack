@@ -12,6 +12,9 @@ A sync strategy controls how varTrack applies the flattened config values to a d
 
     - ≤ 500 keys → `GIT_UPSERT_ALL`
     - > 500 keys → `GIT_SMART_REPAIR`
+    - a Helm release, a ConfigMap and a file on a Linux server → `GIT_SMART_REPAIR` at any size, because writing what
+      is already there is not free: a Helm upgrade is a new release revision, a Linux write runs `post_write_commands`,
+      a ConfigMap write is a new `resourceVersion`
 
     The size is the number of keys in one file.
     This is the default and works well for most configurations. No tuning needed.
@@ -49,7 +52,7 @@ A sync strategy controls how varTrack applies the flattened config values to a d
     |---|---|
     | Redis (hash or strings), ZooKeeper, MongoDB `STRATEGY_KEY_VALUE`, S3 with one object per key | only the keys whose value differs, and the sink's stamp; nothing at all when none does |
     | Redis `JSON`, MongoDB `STRATEGY_DOCUMENT` / `STRATEGY_FILE`, S3 `config.json`, a file on a Linux server, a ConfigMap, a Helm values file | the whole object, or nothing when it already holds exactly the file |
-    | Helm release | one `helm upgrade`, or none (so no new release revision) when the release already holds the values |
+    | Helm release | one `helm upgrade`, or none (so no new release revision) when the release already [is what the sync would make it](../sinks/helm.md#unchanged-releases) |
 
     The task says what it left alone: *3 keys written, 812 unchanged*, or *nothing to change (812 keys already match Git)*. A sink that already holds the file keeps the stamp (commit, time) of the sync that wrote it.
 
@@ -85,6 +88,9 @@ rules: [{
 ```
 
 Or let `AUTO` decide — just omit `sync_mode` or set it to `"AUTO"`.
+
+To write everything once without changing the rule, tick **Write even if nothing changed** in the web UI's *Sync*
+panel: that one sync runs as `GIT_UPSERT_ALL`, whatever the rule or `vartrack.json` says.
 
 Each mode can be written short (`"AUTO"`, `"GIT_SMART_REPAIR"`) or as its full proto name (`"SYNC_MODE_AUTO"`, `"SYNC_MODE_GIT_SMART_REPAIR"`); both load.
 

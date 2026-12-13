@@ -57,6 +57,15 @@ data:
 
 ---
 
+## Unchanged ConfigMaps
+
+A sync reads the ConfigMap first and does not replace it when its data already is the file's, so its
+`resourceVersion` stays and nothing that watches it reacts. The ConfigMap then keeps the labels of the write that
+made it, the source commit among them, so that label can name an older commit than the last sync.
+`sync_mode: "GIT_UPSERT_ALL"`, or **Write even if nothing changed** in the web UI's *Sync* panel, replaces it anyway.
+
+---
+
 ## Drift detection
 
 The watcher asks the orchestrator each poll; the orchestrator reads the ConfigMap's data and compares it with what it last synced from Git — a changed or missing key is drift ([Drift Detection](../concepts/drift-detection.md)).

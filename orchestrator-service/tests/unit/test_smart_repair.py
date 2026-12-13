@@ -293,6 +293,34 @@ def test_linux_file_that_cannot_be_read_is_written_and_says_so(tmp_path):
     assert out["sync_mode"] == "GIT_UPSERT_ALL" and "denied" in out["note"]
 
 
+def test_linux_compares_first_so_auto_leaves_an_unchanged_file_and_its_commands_alone(tmp_path):
+    from app.pipeline import stage_sync
+    from app.pipeline.sinks.linux_server import LinuxServerSink
+
+    assert LinuxServerSink.compares_first(Settings.of("linux_server"), {})
+    assert stage_sync._decide_sync_mode(1, SyncMode.AUTO, True) == SMART
+    sink, target = _linux(tmp_path, backup_before_write=True)
+    sink._write_opts.post_write_commands[:] = ["echo reloaded >> " + str(tmp_path / "reloads")]
+    _write_env(sink, {"a": "1"}, UPSERT)
+    _write_env(sink, {"a": "2"}, SMART)
+    backup = tmp_path / "app.env.bak"
+    assert backup.read_text().endswith("a=1\n")
+    assert _write_env(sink, {"a": "2"}, SMART)["written"] == 0
+    assert backup.read_text().endswith("a=1\n")                   # the earlier version is still there
+    assert len((tmp_path / "reloads").read_text().splitlines()) == 2
+
+
+def test_linux_file_kept_as_in_git_is_written_when_only_a_comment_changed(tmp_path):
+    sink, target = _linux(tmp_path, update_strategy="STRATEGY_FILE")
+
+    def write(text):
+        return sink._write_as_file(target, {"a": "1"}, SMART, "app.env", {"a": "1"}, text)
+
+    assert write("# one\na=1\n")["written"] == 1
+    assert write("# one\na=1\n")["written"] == 0
+    assert write("# two\na=1\n")["written"] == 1 and target.read_bytes() == b"# two\na=1\n"
+
+
 # ── a ConfigMap ───────────────────────────────────────────────────────────────
 
 @pytest.fixture(autouse=True)
@@ -334,6 +362,14 @@ def test_configmap_that_differs_is_replaced():
     assert out["written"] == 2 and sink._api.replace_namespaced_config_map.call_count == 1
 
 
+def test_configmap_compares_first_so_auto_leaves_an_unchanged_one_alone_at_any_size():
+    from app.pipeline import stage_sync
+    from app.pipeline.sinks.configmap import ConfigmapSink
+
+    compares = ConfigmapSink.compares_first(Settings.of("configmap", namespace="n", configmap_name="c"), {})
+    assert compares and stage_sync._decide_sync_mode(1, SyncMode.AUTO, compares) == SMART
+
+
 def test_configmap_upsert_all_replaces_it_every_time():
     sink = _configmap({"a": "1"})
     sink._write(flat_data={"a": "1"}, sync_mode=UPSERT, labels=_labels(), **WRITE)
@@ -370,10 +406,22 @@ def test_helm_values_file_that_differs_is_written(tmp_path):
 
 
 def _release(sink, values):
+    """A release holding *values* that is otherwise as it should be: only its values are left to compare
+    (tests/unit/test_helm_unchanged.py covers the rest)."""
     sink._release_values = lambda env: values
     sink._strategy = MagicMock(spec=["apply", "_reuse_values"], _reuse_values=False)
     sink._strategy.apply.return_value = {"written": 2}
     return sink
+
+
+@pytest.fixture(autouse=True)
+def a_deployed_release_applied_the_same_way(monkeypatch):
+    from app.pipeline.sinks.strategies.helm import unchanged
+
+    monkeypatch.setattr(unchanged, "newest_revision", lambda *a: {"revision": 1, "status": "deployed", "chart": "x"})
+    monkeypatch.setattr(unchanged, "settings_digest", lambda inputs: "d")
+    monkeypatch.setattr(unchanged, "applied_digest", lambda *a: "d")
+    monkeypatch.setattr(unchanged, "record_applied", lambda *a: None)
 
 
 def test_helm_release_that_already_holds_the_values_is_not_upgraded_again(tmp_path):

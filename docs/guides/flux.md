@@ -105,6 +105,7 @@ The manifests stay in the deploy repository and are written once, by a person. O
 ## When Flux picks up a change
 
 Flux reads the ConfigMap each time it reconciles, so a change is applied within the Kustomization's `interval`.
+varTrack does not rewrite a ConfigMap whose data is unchanged, so a push that changes nothing wakes nothing.
 
 Flux can also reconcile as soon as a ConfigMap changes, for objects labelled `reconcile.fluxcd.io/watch: Enabled`.
 Don't add that label by hand: varTrack replaces the ConfigMap's labels on each write, so it would be lost. To react at

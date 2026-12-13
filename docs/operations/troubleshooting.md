@@ -138,6 +138,12 @@ Also check `force`: what `config.cue`'s `force` block sets wins over every other
 
 ---
 
+## A sync succeeded and no new Helm revision appeared
+
+The release already was what the sync would make it, and the task says *release … left at revision N*
+([unchanged releases](../sinks/helm.md#unchanged-releases)). The same goes for a ConfigMap and a Linux file, whose
+`post_write_commands` do not run. To write anyway, tick **Write even if nothing changed** in the *Sync* panel.
+
 ## Keys were not pruned
 
 | Cause | How to tell |

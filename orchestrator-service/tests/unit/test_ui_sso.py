@@ -759,6 +759,21 @@ class TestApi:
         assert resp.status_code == 200 and queued[0]["dry_run"] is True
         assert [c[1] for c in engine.calls if c[0] == "decide" and c[1] != "read"] == ["dry_run"]
 
+    def test_write_even_if_unchanged_reaches_the_task_only_when_asked_and_never_on_a_dry_run(
+            self, client, cfg, engine, monkeypatch):
+        from types import SimpleNamespace
+        import app.pipeline.git_extractor as git_extractor
+        import app.tasks.etl as etl
+        queued = []
+        monkeypatch.setattr(git_extractor, "GitExtractor", lambda: SimpleNamespace(get_commit_sha=lambda *a, **k: "abc"))
+        monkeypatch.setattr(etl.process_webhook_task, "apply_async",
+                            lambda kwargs, queue: queued.append(kwargs) or SimpleNamespace(id="task-1"))
+        engine.grant("tok-alice", MONGO, "write", can_sync=True)
+        c = _signed_in(client, cfg)
+        for body in ({"writeAll": True}, {}, {"writeAll": True, "dryRun": True}):
+            assert c.post("/v1/ui/rules/gitea/mongo/sync", json={"envs": [], **body}).status_code == 200
+        assert [k.get("write_all", False) for k in queued] == [True, False, False]
+
     def test_a_sync_reads_the_branch_the_engine_judged(self, client, cfg, engine, monkeypatch):
         from types import SimpleNamespace
         import json

@@ -507,18 +507,29 @@ def prune_candidates(
     return out
 
 
-def _decide_sync_mode(key_count: int, forced_mode: SyncMode) -> SyncMode:
+def _compares_first(datasource: str, rule_config: dict) -> bool:
+    """Whether AUTO reads the store before writing it for this rule's sink (BaseSink.compares_first)."""
+    from app.pipeline.sinks import sink_class
+    from app.pipeline.sinks.settings import for_rule
+
+    sink_cls = sink_class(datasource)
+    compares = getattr(sink_cls, "compares_first", None)
+    return compares is not None and compares(for_rule(rule_config, datasource), rule_config)
+
+
+def _decide_sync_mode(key_count: int, forced_mode: SyncMode, compares_first: bool = False) -> SyncMode:
     """
     Select how a file is written.
 
-    Explicit forced_mode (anything except UNSPECIFIED / AUTO) is honoured.  Otherwise a
-    key-count heuristic is applied:
+    Explicit forced_mode (anything except UNSPECIFIED / AUTO) is honoured.  A sink that compares first
+    (compares_first: a write that changes nothing still costs something) reads the store at any size.
+    Otherwise a key-count heuristic is applied:
       > 500 keys  →  GIT_SMART_REPAIR  (read the store, write only what differs)
       ≤ 500 keys  →  GIT_UPSERT_ALL   (write every key)
     """
     if forced_mode not in (SyncMode.UNSPECIFIED, SyncMode.AUTO):
         return forced_mode
-    return SyncMode.GIT_SMART_REPAIR if key_count > 500 else SyncMode.GIT_UPSERT_ALL
+    return SyncMode.GIT_SMART_REPAIR if compares_first or key_count > 500 else SyncMode.GIT_UPSERT_ALL
 
 
 def _count(record: Any) -> None:
@@ -674,6 +685,7 @@ def run_stage_sync(
         written_files: list[tuple[str, str, str, list, SyncResult]] = []
 
         try:
+            compares_first = _compares_first(datasource, rule_config)
             for idx, etl_file in enumerate(files_iter):
                 sync_result = SyncResult(
                     file_path=etl_file.file_path,
@@ -707,7 +719,7 @@ def run_stage_sync(
                         continue
 
                     # ── Strategy decision ─────────────────────────────────────────
-                    sync_mode = _decide_sync_mode(len(etl_file.flat_data), configured_mode)
+                    sync_mode = _decide_sync_mode(len(etl_file.flat_data), configured_mode, compares_first)
 
                     # ── Snapshot current state before writing ─────────────────────
                     snapshot: list = []
