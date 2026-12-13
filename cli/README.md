@@ -265,7 +265,8 @@ deploy:staging:
 | `.toml` | TOML |
 | `.env` | dotenv |
 | `.ini` | INI |
-| `.hcl` | HCL (Terraform-style) |
+| `.hcl`, `.tf` | HCL (Terraform-style) |
+| `.tfvars` | Terraform variables file |
 | `.properties` | Java properties |
 
 Format is auto-detected from the extension. Use `--format` to override.
