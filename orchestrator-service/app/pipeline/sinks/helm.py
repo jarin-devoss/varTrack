@@ -28,7 +28,9 @@ from typing import Any, TYPE_CHECKING
 from app.pipeline.sinks.base import BaseSink
 from app.pipeline.sinks.labels import VarTrackLabels
 from app.pipeline.sinks.key_formatter import resolve_destination
-from app.pipeline.sinks.strategies.helm import get_strategy, HelmWriteStrategy
+from app.parsers import formats
+from app.pipeline.sinks.strategies.helm import get_strategy, HelmWriteStrategy, ValuesFileStrategy, values_file_problem
+from app.pipeline.sinks.strategies.helm.values_file import values_tree
 from app.utils.enums.sync_mode import SyncMode
 
 if TYPE_CHECKING:
@@ -67,6 +69,9 @@ class HelmSink(BaseSink):
 
         strategy_name: str = str(s.get("upgrade_strategy") or "values_file").lower()
         self._strategy: HelmWriteStrategy = get_strategy(strategy_name, s, rule)
+        # A rule a repository's vartrack.json gave a second environment is met here: rule_layers saw it without.
+        if isinstance(self._strategy, ValuesFileStrategy) and (why := values_file_problem(rule, self._strategy)):
+            raise ValueError(why)
 
     def _write(
         self,
@@ -111,29 +116,27 @@ class HelmSink(BaseSink):
             context=self._context,
             extra_flags=self._extra_flags,
             dry_run=False,
+            values=values_tree(data, flat_data, file_path=file_path, source_text=source_text),
+            env=env,
+            source_text=source_text,
         ), **outcome}
 
     def _held_values(self, desired: dict[str, str], env: str) -> "dict[str, str] | None":
         """What the release (or values file) holds of the values this sink sets, to compare with *desired*: None
         when there is no values file yet. The labels VarTrack stamps are not values. A release applied with
         --reuse-values keeps values other tools set, which are not ours to compare."""
-        from app.pipeline.sinks.strategies.helm.values_file import ValuesFileStrategy
-
         if isinstance(self._strategy, ValuesFileStrategy):
-            return self._values_file()
-        held = {k: v for k, v in _flatten(self._release_values(env)).items() if not k.startswith("commonAnnotations.")}
+            return self._strategy.stored(env)
+        held = {k: v for k, v in self._release_flat(env).items() if not k.startswith("commonAnnotations.")}
         return {k: v for k, v in held.items() if k in desired} if getattr(self._strategy, "_reuse_values", False) else held
 
-    def _values_file(self) -> "dict[str, str] | None":
-        import yaml
-        try:
-            with open(self._strategy._path, encoding="utf-8") as fh:        # type: ignore[attr-defined]
-                values = yaml.safe_load(fh) or {}
-        except FileNotFoundError:
-            return None
-        values.pop("_vartrack", None)
-        # The file holds keys without the strategy's values_prefix.
-        return {self._strategy._prefix + k: v for k, v in _flatten(values).items()}   # type: ignore[attr-defined]
+    def _release_flat(self, env: str) -> "dict[str, str]":
+        """The release's values as flat keys, written the way they were passed: typed values and lists from a values
+        file (helm_values_mode "file"), or what --set made of each text."""
+        values = self._release_values(env)
+        if getattr(self._strategy, "_values_mode", "") == "file":
+            return formats.flat(values)
+        return _flatten(values)
 
     def close(self) -> None:
         pass
@@ -150,15 +153,13 @@ class HelmSink(BaseSink):
         """
         if not keys:
             return {}
-        from app.pipeline.sinks.strategies.helm.values_file import ValuesFileStrategy
-
         try:
             if isinstance(self._strategy, ValuesFileStrategy):
-                flat = self._values_file()
+                flat = self._strategy.stored(env)
                 if flat is None:
                     return {}
             else:
-                flat = _flatten(self._release_values(env))
+                flat = self._release_flat(env)
         except Exception as exc:
             return self._read_failed(exc, "HelmSink.read_values")
         return {k: flat[k] for k in keys if k in flat}

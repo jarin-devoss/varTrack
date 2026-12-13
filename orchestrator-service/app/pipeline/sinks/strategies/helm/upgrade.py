@@ -21,8 +21,7 @@ import tempfile
 from typing import Any
 
 from app.pipeline.sinks.strategies.helm.base import HelmWriteStrategy
-from app.pipeline.sinks.strategies.helm.values_file import _to_yaml
-from app.pipeline.transformer import unflatten
+from app.pipeline.sinks.strategies.helm.values_file import render_values, values_tree
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +72,10 @@ class UpgradeStrategy(HelmWriteStrategy):
         context: str | None,
         extra_flags: list[str],
         dry_run: bool,
+        *,
+        values: dict | None = None,
+        env: str = "",
+        source_text: str = "",
     ) -> dict[str, Any]:
         if not chart:
             raise ValueError("UpgradeStrategy requires rule_config['helm_chart']")
@@ -87,7 +90,7 @@ class UpgradeStrategy(HelmWriteStrategy):
 
         cmd, tmp_paths = self._build_cmd(
             data_keys, vt_keys, release_name, namespace, chart,
-            kubeconfig, context, extra_flags, dry_run,
+            kubeconfig, context, extra_flags, dry_run, values,
         )
 
         logger.info("HelmUpgrade: %s", " ".join(cmd))
@@ -130,6 +133,7 @@ class UpgradeStrategy(HelmWriteStrategy):
         context: str | None,
         extra_flags: list[str],
         dry_run: bool,
+        values: dict | None = None,
     ) -> tuple[list[str], list[str]]:
         """Return (cmd, tmp_paths) where tmp_paths are temp files to clean up."""
         cmd = [self._helm, "upgrade"]
@@ -168,7 +172,7 @@ class UpgradeStrategy(HelmWriteStrategy):
         # Inject data values
         tmp_paths: list[str] = []
         if self._values_mode == "file":
-            flags, tmp = _values_file_flags(data_keys)
+            flags, tmp = _values_file_flags(values if values is not None else values_tree(None, data_keys))
             cmd += flags
             tmp_paths.append(tmp)
         else:
@@ -204,9 +208,9 @@ def _set_flags(flat_data: dict[str, str]) -> list[str]:
     return flags
 
 
-def _values_file_flags(flat_data: dict[str, str]) -> tuple[list[str], str]:
+def _values_file_flags(values: dict) -> tuple[list[str], str]:
     """Return (["--values", path], path) — caller is responsible for cleanup."""
-    content = _to_yaml(unflatten(flat_data))
+    content = render_values(values)
     tmp = tempfile.NamedTemporaryFile(
         mode="w", suffix=".yaml", prefix="vartrack_helm_",
         delete=False, encoding="utf-8",
