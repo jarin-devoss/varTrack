@@ -115,7 +115,7 @@ func LeaderElection(configPath string) (*ElectionConfig, error) {
 func sinkType(datasource string) string {
 	for _, prefix := range []string{
 		"mongo", "redis", "zookeeper", "s3",
-		"configmap", "helm", "linux_server",
+		"configmap", "helm", "linux_server", "git",
 	} {
 		if datasource == prefix ||
 			len(datasource) > len(prefix)+1 && datasource[:len(prefix)+1] == prefix+"-" {

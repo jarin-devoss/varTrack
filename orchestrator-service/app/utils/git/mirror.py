@@ -222,6 +222,24 @@ class RepoMirrors:
             raise MirrorError(f"commit {sha} is not in the mirror of {strip_userinfo(url)}")
         return None
 
+    def last_commit(self, url: str, sha: str, paths: list[str]) -> Optional[tuple[str, str, str]]:
+        """(commit, author's name, message) of the last commit up to *sha* that changed one of *paths*."""
+        proc = self._run(["--git-dir", str(self.path(url)), "log", "-1", "--format=%H%x00%an%x00%B", sha, "--",
+                          *(clean_path(p) for p in paths)])
+        found = proc.stdout.decode(errors="replace").split("\0", 2)
+        return (found[0], found[1], found[2]) if len(found) == 3 else None
+
+    def written_by(self, url: str, sha: str, folder: str, lines: list[str]) -> list[str]:
+        """The files of *folder* at *sha* that a commit holding every one of *lines* in its message changed."""
+        git_dir = ["--git-dir", str(self.path(url))]
+        folder = clean_path(folder)
+        log = self._run([*git_dir, "log", "--all-match", "--fixed-strings", *(f"--grep={line}" for line in lines),
+                         "--name-only", "-z", "--format=", sha, "--", folder]).stdout.decode(errors="replace")
+        now = self._run([*git_dir, "ls-tree", "-r", "-z", "--name-only", sha, "--", folder]).stdout
+        held = set(now.decode(errors="replace").split("\0"))
+        changed = {name.strip("\n") for name in log.split("\0")}
+        return sorted(changed & held - {""})
+
     # ── git ───────────────────────────────────────────────────────────────────
 
     @staticmethod

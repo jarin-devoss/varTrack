@@ -26,10 +26,10 @@ top-level ``_vartrack`` block so the values file is self-documenting:
 from __future__ import annotations
 
 import logging
-import re
 from typing import Any
 
 from app.parsers import formats
+from app.pipeline.sinks.key_formatter import path_segment
 from app.pipeline.sinks.strategies.helm.base import HelmWriteStrategy
 from app.utils import atomic_file
 
@@ -86,8 +86,7 @@ class ValuesFileStrategy(HelmWriteStrategy):
 
     def path_for(self, env: str) -> str:
         """The values file of *env*. An environment's name is one part of the path, never a way out of it."""
-        name = re.sub(r"[^\w.\-]", "_", env)
-        return self._path.replace(ENV, "_" if name in ("", ".", "..") else name)
+        return self._path.replace(ENV, path_segment(env))
 
     def apply(
         self,

@@ -21,7 +21,7 @@ from app.ui import ledger
 
 logger = logging.getLogger(__name__)
 
-SINK_TYPES = ("mongo", "redis", "zookeeper", "s3", "configmap", "helm", "linux_server")
+SINK_TYPES = ("mongo", "redis", "zookeeper", "s3", "configmap", "helm", "linux_server", "git")
 
 # A comparison is answered from the cache for this long; after that the cached
 # one is still answered at once while the sink is read again in the background
@@ -181,6 +181,27 @@ def _read_current(rule: dict, tenant: str, env: str, keys: list[str]) -> tuple[d
             sink.close()
         except Exception:
             pass
+
+
+def _drift_note(rule: dict, tenant: str, env: str) -> str:
+    """What the sink adds about a difference found in *env*, such as who made it (BaseSink.drift_note); "" for a
+    sink that says nothing, or one that cannot be asked."""
+    from app.pipeline.sinks import create_sink, sink_class
+    from app.pipeline.sinks.base import BaseSink
+
+    datasource = rule.get("datasource", "")
+    cls = sink_class(datasource)
+    if cls is None or cls.drift_note is BaseSink.drift_note:
+        return ""
+    try:
+        sink = create_sink(datasource=datasource, rule_config=rule, tenant_id=tenant)
+        try:
+            return sink.drift_note(env)
+        finally:
+            sink.close()
+    except Exception:
+        logger.debug("drift note of %s/%s not read", datasource, env, exc_info=True)
+        return ""
 
 
 WOULD_CHANGE_LIMIT = 200      # keys listed per kind: the counts say how many there are
@@ -367,6 +388,11 @@ def _compare_now(rule: dict, tenant: str, record: dict, cache_key: tuple) -> dic
         if gone:
             ledger.settle_let_go(tenant=tenant, datasource=str(rule.get("datasource", "")), env=env, gone=gone)
     result = {"error": error, "keys": keys, "differs": changed + missing, "checkedAt": ledger.now_iso(now)}
+    if changed + missing and (note := _drift_note(rule, tenant, env)):
+        result["changedBy"] = note
+        for entry in keys:
+            if entry["state"] in ("drifted", "missing"):
+                entry["reason"] = note
     task_id = record.get("lastSync", {}).get("taskId")
     with _compare_lock:
         prev = _compare_cache.get(cache_key)

@@ -79,6 +79,11 @@ def destination_of(datasource: str, rule_config: dict, tenant_id: str, env: str,
         if s.get("env_as_name_suffix", True):
             return f"{namespace}/{name}-{_k8s_safe_name(env)}"
         return f"{namespace}/{name}"
+    if kind == "git":
+        from app.pipeline.git_rules import branches_of, folder_of
+        from app.utils.git.mirror import strip_userinfo
+        _, push = branches_of(s, env)
+        return f"{strip_userinfo(str(s.get('url', '')))}@{push}:{folder_of(s, rule_config, tenant_id, env)}"
     if kind == "helm":
         release = (resolve_destination(template, tenant=tenant_id, env=env) if template
                    else str(s.get("release_name", "vartrack")))
