@@ -379,7 +379,7 @@ How a nested key is flattened into a flat destination key: "dot", "flat", …
 
 ## `file_format`
 
-The format a file is written in: yaml, json, toml, hcl, xml, ini, env or properties. With STRATEGY_FILE (S3, a Linux server) the file is converted to it. Left out, the format is the one the sink's file name says by its extension (a path ending in .json is JSON), else the file's own: YAML stays YAML, XML stays XML. A Linux server without STRATEGY_FILE writes its flat keys in it, and takes the file's extension when it is left out.
+The format a file is written in: yaml, json, toml, hcl, tfvars, xml, ini, env or properties. With STRATEGY_FILE (S3, a Linux server) the file is converted to it. Left out, the format is the one the sink's file name says by its extension (a path ending in .json is JSON), else the file's own: YAML stays YAML, XML stays XML. A Linux server without STRATEGY_FILE writes its flat keys in it, and takes the file's extension when it is left out.
 
 | | |
 |---|---|

@@ -37,7 +37,7 @@ type SyncFileRequest struct {
 	// Raw file content (UTF-8).
 	Content string `protobuf:"bytes,4,opt,name=content,proto3" json:"content,omitempty"`
 	// File format hint. Detected from file_path extension when omitted.
-	// Accepted: yaml, json, toml, env, ini, hcl, properties
+	// Accepted: yaml, json, toml, env, ini, hcl, tfvars, properties
 	Format string `protobuf:"bytes,5,opt,name=format,proto3" json:"format,omitempty"`
 	// Tenant identifier. Resolved from the authenticated user when omitted.
 	TenantId string `protobuf:"bytes,6,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`

@@ -21,6 +21,8 @@ _FORMATS = {
     "env":  "env",
     "ini":  "ini",
     "hcl":  "hcl",
+    "tf":   "hcl",
+    "tfvars": "tfvars",
     "properties": "properties",
 }
 

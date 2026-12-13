@@ -18,11 +18,11 @@ from app.parsers.detector import detect
     ("config.toml", "toml"),
     ("web.config", "xml"),
     ("uwsgi.cfg", "ini"),
-    ("variables.tfvars", "kv"),
+    ("variables.tfvars", "tfvars"),
     ("some_unknown_file", "sniff"),
     # a name whose prefix stands for another format than its extension
     ("variables.tf", "hcl"),
-    ("main.tfvars", "kv"),
+    ("main.tfvars", "tfvars"),
     ("settings.json", "json"),
     ("application.properties", "kv"),
     ("database.xml", "xml"),

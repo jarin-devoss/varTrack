@@ -20,7 +20,7 @@ Detection order (first match wins)
 
 Returned format strings
 ───────────────────────
-  "json"  "yaml"  "toml"  "xml"  "ini"  "kv"  "hcl"  "sniff"
+  "json"  "yaml"  "toml"  "xml"  "ini"  "kv"  "hcl"  "tfvars"  "sniff"
 """
 from __future__ import annotations
 
@@ -73,7 +73,7 @@ _EXT: dict[str, str] = {
     ".config":     "sniff",  # XML (machine.config, app.config) or INI: loader._sniff looks at the content
     ".properties": "kv",
     ".env":        "kv",
-    ".tfvars":     "kv",
+    ".tfvars":     "tfvars",
     ".tf":         "hcl",
     ".hcl":        "hcl",
 }
@@ -91,7 +91,7 @@ def detect(file_path: str) -> str:
     detect("config.toml")                   → "toml"
     detect("web.config")                    → "xml"
     detect("uwsgi.cfg")                     → "ini"
-    detect("variables.tfvars")              → "kv"
+    detect("variables.tfvars")              → "tfvars"
     detect("variables.tf")                  → "hcl"
     detect("settings.json")                 → "json"
     detect("application.properties")        → "kv"

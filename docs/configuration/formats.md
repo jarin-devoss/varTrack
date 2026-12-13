@@ -13,15 +13,21 @@ varTrack auto-detects the format of your config file from its extension. All for
 | `.toml` | TOML | Sections become key prefixes. Numbers and booleans keep their types. |
 | `.env` | dotenv / KEY=VALUE | One `KEY=value` per line. Every value is text. |
 | `.ini` | INI | Section + key become `section.key`. Every value is text. |
-| `.hcl` | HCL | Terraform-style config files. Numbers and booleans keep their types. |
+| `.hcl`, `.tf` | HCL | Terraform-style config files. Numbers and booleans keep their types. |
+| `.tfvars` | Terraform variables | HCL attributes. Lists and objects become dot-separated keys (`zones.0`, `tags.team`). Numbers and booleans keep their types. |
 | `.xml` | XML | Elements become dot-separated keys. An attribute is under `@attrs` (`add.@attrs.key`) and the text of an element that has attributes or children under `#text`, so a `web.config` keeps its `key` and `value`. Every value is text. |
 
-A file's **extension** says its format before its name does: `settings.json` is JSON, `database.toml` is TOML and `variables.tf` is HCL, though `settings`, `database` and `variables` on their own stand for YAML. Only a name with no known extension keeps the format its name stands for (`.env.staging`, `application`). A `.tfvars` file is read as `key = "value"` lines (so a string's quotes are not in its value) and is not a format a file sink writes.
+A file's **extension** says its format before its name does: `settings.json` is JSON, `database.toml` is TOML and `variables.tf` is HCL, though `settings`, `database` and `variables` on their own stand for YAML. Only a name with no known extension keeps the format its name stands for (`.env.staging`, `application`).
+
+A `.tfvars` file is read as Terraform reads it. A file that is not HCL, such as one with an unquoted `region=us-east-1` line, is read as `key=value` lines instead, and every value in it is text.
+
+!!! warning "Keys of a `.tfvars` file with lists or objects"
+    Such a file used to be read line by line, so `zones = ["a", "b"]` was one key `zones` holding that text. It is now the keys `zones.0` and `zones.1`. On the first sync, a sink that stores keys gets the new ones, and with pruning it removes the old one. Check any `variables_map` or CUE schema that names such a key.
 
 Use `--format` on the `vt sync` command to override auto-detection.
 
 !!! note "What a schema sees"
-    The *Flattened result* below is what a sink that stores text gets (every value a string). A [CUE schema](schema-registry.md#cue-schemas) is shown each value **as the file wrote it**, next to the other form it can be read as: `database.port` is the int `27017` in a YAML, JSON, TOML or HCL file, and the text `"27017"` in a `.env`, INI or XML file or when quoted. `int`, `bool` and ranges work for both; see [Numbers and booleans](schema-registry.md#numbers-and-booleans).
+    The *Flattened result* below is what a sink that stores text gets (every value a string). A [CUE schema](schema-registry.md#cue-schemas) is shown each value **as the file wrote it**, next to the other form it can be read as: `database.port` is the int `27017` in a YAML, JSON, TOML, HCL or `.tfvars` file, and the text `"27017"` in a `.env`, INI or XML file or when quoted. `int`, `bool` and ranges work for both; see [Numbers and booleans](schema-registry.md#numbers-and-booleans).
 
 ---
 
@@ -29,20 +35,21 @@ Use `--format` on the `vt sync` command to override auto-detection.
 
 A sink with `update_strategy: STRATEGY_FILE` (S3 and a Linux server) stores each file **as a file**, not as keys.
 
-- **In its own format.** A YAML file is a YAML file in the store, an XML file is XML, and so on for JSON, TOML, HCL, INI, `.env` and `.properties`.
+- **In its own format.** A YAML file is a YAML file in the store, an XML file is XML, and so on for JSON, TOML, HCL, `.tfvars`, INI, `.env` and `.properties`.
 - **As it is in Git when nothing changed it**: byte for byte, with its comments, order, quoting and line endings. A sync changes a file when it takes an [environment out of it](../concepts/environment-resolution.md), extracts a `root_key`, resolves a secret or renames a key (`variables_map`).
 - **Rendered in the same format when it did.** The result keeps the source's key order and indentation, but not comments, which a rendered file cannot carry. varTrack reads what it wrote back with that format's own parser: when it would not read as what was meant (a key lost, a value changed), the sync fails and names the key. A file is never written as something that reads differently from Git.
 - **Under its own name.** S3 stores it at `<prefix>/<the file's name>`; a Linux server writes it at the rule's path. A name the sink is given says the format by its extension (`file_pattern: "{env}.json"` on S3, a `destination_template` ending in `.yaml` on a server), so a path that ends in `.json` gets JSON whatever the source was.
 
 ### Converting a file: `file_format`
 
-A rule's `file_format` (`yaml`, `json`, `toml`, `hcl`, `xml`, `ini`, `env` or `properties`) names the format a FILE sink writes, whatever the source was. The file takes the new format's extension (`app-settings.yaml` with `file_format: json` is `app-settings.json`), unless the sink was given a name. **A file name whose extension says another format than `file_format` is refused when the rule loads**, naming both.
+A rule's `file_format` (`yaml`, `json`, `toml`, `hcl`, `tfvars`, `xml`, `ini`, `env` or `properties`) names the format a FILE sink writes, whatever the source was. The file takes the new format's extension (`app-settings.yaml` with `file_format: json` is `app-settings.json`), unless the sink was given a name. **A file name whose extension says another format than `file_format` is refused when the rule loads**, naming both.
 
 | Into | What it holds | What it refuses (the sync fails, naming the key) |
 |---|---|---|
 | YAML, JSON | any file | nothing |
 | TOML | tables, arrays, numbers, booleans | a `null` (TOML has none) |
 | HCL | attributes and objects; strings are written quoted | a key HCL cannot write so that it reads back the same |
+| `.tfvars` | one `name = value` per variable, with lists and objects; what Terraform reads | a top-level key that is not a variable name (`app.name`, `1st`) |
 | XML | elements and repeated elements; `@attrs` are attributes and `#text` the text of an element that has attributes | a key that is not an XML name (`1st`, `a b`), or a namespaced one |
 | INI | sections from the first part of a dotted key | a key outside any section next to sections: INI would read it into every section |
 | `.env`, `.properties` | one `key=value` per dotted key | a value on more than one line |

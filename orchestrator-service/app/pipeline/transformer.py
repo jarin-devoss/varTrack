@@ -299,11 +299,14 @@ def file_shape(parsed: Any, flat_data: dict[str, str], variables_map: dict[str, 
     """
     The file in the shape it parsed to, carrying the edits flat_data has:
     variables_map's renames, and the values that differ from the file
-    (resolved or masked secrets). A flat file's shape is flat_data itself.
+    (resolved or masked secrets). A KEY=VALUE file's shape is flat_data itself:
+    every value of it is text. A YAML or JSON file with no object or list in it
+    is not one, and keeps its numbers and booleans.
     """
-    if not is_nested(parsed):
+    text_only = isinstance(parsed, dict) and all(isinstance(v, str) for v in parsed.values())
+    if not is_nested(parsed) and (not isinstance(parsed, dict) or text_only):
         return flat_data
-    tree = json.loads(json.dumps(parsed))  # a copy, as plain JSON types
+    tree = json.loads(json.dumps(parsed, default=str))  # a copy, as plain JSON types (a date as its text)
     for new_key, src_key in (variables_map or {}).items():
         found = _locate(tree, src_key, create=False)
         # As with the flat keys, only a value moves — never a whole section.
