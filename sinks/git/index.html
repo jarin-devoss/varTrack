@@ -886,6 +886,8 @@
       
         
       
+        
+      
     
     
     
@@ -1011,6 +1013,34 @@
     
   
     The Full Demo
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/flux/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Feed Flux from a ConfigMap
   
 
     
@@ -2665,6 +2695,7 @@
 <p class="admonition-title">varTrack never writes an <code>Application</code></p>
 <p>Whoever can write an <code>Application</code> chooses its project, cluster and namespace. Argo CD's own guidance is that only administrators create <code>ApplicationSets</code>. varTrack commits values into folders that an administrator's <code>ApplicationSet</code> already reads, so someone who can push config cannot move a workload somewhere else.</p>
 </div>
+<p><a href="../../guides/full-demo/">The full demo</a> runs this on k3s, with an <code>ApplicationSet</code> over a chart kept in the deploy repository.</p>
 <hr />
 <h2 id="safety">Safety<a class="headerlink" href="#safety" title="Permanent link">&para;</a></h2>
 <p>A rule is <strong>refused when it loads</strong>, with the reason in the log and the web UI, when:</p>

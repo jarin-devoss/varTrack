@@ -16,7 +16,7 @@
         <link rel="prev" href="../add-a-tenant/">
       
       
-        <link rel="next" href="../../cli/cicd/">
+        <link rel="next" href="../flux/">
       
       
         
@@ -888,6 +888,8 @@
       
         
       
+        
+      
     
     
     
@@ -1079,6 +1081,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#argo-cd-deploys-what-vartrack-commits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Argo CD deploys what varTrack commits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#the-cli-in-the-full-demo" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1093,6 +1106,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../flux/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Feed Flux from a ConfigMap
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2361,6 +2402,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#argo-cd-deploys-what-vartrack-commits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Argo CD deploys what varTrack commits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#the-cli-in-the-full-demo" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2392,13 +2444,13 @@
 
 
 <h1 id="the-full-demo">The full demo<a class="headerlink" href="#the-full-demo" title="Permanent link">&para;</a></h1>
-<p>The plain demo (<a href="../../getting-started/#option-a-the-demo-fastest">Getting started</a>) runs MongoDB, Redis, ZooKeeper, S3 on MinIO and a Linux server over SSH. The full demo adds Kubernetes ConfigMaps and Helm releases, a second Git server and a second tenant, so the web UI shows what varTrack does across platforms, tenants and layered rules.</p>
+<p>The plain demo (<a href="../../getting-started/#option-a-the-demo-fastest">Getting started</a>) runs MongoDB, Redis, ZooKeeper, S3 on MinIO and a Linux server over SSH. The full demo adds Kubernetes ConfigMaps and Helm releases, a Git repository that Argo CD deploys from, a second Git server and a second tenant, so the web UI shows what varTrack does across platforms, tenants and layered rules.</p>
 <h2 id="start-it">Start it<a class="headerlink" href="#start-it" title="Permanent link">&para;</a></h2>
 <p><code>demo/docker-compose.live.yml</code> adds Kubernetes ConfigMaps and Helm releases on k3s and a second Gitea, and seeds every sink through real Gitea pushes and webhooks:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nb">cd</span><span class="w"> </span>demo
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>docker<span class="w"> </span>compose<span class="w"> </span>-f<span class="w"> </span>docker-compose.yml<span class="w"> </span>-f<span class="w"> </span>docker-compose.live.yml<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--build<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">  </span>gitea<span class="w"> </span>redis<span class="w"> </span>mongo<span class="w"> </span>zookeeper<span class="w"> </span>minio<span class="w"> </span>minio-init<span class="w"> </span>vault<span class="w"> </span>vault-init<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">  </span>k3s<span class="w"> </span>k3s-kubeconfig<span class="w"> </span>orchestrator-api<span class="w"> </span>orchestrator-worker<span class="w"> </span>gateway<span class="w"> </span>watcher<span class="w"> </span>live-seed
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">  </span>k3s<span class="w"> </span>k3s-kubeconfig<span class="w"> </span>orchestrator-api<span class="w"> </span>orchestrator-worker<span class="w"> </span>gateway<span class="w"> </span>watcher<span class="w"> </span>live-seed<span class="w"> </span>argocd
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>
 </span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="nb">cd</span><span class="w"> </span>../ui<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>npm<span class="w"> </span>install<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>npm<span class="w"> </span>run<span class="w"> </span>dev
 </span></code></pre></div>
@@ -2415,12 +2467,12 @@
 <tr>
 <td><code>demo-admin</code></td>
 <td><code>team-admin</code></td>
-<td>all 7 rules on one page, and can sync them: the 6 demo rules of tenant <code>default</code> and the payments rule of tenant <code>payments</code>, with no tenant to switch to</td>
+<td>all 8 rules on one page, and can sync them: the 7 demo rules of tenant <code>default</code> and the payments rule of tenant <code>payments</code>, with no tenant to switch to</td>
 </tr>
 <tr>
 <td><code>demo-viewer</code></td>
 <td><code>demo-viewer</code></td>
-<td>the 6 demo rules, dry runs only (Sync is disabled and says why; a dry run's log shows in the panel); the payments rule stays hidden — not in that team</td>
+<td>the 7 demo rules, dry runs only (Sync is disabled and says why; a dry run's log shows in the panel); the payments rule stays hidden — not in that team</td>
 </tr>
 </tbody>
 </table>
@@ -2453,13 +2505,26 @@
 </table>
 <p>Every environment shows its desired state in Git next to the current state in its sink. See <a href="../../configuration/auth/#web-ui-sign-in-with-your-git-platform">Web UI sign-in</a> to turn sign-in off or set it up for your own platforms.</p>
 <p><img alt="A rule's environments: staging differs from Git in S3, production matches" src="../../assets/screenshots/rule-environments.png" /></p>
+<h2 id="argo-cd-deploys-what-vartrack-commits">Argo CD deploys what varTrack commits<a class="headerlink" href="#argo-cd-deploys-what-vartrack-commits" title="Permanent link">&para;</a></h2>
+<p>The <code>git-deploy</code> rule reads <code>values.yaml</code> of <code>vartrack-demo/checkout</code> and commits it to <code>apps/checkout/&lt;env&gt;/values.yaml</code>
+of <code>vartrack-demo/deploy</code> (<a href="../../sinks/git/">Git sink</a>). Argo CD, installed on the same k3s by the <code>argocd</code> service, has
+one <code>ApplicationSet</code> (<code>demo/live/argocd/applicationset.yaml</code>) that makes an Application of each folder under
+<code>apps/checkout</code>. The seed pushes <code>main</code>, so there is one:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nv">K</span><span class="o">=</span><span class="s2">&quot;docker compose -f docker-compose.yml -f docker-compose.live.yml exec k3s kubectl&quot;</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="nv">$K</span><span class="w"> </span>get<span class="w"> </span>applications<span class="w"> </span>-n<span class="w"> </span>argocd<span class="w">                 </span><span class="c1"># checkout-production</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="nv">$K</span><span class="w"> </span>get<span class="w"> </span>configmap<span class="w"> </span>checkout-production-values<span class="w"> </span>-n<span class="w"> </span>checkout-production<span class="w"> </span>-o<span class="w"> </span>yaml
+</span></code></pre></div>
+<p>Now add staging: in Gitea, edit <code>values.yaml</code> of <code>vartrack-demo/checkout</code> (set <code>replicaCount: 1</code>) and commit it to a new
+branch called <code>develop</code>. varTrack commits <code>apps/checkout/staging/values.yaml</code>, and within half a minute
+<code>checkout-staging</code> appears. Nobody wrote an Application for it.</p>
+<p>This part needs the internet the first time, for Argo CD's manifest and images.</p>
 <h2 id="the-cli-in-the-full-demo">The CLI in the full demo<a class="headerlink" href="#the-cli-in-the-full-demo" title="Permanent link">&para;</a></h2>
 <p>What <code>vt</code> may do is what your Git token may do in the rule's repositories: push access syncs, read access validates and dry-runs. In the full demo, make a Gitea token and use it:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nv">TOKEN</span><span class="o">=</span><span class="k">$(</span>curl<span class="w"> </span>-s<span class="w"> </span>-u<span class="w"> </span>demo-admin:VarTrack123<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>-H<span class="w"> </span><span class="s2">&quot;Content-Type: application/json&quot;</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span>-d<span class="w"> </span><span class="s1">&#39;{&quot;name&quot;:&quot;vt&quot;,&quot;scopes&quot;:[&quot;read:user&quot;,&quot;read:repository&quot;]}&#39;</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span>http://localhost:3000/api/v1/users/demo-admin/tokens<span class="w"> </span><span class="p">|</span><span class="w"> </span>python3<span class="w"> </span>-c<span class="w"> </span><span class="s2">&quot;import sys,json;print(json.load(sys.stdin)[&#39;sha1&#39;])&quot;</span><span class="k">)</span>
-</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>vt<span class="w"> </span>login<span class="w"> </span>--server<span class="w"> </span>http://localhost:5657<span class="w"> </span>--token<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$TOKEN</span><span class="s2">&quot;</span>
-</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>vt<span class="w"> </span>sync<span class="w"> </span>--file<span class="w"> </span>app-settings.yaml<span class="w"> </span>--datasource<span class="w"> </span>mongo-primary<span class="w"> </span>--env<span class="w"> </span>staging<span class="w"> </span>--wait<span class="w">   </span><span class="c1"># the full demo&#39;s rule tracks app-settings.yaml</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nv">TOKEN</span><span class="o">=</span><span class="k">$(</span>curl<span class="w"> </span>-s<span class="w"> </span>-u<span class="w"> </span>demo-admin:VarTrack123<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>-H<span class="w"> </span><span class="s2">&quot;Content-Type: application/json&quot;</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span>-d<span class="w"> </span><span class="s1">&#39;{&quot;name&quot;:&quot;vt&quot;,&quot;scopes&quot;:[&quot;read:user&quot;,&quot;read:repository&quot;]}&#39;</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">  </span>http://localhost:3000/api/v1/users/demo-admin/tokens<span class="w"> </span><span class="p">|</span><span class="w"> </span>python3<span class="w"> </span>-c<span class="w"> </span><span class="s2">&quot;import sys,json;print(json.load(sys.stdin)[&#39;sha1&#39;])&quot;</span><span class="k">)</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>vt<span class="w"> </span>login<span class="w"> </span>--server<span class="w"> </span>http://localhost:5657<span class="w"> </span>--token<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$TOKEN</span><span class="s2">&quot;</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>vt<span class="w"> </span>sync<span class="w"> </span>--file<span class="w"> </span>app-settings.yaml<span class="w"> </span>--datasource<span class="w"> </span>mongo-primary<span class="w"> </span>--env<span class="w"> </span>staging<span class="w"> </span>--wait<span class="w">   </span><span class="c1"># the full demo&#39;s rule tracks app-settings.yaml</span>
 </span></code></pre></div>
 <p><code>demo-admin</code> administers the demo repositories, so it can sync anywhere; <code>demo-viewer</code> can only read them, so it can validate and dry-run but not sync (<a href="https://github.com/jarin-devoss/varTrack/blob/main/examples/policies/vartrack_authz.rego">the example OPA policy</a> adds: writers never sync production or <code>configs/secrets/*</code>). The same token, pasted into the <em>Git token</em> card on the UI's Playground page, drives the Playground.</p>
 
@@ -2514,13 +2579,13 @@
         
         
           
-          <a href="../../cli/cicd/" class="md-footer__link md-footer__link--next" aria-label="Next: CI/CD Integration">
+          <a href="../flux/" class="md-footer__link md-footer__link--next" aria-label="Next: Feed Flux from a ConfigMap">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                CI/CD Integration
+                Feed Flux from a ConfigMap
               </div>
             </div>
             <div class="md-footer__button md-icon">
