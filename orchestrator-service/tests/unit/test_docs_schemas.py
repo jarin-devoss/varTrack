@@ -7,6 +7,7 @@ A schema in README.md or docs/ is fenced ```cue schema. The blocks after it, up 
 ```yaml data, ```json data, ```toml data, ```ini data or ```env data are files it is run on: each must pass the
 schema, or, fenced `data fails`, must be refused. A block that fails starts with one comment line, `# expect: <text>`
 (`// expect: <text>` in JSON), and the error CUE gives must contain that text. Every schema needs at least one file.
+A schema fenced ```cue schema nested is run as a rule with schema_shape "nested" runs it.
 
 `libs/go/bundle/docs_test.go` skips ```cue schema blocks: they are schemas, not config.cue.
 
@@ -27,8 +28,8 @@ import pytest
 for _m in ("vartrack_core", "pymongo", "git", "gitpython"):
     sys.modules.setdefault(_m, MagicMock())
 
-from app.parsers.loader import load
-from app.pipeline import transformer
+from app.parsers.loader import format_of, load
+from app.pipeline import nested_schema, transformer
 from app.pipeline.validator import CUEValidationError, Validator
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -42,7 +43,7 @@ needs_cue = pytest.mark.skipif(shutil.which("cue") is None and not os.environ.ge
                                reason="the cue program is not installed")
 
 
-def check(schema_text: str, name: str, text: str, tmp: Path):
+def check(schema_text: str, name: str, text: str, tmp: Path, nested: bool = False):
     """Parse, flatten and validate as a sync does. Returns None when the file passes, else CUE's error."""
     schema = tmp / "schema.cue"
     schema.write_text(schema_text, encoding="utf-8")
@@ -51,8 +52,12 @@ def check(schema_text: str, name: str, text: str, tmp: Path):
     flat = transformer.transform(content=text, file_path=name, variables_map={}, env="", root_key="",
                                  parsed=parsed if structured else None)
     try:
-        Validator(schema_dir=tmp).validate(flat, name, strict=True, schema_path=schema,
-                                           own=transformer.own_forms(parsed if structured else None, flat))
+        if nested:
+            tree = nested_schema.tree_of(parsed, flat, format_of(text, name) == "kv")
+            Validator(schema_dir=tmp).validate(flat, name, strict=True, schema_path=schema, tree=tree)
+        else:
+            Validator(schema_dir=tmp).validate(flat, name, strict=True, schema_path=schema,
+                                               own=transformer.own_forms(parsed if structured else None, flat))
     except CUEValidationError as exc:
         return str(exc)
     return None
@@ -61,7 +66,7 @@ def check(schema_text: str, name: str, text: str, tmp: Path):
 # ── the docs ──────────────────────────────────────────────────────────────────
 
 def doc_cases():
-    """(where, schema text, data file name, data text, fails, expected text) for every pair in the docs."""
+    """(where, schema text, data file name, data text, fails, expected text, nested) for every pair in the docs."""
     files = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
     cases, schemas = [], []
     for md in files:
@@ -84,7 +89,7 @@ def doc_cases():
             i += 1
             where = f"{md.relative_to(ROOT).as_posix()}:{start}"
             if lang == "cue" and "schema" in info:
-                schema = (where, "\n".join(body) + "\n")
+                schema = (where, "\n".join(body) + "\n", "nested" in info)
                 schemas.append(where)
             elif schema is not None and lang in EXTENSIONS and "data" in info:
                 fails = "fails" in info
@@ -93,7 +98,7 @@ def doc_cases():
                     expected = EXPECT.match(body[0]).group(1)
                     body = body[1:]
                 cases.append((f"{where} (schema {schema[0]})", schema[0], schema[1],
-                              f"app.{EXTENSIONS[lang]}", "\n".join(body) + "\n", fails, expected))
+                              f"app.{EXTENSIONS[lang]}", "\n".join(body) + "\n", fails, expected, schema[2]))
     return cases, schemas
 
 
@@ -111,9 +116,11 @@ def test_every_refused_file_says_what_to_expect():
 
 
 @needs_cue
-@pytest.mark.parametrize("where, schema_where, schema, name, text, fails, expected", CASES, ids=[c[0] for c in CASES])
-def test_a_doc_example_does_what_the_page_says(tmp_path, where, schema_where, schema, name, text, fails, expected):
-    error = check(schema, name, text, tmp_path)
+@pytest.mark.parametrize("where, schema_where, schema, name, text, fails, expected, nested", CASES,
+                         ids=[c[0] for c in CASES])
+def test_a_doc_example_does_what_the_page_says(
+        tmp_path, where, schema_where, schema, name, text, fails, expected, nested):
+    error = check(schema, name, text, tmp_path, nested)
     if fails:
         assert error is not None, f"{where}: the page says this file is refused, and it passes"
         assert expected in error, f"{where}: expected {expected!r} in the error:\n{error}"
