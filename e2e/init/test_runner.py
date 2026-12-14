@@ -2,19 +2,20 @@
 """
 VarTrack E2E Test Runner
 ========================
-Runs 27 test suites across 8 sink configurations (MongoDB document,
+Runs 31 test suites across 11 sink configurations (MongoDB document,
 MongoDB file, ZooKeeper slash, Redis hash, Redis string, Linux server,
 S3/MinIO) plus CUE schema validation, HashiCorp Vault secret injection,
 dual-datasource @secret suites, self-heal drift correction, forged and unsigned
 calls refused, dry-run verification, branch_map, structured prune, task status
 polling, schema_map, a file that holds the settings of every environment, a rule that stops reading a file, and a
 file that keeps its format or takes another (every format, on S3 and over SSH), and sync limits and the order commits are
-written in (one sync at a time on a limited datasource, and an older commit never over a newer one).
+written in (one sync at a time on a limited datasource, and an older commit never over a newer one), and database
+schemas synced from Git (Postgres, MySQL and MongoDB: what runs once, what is refused, what is healed).
 
 Every suite waits for the task it started (GET /v1/tasks/{id}), never for the clock, and asserts what the
 task itself reports: its state, the files it synced, and the commit of the tenant's schema repository it
 validated against. A suite that cannot pass is a bug to fix, not to retry: the run exits 1 when any suite
-fails, and CI reads benchmark.json (29 suites, 0 failed, 0 skipped).
+fails, and CI reads benchmark.json (31 suites, 0 failed, 0 skipped).
 
 Outputs a benchmark JSON report to /results/benchmark.json.
 
@@ -73,6 +74,13 @@ try:
     HAS_SSH = True
 except ImportError:
     HAS_SSH = False
+
+try:
+    import psycopg
+    import pymysql
+    HAS_SQL = True
+except ImportError:
+    HAS_SQL = False
 
 # ── constants ─────────────────────────────────────────────────────────────────
 GITEA_ORG = "vartrack-demo"
@@ -3365,6 +3373,236 @@ def suite_30_git_poll(orchestrator, gitea, gitea_url, document_rules):
     return result
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Suite 31 — database schemas from Git
+# ─────────────────────────────────────────────────────────────────────────────
+
+SCHEMA_BRANCH = "e2e-db"                 # the branch of suite 31's rules (config.cue)
+SCHEMA_ENV = "live"
+SCHEMA_FILES = {"sql-pg": "e2e-db/postgres.yaml", "sql-mysql": "e2e-db/mysql.yaml",
+                "mongo-schema": "e2e-db/mongo.yaml"}
+SCHEMA_CUE = ("db/sql-schema.cue", "db/mongo-schema.cue")
+SCHEMA_DB = "e2e_schema_live"            # the Mongo rule's destination_template
+MIGRATION_HISTORY = "vartrack_schema_history"
+
+PG_INIT = """migrations:
+  "0001_init":
+    sql: |
+      CREATE TABLE users (id bigserial PRIMARY KEY, email varchar(255) NOT NULL UNIQUE);
+      CREATE SEQUENCE attempts;
+"""
+PG_PHONE = PG_INIT + """  "0002_add_phone":
+    sql: ALTER TABLE users ADD COLUMN phone varchar(32);
+"""
+PG_DROP = PG_PHONE + """  "0003_drop_users":
+    sql: DROP TABLE users;
+"""
+# A sequence is not rolled back with its transaction: it counts how often the migration was tried.
+PG_BREAKS = PG_PHONE + """  "0003_breaks":
+    sql: SELECT nextval('attempts'); SELECT 1 / 0;
+"""
+
+MYSQL_INIT = """migrations:
+  "0001_init":
+    sql: CREATE TABLE users (id int PRIMARY KEY, email varchar(255) NOT NULL)
+"""
+MYSQL_PHONE = MYSQL_INIT + """  "0002_add_phone":
+    sql: ALTER TABLE users ADD COLUMN phone varchar(32)
+"""
+
+MONGO_SCHEMA = """collections:
+  users:
+    indexes:
+      email_1: {keys: [{field: email, order: 1}], unique: true}
+    validator:
+      required: [email]
+      properties: {email: {bsonType: string}}
+"""
+
+
+def _sql(engine: str, query: str) -> list:
+    """Run *query* in suite 31's database of *engine*, as somebody at its console would."""
+    login = {"user": os.environ.get("SQL_USER", "vartrack"), "password": os.environ.get("SQL_PASSWORD", "VarTrack123")}
+    database = os.environ.get("SQL_DATABASE", "e2e_schema")
+    if engine == "postgres":
+        conn = psycopg.connect(host=os.environ.get("POSTGRES_HOST", "postgres"), dbname=database, autocommit=True,
+                               **login)
+    else:
+        conn = pymysql.connect(host=os.environ.get("MYSQL_HOST", "mysql"), database=database, autocommit=True, **login)
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute(query)
+            return list(cursor.fetchall()) if cursor.description else []
+    finally:
+        conn.close()
+
+
+def _columns(engine: str, table: str) -> list[str]:
+    schema = "'public'" if engine == "postgres" else "DATABASE()"
+    return [r[0] for r in _sql(engine, "SELECT column_name FROM information_schema.columns "
+                                       f"WHERE table_schema = {schema} AND table_name = '{table}' ORDER BY ordinal_position")]
+
+
+def _history(engine: str) -> list[str]:
+    return [r[0] for r in _sql(engine, f"SELECT id FROM {MIGRATION_HISTORY} WHERE id <> '_fingerprint' ORDER BY id")]
+
+
+def _wait_until(holds, seconds: float) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if holds():
+            return True
+        time.sleep(1)
+    return bool(holds())
+
+
+def suite_31_database_schema(orchestrator, gitea, gitea_url):
+    """A file of migrations, or of indexes and validators, is a database's structure: a push runs what has not run,
+    once; a DROP nobody owned up to fails before the database is touched; a migration that failed is not tried again by
+    the poll; a dropped Mongo index is put back; a local file and a pull-request environment are refused."""
+    result = SuiteResult(31, "Database schemas are synced from Git", "config.cue", "sql-pg")
+    banner("Suite 31: database schemas from Git")
+    if not (HAS_SQL and HAS_MONGO):
+        result.add_check("psycopg, pymysql and pymongo are available", False, "not installed")
+        result.finish("fail")
+        return result
+
+    mongo = MongoClient("mongodb://mongo:27017", serverSelectionTimeoutMS=5000)
+
+    def push(datasource: str, content: str, label: str) -> tuple[str, TaskOutcome | None]:
+        sha = gitea.push_file_on(CONFIG_REPO, SCHEMA_FILES[datasource], content.encode(), f"e2e: {label}",
+                                 SCHEMA_BRANCH)
+        return sha, deliver(datasource, sha, label)
+
+    def deliver(datasource: str, sha: str, label: str) -> TaskOutcome | None:
+        task_id = trigger_push(orchestrator, datasource, SCHEMA_BRANCH, sha, gitea_url, [SCHEMA_FILES[datasource]])
+        result.add_check(f"{label}: push accepted", task_id is not None, str(task_id))
+        if not task_id:
+            return None
+        result.task_id = task_id
+        return wait_for_task(orchestrator, task_id)
+
+    def note(outcome: TaskOutcome) -> str:
+        return "; ".join(str(f.get("note", "")) for f in outcome.files)
+
+    try:
+        hold_git_poll()                  # until the check that the poll does not try a failed migration again
+        _sql("postgres", f"DROP TABLE IF EXISTS users, {MIGRATION_HISTORY}")
+        _sql("postgres", "DROP SEQUENCE IF EXISTS attempts")
+        _sql("mysql", f"DROP TABLE IF EXISTS users, {MIGRATION_HISTORY}")
+        mongo.drop_database(SCHEMA_DB)
+        gitea.delete_branch(CONFIG_REPO, SCHEMA_BRANCH)
+        gitea.ensure_branch(CONFIG_REPO, SCHEMA_BRANCH)
+        for name in SCHEMA_CUE:
+            result.schema_commit = gitea.push_schema_file(
+                name, Path(f"/e2e/schemas/cue/{name}").read_bytes(), "e2e: database schema files")
+        result.schema_commit = gitea.push_bundle([])
+        warmed = warm_schema(orchestrator, DEMO_TENANT)
+        result.add_check("Schema registry warmed at the pushed commit",
+                         warmed["schema_commit"] == result.schema_commit and warmed["rules_loaded"] > 0,
+                         f"holds={warmed['schema_commit'][:12] or '(none)'} pushed={result.schema_commit[:12]}")
+
+        # ── Postgres ──
+        _, first = push("sql-pg", PG_INIT, "postgres, first")
+        if first:
+            check_synced(result, first, "postgres, first: ")
+        result.add_check("postgres, first: the table is there", "email" in _columns("postgres", "users"),
+                         str(_columns("postgres", "users")))
+        phone_sha, second = push("sql-pg", PG_PHONE, "postgres, second")
+        if second:
+            check_synced(result, second, "postgres, second: ")
+            result.add_check("postgres, second: only the new migration ran",
+                             note(second) == "applied migration 0002_add_phone", note(second))
+        result.add_check("postgres, second: the column is there", "phone" in _columns("postgres", "users"),
+                         str(_columns("postgres", "users")))
+        check_already_applied(result, deliver("sql-pg", phone_sha, "postgres, same again"), phone_sha,
+                              "postgres, same again: ")
+
+        _, dropped = push("sql-pg", PG_DROP, "postgres, DROP without destructive")
+        if dropped:
+            check_rejected(result, dropped, "0003_drop_users", "postgres, DROP without destructive: ")
+        result.add_check("postgres, DROP without destructive: the table is still there",
+                         "email" in _columns("postgres", "users") and _history("postgres") == ["0001_init",
+                                                                                             "0002_add_phone"],
+                         str(_history("postgres")))
+
+        _, broken = push("sql-pg", PG_BREAKS, "postgres, failing migration")
+        if broken:
+            check_rejected(result, broken, "failed at 0003_breaks", "postgres, failing migration: ")
+        tried = _sql("postgres", "SELECT last_value FROM attempts")[0][0]
+        release_git_poll()
+        time.sleep(25)                                    # the poll passes every 10 s
+        hold_git_poll()
+        after = _sql("postgres", "SELECT last_value FROM attempts")[0][0]
+        result.add_check("postgres, failing migration: the Git poll does not try it again", tried == after == 1,
+                         f"tried {tried} time(s), then {after}")
+
+        # ── MySQL ──
+        _, first = push("sql-mysql", MYSQL_INIT, "mysql, first")
+        if first:
+            check_synced(result, first, "mysql, first: ")
+        phone_sha, second = push("sql-mysql", MYSQL_PHONE, "mysql, second")
+        if second:
+            check_synced(result, second, "mysql, second: ")
+        result.add_check("mysql, second: both migrations ran once",
+                         _history("mysql") == ["0001_init", "0002_add_phone"] and "phone" in _columns("mysql", "users"),
+                         str(_history("mysql")))
+        check_already_applied(result, deliver("sql-mysql", phone_sha, "mysql, same again"), phone_sha,
+                              "mysql, same again: ")
+
+        # ── MongoDB: a dropped index is put back by the watcher ──
+        _, made = push("mongo-schema", MONGO_SCHEMA, "mongo, first")
+        if made:
+            check_synced(result, made, "mongo, first: ")
+        users = mongo[SCHEMA_DB]["users"]
+        result.add_check("mongo, first: the unique index is there",
+                         users.index_information().get("email_1", {}).get("unique") is True,
+                         str(sorted(users.index_information())))
+        users.drop_index("email_1")
+        healed = _wait_until(lambda: "email_1" in users.index_information(), 90)
+        result.add_check("mongo, drift: the watcher put the dropped index back", healed,
+                         str(sorted(users.index_information())))
+
+        # ── A local file never changes a database ──
+        token = requests.post(f"{gitea_url}/api/v1/users/demo-admin/tokens", timeout=15,
+                              auth=(gitea.auth[0], gitea.auth[1]),
+                              json={"name": f"e2e-schema-{uuid.uuid4().hex[:6]}", "scopes": ["all"]}).json()["sha1"]
+        resp = requests.post(f"{os.environ.get('GATEWAY_URL', 'http://gateway:5657')}/v1/cli/sync", timeout=30,
+                             headers={"Authorization": f"Bearer {token}", "X-Git-Platform": "gitea"},
+                             json={"datasource": "sql-pg", "env": SCHEMA_ENV, "file_path": SCHEMA_FILES["sql-pg"],
+                                   "content": PG_PHONE, "tenant_id": DEMO_TENANT})
+        result.add_check("vt sync of a local file: accepted as a task", resp.status_code == 202,
+                         f"{resp.status_code} {resp.text[:160]}")
+        if resp.status_code == 202:
+            local = wait_for_task(orchestrator, resp.json()["task_id"])
+            said = local.message + " ".join(str(f.get("error", "")) for f in local.files)
+            result.add_check("vt sync of a local file: refused",
+                             local.state == "FAILED" and "synced from Git only" in said, said[:200])
+
+        # ── A pull request never changes a database: the rule that says so is not loaded ──
+        gitea.push_bundle([{"platform": "gitea", "datasource": "sql-pg", "pr_as_env": True,
+                            "repositories": ["vartrack-demo/demo-configs"]}])
+        warm_schema(orchestrator, DEMO_TENANT)
+        refused = deliver("sql-pg", phone_sha, "pr_as_env on a database rule")
+        said = (refused.message + " ".join(str(f.get("error", "")) for f in refused.files)) if refused else ""
+        result.add_check("pr_as_env on a database rule: refused at load",
+                         bool(refused) and refused.state == "FAILED" and "never changes a database" in said, said[:200])
+
+        result.finish("pass" if all(c["passed"] for c in result.checks) else "fail")
+    except Exception as exc:
+        result.error = traceback.format_exc()
+        err(f"Suite 31 raised exception: {exc}")
+        result.finish("fail")
+    finally:
+        try:
+            gitea.push_bundle([])
+            warm_schema(orchestrator, DEMO_TENANT)
+        finally:
+            release_git_poll()
+            mongo.close()
+    return result
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="VarTrack E2E test runner")
     parser.add_argument("--settings-dir", default="/e2e/schemas/settings")
@@ -3387,7 +3625,7 @@ def main() -> None:
     gitea = GiteaClient(args.gitea, args.gitea_user, args.gitea_pass)
 
     hold_git_poll()          # until suite 30
-    banner("VarTrack E2E Test Runner — 30 Suites / 9 Sinks + CUE + Vault")
+    banner("VarTrack E2E Test Runner — 31 Suites / 11 Sinks + CUE + Vault")
     run_started = datetime.now(timezone.utc).isoformat()
     global_t0 = time.monotonic()
 
@@ -3421,6 +3659,9 @@ def main() -> None:
         ok("CUE schema pushed to schemas repo")
     else:
         warn(f"CUE schema not found at {cue_schema_path} — suites 13-15 may skip validation")
+    # The same file's schema written in its own shape: suite 15's rule names it (schema_shape "nested").
+    gitea.push_schema_file("nested/app-settings.cue", Path("/e2e/schemas/cue/nested/app-settings.cue").read_bytes(),
+                           "Add the nested CUE schema for e2e")
 
     # Read config file content for CUE strict-reject test (suite 15).
     orig_config = Path(CONFIG_LOCAL).read_bytes()
@@ -3495,6 +3736,9 @@ def main() -> None:
 
     # ── A lost webhook is found by the Git poll (30) ──────────────────────────
     results.append(suite_30_git_poll(args.orchestrator, gitea, args.gitea, mongo_docs))
+
+    # ── A database's schema is synced from Git (31) ───────────────────────────
+    results.append(suite_31_database_schema(args.orchestrator, gitea, args.gitea))
 
     # ── Summary ───────────────────────────────────────────────────────────────
     total_ms   = (time.monotonic() - global_t0) * 1000

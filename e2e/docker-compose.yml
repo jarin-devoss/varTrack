@@ -49,6 +49,34 @@ services:
       timeout: 5s
       retries: 10
 
+  # The SQL databases of suite 31. Throwaway: no volume, so every stack starts with empty ones.
+  postgres:
+    image: postgres:17
+    networks: [vartrack]
+    environment:
+      POSTGRES_USER: vartrack
+      POSTGRES_PASSWORD: VarTrack123
+      POSTGRES_DB: e2e_schema
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "vartrack", "-d", "e2e_schema"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  mysql:
+    image: mysql:8
+    networks: [vartrack]
+    environment:
+      MYSQL_ROOT_PASSWORD: VarTrack123
+      MYSQL_DATABASE: e2e_schema
+      MYSQL_USER: vartrack
+      MYSQL_PASSWORD: VarTrack123
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uvartrack", "-pVarTrack123"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
   zookeeper:
     image: zookeeper:3.9
     networks: [vartrack]
@@ -464,6 +492,13 @@ services:
       LINUX_TARGET_PORT: "22"
       LINUX_TARGET_USER: vartrack
       LINUX_TARGET_PASS: VarTrack123
+      # Suite 31 calls the CLI API as `vt` does, and looks into the SQL databases itself.
+      GATEWAY_URL: http://gateway:5657
+      POSTGRES_HOST: postgres
+      MYSQL_HOST: mysql
+      SQL_USER: vartrack
+      SQL_PASSWORD: VarTrack123
+      SQL_DATABASE: e2e_schema
     volumes:
       - ./configs:/e2e/configs:ro,z    # app-settings.yaml, the file the seed pushes, and the cases of suite 24 (env-keyed/)
       - ./schemas:/e2e/schemas:ro,z    # bundle.json, the CUE schemas the suites push, and the rules each suite starts from (settings/)
@@ -477,6 +512,9 @@ services:
       minio-init:       {condition: service_completed_successfully}
       vault-init:       {condition: service_completed_successfully}
       linux-target:     {condition: service_healthy}
+      postgres:         {condition: service_healthy}
+      mysql:            {condition: service_healthy}
+      gateway:          {condition: service_healthy}
       orchestrator-worker:
         condition: service_started
       watcher:
