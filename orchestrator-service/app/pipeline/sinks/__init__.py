@@ -20,6 +20,7 @@ from app.pipeline.sinks.configmap    import ConfigmapSink    # noqa: F401
 from app.pipeline.sinks.linux_server import LinuxServerSink  # noqa: F401
 from app.pipeline.sinks.helm         import HelmSink         # noqa: F401
 from app.pipeline.sinks.git          import GitSink          # noqa: F401
+from app.pipeline.sinks.mongo_schema import MongoSchemaSink, STRATEGY  # noqa: F401
 
 # ── Sink registry: datasource name → sink class ───────────────────────────────
 
@@ -88,4 +89,8 @@ def create_sink(datasource: str, rule_config: dict, tenant_id: str) -> BaseSink:
     # The sink is built from its datasource's typed settings (config.cue's block, parsed with the
     # protos) and the rule's own options; the two do not overlap.
     from app.pipeline.sinks.settings import for_rule
-    return cls(settings=for_rule(rule_config, datasource), rule_config=rule_config, tenant_id=tenant_id)
+    settings = for_rule(rule_config, datasource)
+    # STRATEGY_SCHEMA is not another way of writing values: it is a sink of its own.
+    if cls is MongoSink and settings.get("update_strategy") == STRATEGY:
+        cls = MongoSchemaSink
+    return cls(settings=settings, rule_config=rule_config, tenant_id=tenant_id)

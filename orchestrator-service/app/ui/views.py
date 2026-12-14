@@ -224,6 +224,24 @@ def _shown(value: Any) -> str:
     return text if len(text) <= _VALUE_LIMIT else text[:_VALUE_LIMIT] + "…"
 
 
+def schema_plan(rule: dict, tenant: str, env: str, data: Any, file_path: str) -> dict[str, Any]:
+    """would_change for a database's structure: what a sync would create, change, run and drop. The same shape, so
+    the report shows it: "added" lists the steps, "problems" why a sync would fail."""
+    from app.pipeline.sinks import create_sink
+
+    sink: Any = create_sink(datasource=rule.get("datasource", ""), rule_config=rule, tenant_id=tenant)
+    try:
+        planned = sink.plan(data, env, file_path)
+    finally:
+        sink.close()
+    steps = planned["plan"] + [f"would fail: {p}" for p in planned["problems"]]
+    return {
+        "added": steps[:WOULD_CHANGE_LIMIT], "addedCount": len(steps),
+        "changed": [], "changedCount": 0, "unchanged": planned["unchanged"], "secrets": 0,
+        **planned,
+    }
+
+
 def would_change(rule: dict, tenant: str, env: str, desired: dict[str, str],
                  secret_keys: frozenset[str] | set[str] = frozenset()) -> dict[str, Any]:
     """What a sync of *desired* would do to *env*: the values to write against what the sink holds now, key by key

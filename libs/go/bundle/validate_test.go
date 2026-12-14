@@ -168,7 +168,8 @@ func TestStrategySchemaIsRefusedOnASinkThatHasNoStructure(t *testing.T) {
 			t.Errorf("%s took STRATEGY_SCHEMA: %v", kind, err)
 		}
 	}
-	mongo := `{mongo: {endpoint: "mongodb://m:27017", collection: "c", update_strategy: "STRATEGY_SCHEMA"}}`
+	// Its file names the collections, so the datasource needs none.
+	mongo := `{mongo: {endpoint: "mongodb://m:27017", update_strategy: "STRATEGY_SCHEMA"}}`
 	if err := loadWhole(t, wholeBundle(`token: "t"`, mongo, ``)); err != nil {
 		t.Errorf("mongo refused STRATEGY_SCHEMA: %v", err)
 	}

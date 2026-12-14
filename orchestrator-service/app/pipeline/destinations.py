@@ -45,6 +45,9 @@ def destination_of(datasource: str, rule_config: dict, tenant_id: str, env: str,
         from app.pipeline.sinks.zookeeper import ZookeeperSink
         return ZookeeperSink._root_of(s, rule_config, tenant_id, env)
     if kind == "mongo":
+        if s.get("update_strategy") == "STRATEGY_SCHEMA":
+            from app.pipeline.sinks.mongo_schema import database_of
+            return database_of(s, rule_config, tenant_id, env)        # the template names the database
         safe = env.replace("/", "_").replace(".", "_").replace("$", "_").replace("\0", "_")
         if template:
             return resolve_destination(template, tenant=tenant_id, env=safe)
