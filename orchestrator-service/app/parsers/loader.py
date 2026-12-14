@@ -150,6 +150,16 @@ def _sniff_format(content: str, file_path: str) -> tuple[str, Any]:
 
 # Format names a caller may give (vt sync --format) → the parser that reads them.
 _FORMAT_ALIASES = {"yml": "yaml", "env": "kv", "dotenv": "kv", "properties": "kv"}
+_GIVEN_FORMATS = ("json", "yaml", "toml", "xml", "ini", "kv", "hcl", "tfvars")
+
+
+def format_as(content: str, file_path: str, fmt: str | None = None) -> str:
+    """The parser family load_as(content, file_path, fmt) reads the file with."""
+    if fmt:
+        name = _FORMAT_ALIASES.get(fmt.lower(), fmt.lower())
+        if name in _GIVEN_FORMATS:
+            return name
+    return format_of(content, file_path)
 
 
 def load_as(content: str, file_path: str, fmt: str | None = None) -> Any:
@@ -160,6 +170,6 @@ def load_as(content: str, file_path: str, fmt: str | None = None) -> Any:
     """
     if fmt:
         name = _FORMAT_ALIASES.get(fmt.lower(), fmt.lower())
-        if name in ("json", "yaml", "toml", "xml", "ini", "kv", "hcl", "tfvars"):
+        if name in _GIVEN_FORMATS:
             return _parse_with(name, content, file_path)
     return load(content, file_path)

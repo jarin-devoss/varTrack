@@ -125,6 +125,7 @@ NOT_SHOWN_IN_UI: dict[str, str] = {
     "strict_validation": "an ETL detail; a rejected file shows on its task",
     "schema_map": "an ETL detail; each file of a task shows which schema checked it",
     "schema_from_file": "an ETL detail; each file of a task shows which schema checked it",
+    "schema_shape": "an ETL detail; a rejected file shows on its task",
     "branch": "which branch the periodic heal compares; the page lists the branches of the branch map",
     "repo_url": "where the rule's files are cloned from; the page lists the repositories",
     "key_format": "a sink's layout choice; the page shows the keys as written",

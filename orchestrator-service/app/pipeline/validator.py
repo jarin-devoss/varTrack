@@ -54,7 +54,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
-from app.pipeline import readings, schema_paths
+from app.pipeline import nested_schema, readings, schema_paths
 
 logger = logging.getLogger(__name__)
 
@@ -62,28 +62,32 @@ _CUE_BIN = os.getenv("CUE_BINARY", "cue")
 _CUE_TIMEOUT = int(os.getenv("CUE_TIMEOUT_SECONDS", "15"))
 
 
-def _with_values(error: str, flat_data: dict[str, str], file_name: str, data_file: str) -> str:
+def _with_values(error: str, flat_data: dict[str, str], file_name: str, data_file: str,
+                 lines: Optional[dict[int, str]] = None) -> str:
     """CUE's error with, in front of it, each failing key and the value the file had: `DATABASE_PORT = "5432" in app.env`.
     CUE reports a disjunction by its readings (`conflicting values int and "5432"`), which is not what anyone wrote.
 
     The failing keys come from CUE's file positions, not its wording: every error line cites the data file as
-    `<data_file>:LINE:COL`, and readings.data_for_cue wrote one key per line, so line N is the N-th key."""
-    keys = list(flat_data)
+    `<data_file>:LINE:COL`, and readings.data_for_cue wrote one key per line, so line N is the N-th key. A nested
+    data file says which key each line is in *lines* (readings.nested_data_for_cue)."""
+    keys = lines if lines is not None else {i + 1: key for i, key in enumerate(flat_data)}
     seen: list[str] = []
     for line in error.splitlines():
         _, found, rest = line.partition(data_file + ":")
         number = rest.split(":", 1)[0]
         if not found or not number.isascii() or not number.isdigit():
             continue
-        index = int(number) - 1
-        if 0 <= index < len(keys) and keys[index] not in seen:
-            seen.append(keys[index])
+        key = keys.get(int(number))
+        if key is not None and key not in seen:
+            seen.append(key)
     if not seen:
         return error
-    lines = [f"{key} = {json.dumps(flat_data[key], ensure_ascii=False)} in {file_name}" for key in seen[:5]]
+    # A section or a list has a line of its own and no value to show.
+    said = [f"{key} = {json.dumps(flat_data[key], ensure_ascii=False)} in {file_name}" if key in flat_data
+            else f"{key} in {file_name}" for key in seen[:5]]
     if len(seen) > 5:
-        lines.append(f"… and {len(seen) - 5} more")
-    return "\n".join(lines) + "\n" + error
+        said.append(f"… and {len(seen) - 5} more")
+    return "\n".join(said) + "\n" + error
 
 
 def _parse_cue_version(version_line: str) -> tuple[int, ...]:
@@ -199,6 +203,7 @@ class Validator:
         strict: bool = False,
         schema_path: Optional[Path] = None,
         own: Optional[dict[str, Any]] = None,
+        tree: Any = None,
     ) -> bool:
         """
         Validate *flat_data* against the CUE schema for *file_name*.
@@ -211,6 +216,8 @@ class Validator:
         own        : each key's value as the file had it (transformer.own_forms): an int, float, bool or None where
                      the parser produced one. The schema is shown that form next to the other it can be read as
                      (readings.py), so `int` and `bool` work. Left out, every value is the text in *flat_data*.
+        tree       : the file as it is written, for a nested schema (schema_shape "nested"): the schema is shown
+                     this instead of the flat keys, and *own* is not read
         strict     : if True, raises CUEValidationError on failure;
                      if False, logs a warning and returns
 
@@ -237,8 +244,12 @@ class Validator:
                 return False
             raise CUEUnavailable(reason)
 
-        error = (self._run_cue_vet(flat_data, schema_path, file_name) if own is None
-                 else self._run_cue_vet(flat_data, schema_path, file_name, own))
+        if tree is not None:
+            error = self._run_cue_vet(flat_data, schema_path, file_name, tree=tree)
+        elif own is None:
+            error = self._run_cue_vet(flat_data, schema_path, file_name)
+        else:
+            error = self._run_cue_vet(flat_data, schema_path, file_name, own)
         if error:
             msg = f"CUE validation failed for {file_name}: {error}"
             if strict:
@@ -248,6 +259,17 @@ class Validator:
         return True
 
     # ── Internal ──────────────────────────────────────────────────────────────
+
+    def nested_marks(self, schema_path: Path, tree: Any) -> nested_schema.Marks:
+        """The @secret and @logger keys of a nested schema, for a file whose tree is *tree*. Raises
+        nested_schema.AnnotationError for a @secret that has no key, which fails the file."""
+        marks = nested_schema.read_marks(schema_path)
+        if marks.secrets:
+            nested_schema.check_values(tree, marks.secrets)
+        # Without the cue program nothing is checked, and validate() says what that means for the file.
+        if self._is_cue_available() and "@secret" in schema_path.read_text(encoding="utf-8", errors="replace"):
+            nested_schema.check_secret_paths(_CUE_BIN, schema_path, tree, marks.secrets, _CUE_TIMEOUT)
+        return marks
 
     def _find_schema(self, file_name: str) -> Optional[Path]:
         """Return the most-specific matching .cue schema file, or None."""
@@ -307,6 +329,7 @@ class Validator:
         schema_path: Path,
         file_name: str,
         own: Optional[dict[str, Any]] = None,
+        tree: Any = None,
     ) -> Optional[str]:
         """
         Write the data to a temp CUE file and run `cue vet` on it with the schema.
@@ -314,9 +337,15 @@ class Validator:
         Each value is written with its readings (readings.py): the form the file gave it, *own*, as the default,
         and the other form it can be read as. The file declares no package: it unifies with a schema that has one.
 
+        With *tree*, the data is written nested, as the file is (readings.nested_data_for_cue).
+
         Returns the error message from CUE on failure, or None on success.
         """
-        data_cue = readings.data_for_cue(flat_data, own)
+        lines: Optional[dict[int, str]] = None
+        if tree is None:
+            data_cue = readings.data_for_cue(flat_data, own)
+        else:
+            data_cue, lines = readings.nested_data_for_cue(tree)
 
         tmp_path: Optional[str] = None
         try:
@@ -349,7 +378,7 @@ class Validator:
                     "validator: cue vet failed file=%s schema=%s: %s",
                     file_name, schema_path.name, error,
                 )
-                return _with_values(error, flat_data, file_name, Path(tmp_path).name)
+                return _with_values(error, flat_data, file_name, Path(tmp_path).name, lines)
 
             logger.debug(
                 "validator: cue vet passed file=%s schema=%s",

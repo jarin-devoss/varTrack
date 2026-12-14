@@ -99,22 +99,23 @@ def transform(
         return {}
 
     # ── 4. Apply variables_map overlay ────────────────────────────────────────
-    # variables_map: { "NEW_KEY": "original.flat.key" }
-    # Keys NOT mentioned in variables_map are passed through unchanged.
-    if variables_map:
-        for new_key, src_key in variables_map.items():
-            if src_key in flat:
-                flat[new_key] = flat.pop(src_key)
-            else:
-                logger.debug(
-                    "transformer: variables_map src_key=%r not in flat data file=%s",
-                    src_key, file_path,
-                )
+    flat = apply_variables_map(flat, variables_map, file_path)
 
     logger.debug(
         "transformer: file=%s env=%s keys=%d", file_path, env, len(flat)
     )
     return flat
+
+
+def apply_variables_map(flat: dict[str, str], variables_map: dict[str, str], file_path: str = "") -> dict[str, str]:
+    """*flat* with variables_map's renames ({"NEW_KEY": "original.flat.key"}). Keys it does not mention stay."""
+    out = dict(flat)
+    for new_key, src_key in (variables_map or {}).items():
+        if src_key in out:
+            out[new_key] = out.pop(src_key)
+        else:
+            logger.debug("transformer: variables_map src_key=%r not in flat data file=%s", src_key, file_path)
+    return out
 
 
 # ── Flatten implementation ────────────────────────────────────────────────────

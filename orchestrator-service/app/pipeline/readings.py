@@ -95,16 +95,63 @@ def data_for_cue(flat_data: Mapping[str, str], own: Mapping[str, Any] | None = N
     The data file declares no package: it unifies with a schema that has one. One line per key is what lets an error that
     cites a line of this file be mapped back to its key (validator._with_values)."""
     own = own or {}
-    lines = []
-    for key, text in flat_data.items():
-        form = own.get(key, text)
-        if text == "" and (form is None or isinstance(form, str)):
-            # An empty value is also null (an empty field is null to every reader of text), and the file's own form
-            # is the default: a null stays null, an empty string stays "".
-            expr = '*null | ""' if form is None else '*"" | null'
-        elif isinstance(form, str):
-            expr = value_expr(text)
-        else:
-            expr = value_expr(text, form)
-        lines.append(f"{cue_string(str(key))}: {expr}")
+    lines = [f"{cue_string(str(key))}: {_field_expr(text, own.get(key, text))}" for key, text in flat_data.items()]
     return "\n".join(lines) + "\n"
+
+
+def _field_expr(text: str, form: Any) -> str:
+    """The CUE for a field's value: *text* as flattening writes it, *form* as the file had it."""
+    if text == "" and (form is None or isinstance(form, str)):
+        # An empty value is also null (an empty field is null to every reader of text), and the file's own form
+        # is the default: a null stays null, an empty string stays "".
+        return '*null | ""' if form is None else '*"" | null'
+    return value_expr(text) if isinstance(form, str) else value_expr(text, form)
+
+
+def nested_data_for_cue(tree: Any) -> tuple[str, dict[int, str]]:
+    """The `.cue` file for a nested schema: *tree* as the file has it, each value with its readings, and which key
+    (dotted, as flattening names it) each line of it is, so an error that cites a line is mapped back to its key."""
+    lines: list[str] = []
+    keys: dict[int, str] = {}
+
+    def line(text: str, key: str) -> None:
+        lines.append(text)
+        if key:
+            keys[len(lines)] = key
+
+    def members(node: Any, key: str) -> list[tuple[str, Any, str]]:
+        """(what goes in front of the value, the value, its key) for each member of a section or a list."""
+        if isinstance(node, dict):
+            return [(f"{cue_string(str(name))}: ", value, f"{key}.{name}" if key else str(name))
+                    for name, value in node.items()]
+        return [("", value, f"{key}.{i}" if key else str(i)) for i, value in enumerate(node)]
+
+    # A stack, not recursion: a deeply nested file must not overflow the call stack. An entry is a member still to be
+    # written, or the line that closes a section.
+    stack: list[tuple[str, Any, str, str]] = []
+
+    def push(entries: list[tuple[str, Any, str]], end: str) -> None:
+        stack.extend((head, value, key, end) for head, value, key in reversed(entries))
+
+    if isinstance(tree, dict):
+        push(members(tree, ""), "")          # the file's top level is the struct the schema unifies with
+    else:
+        push([("", tree, "")], "")
+    closing = object()
+    while stack:
+        head, value, key, end = stack.pop()
+        if value is closing:
+            line(head, key)
+        elif isinstance(value, (dict, list, tuple)):
+            open_, close = ("{", "}") if isinstance(value, dict) else ("[", "]")
+            if not value:
+                line(f"{head}{open_}{close}{end}", key)
+                continue
+            line(head + open_, key)
+            stack.append((close + end, closing, key, end))
+            push(members(value, key), "" if isinstance(value, dict) else ",")
+        else:
+            text = "" if value is None else ("true" if value is True else "false" if value is False else str(value))
+            form = value if value is None or isinstance(value, (str, bool, int, float)) else text
+            line(f"{head}{_field_expr(text, form)}{end}", key)
+    return "\n".join(lines) + "\n", keys

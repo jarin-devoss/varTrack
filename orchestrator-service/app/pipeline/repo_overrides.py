@@ -133,6 +133,10 @@ def apply_repo_overrides(ctx: "PayloadContext", tenant_id: str | None = None) ->
     if "sync_mode" in overrides and (problem := sync_mode_problem(overrides["sync_mode"])):
         # Not read as AUTO: the repository asked for a way of writing that does not exist.
         raise RepoConfigError(f"{name} in {ctx.repo_url}: {problem}")
+    from app.pipeline.nested_schema import shape_problem
+    if problem := shape_problem(overrides.get("schema_shape")):
+        # Not read as "flat": a schema written for the other shape would refuse, or pass, the wrong files.
+        raise RepoConfigError(f"{name} in {ctx.repo_url}: {problem}")
     from app.pipeline.rule_layers import warn_tenant_claim
     warn_tenant_claim(overrides, f"{name} in {ctx.repo_url}", "the one that owns the pushed repository")
     applicable = {k: v for k, v in overrides.items() if k in _OVERRIDABLE_KEYS}
