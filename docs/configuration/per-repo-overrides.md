@@ -83,6 +83,7 @@ These keys can be set in `vartrack.json`; what each does, its type, and how it c
 - [`pr_as_env`](rule-options.md#pr_as_env)
 - [`prune`](rule-options.md#prune)
 - [`root_key`](rule-options.md#root_key)
+- [`schema_shape`](rule-options.md#schema_shape)
 - [`strict_validation`](rule-options.md#strict_validation)
 - [`sync_mode`](rule-options.md#sync_mode)
 - [`tag_as_env`](rule-options.md#tag_as_env)

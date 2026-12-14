@@ -40,6 +40,7 @@ Every option a rule can have, and where it may be set. A rule is built from up t
 | [`strict_validation`](#strict_validation) | boolean | yes | yes | yes | the upper layer replaces it |
 | [`schema_map`](#schema_map) | list | yes | yes | — | the upper layer replaces it |
 | [`schema_from_file`](#schema_from_file) | boolean | yes | yes | — | the upper layer replaces it |
+| [`schema_shape`](#schema_shape) | string | yes | yes | yes | the upper layer replaces it |
 | [`repo_url`](#repo_url) | string | yes | yes | — | the upper layer replaces it |
 | [`key_format`](#key_format) | string | yes | yes | — | the upper layer replaces it |
 | [`file_format`](#file_format) | string | yes | yes | — | the upper layer replaces it |
@@ -366,6 +367,16 @@ Let a JSON, YAML or TOML file name its own schema with a top-level `$schema` key
 |---|---|
 | Type | boolean |
 | Set in | `config.cue`, `bundle.json` |
+| Across layers | the upper layer replaces it |
+
+## `schema_shape`
+
+What a CUE schema is shown. "flat" (the default): the file's keys flattened to dotted names, after variables_map, so a schema is written over "database.port". "nested": the file as it is written, before it is flattened and renamed, so a schema is written over database: {port: int}. A .env or .properties file is nested by its dots.
+
+| | |
+|---|---|
+| Type | string |
+| Set in | `config.cue`, `bundle.json`, `vartrack.json` |
 | Across layers | the upper layer replaces it |
 
 ## `repo_url`
