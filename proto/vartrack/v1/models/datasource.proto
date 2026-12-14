@@ -9,6 +9,7 @@ import "vartrack/v1/models/datasources/s3.proto";
 import "vartrack/v1/models/datasources/configmap.proto";
 import "vartrack/v1/models/datasources/helm.proto";
 import "vartrack/v1/models/datasources/linux_server.proto";
+import "vartrack/v1/models/datasources/sql.proto";
 import "vartrack/v1/models/datasources/git.proto";
 import "buf/validate/validate.proto";
 
@@ -24,6 +25,7 @@ message DataSource {
     HelmValuesConfig  helm         = 6;
     LinuxServerConfig linux_server = 7;
     GitConfig         git          = 9;
+    SqlConfig         sql          = 10;
   }
 
   reserved 8;

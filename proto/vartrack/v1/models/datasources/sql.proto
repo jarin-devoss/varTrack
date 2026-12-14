@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package vartrack.v1;
+
+import "vartrack/v1/enums/strategy.proto";
+import "vartrack/v1/utils/secret_ref.proto";
+import "buf/validate/validate.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/duration.proto";
+
+// A SQL database whose structure is kept in Git as numbered migrations: a rule's file holds them, and a sync runs the
+// ones the database has not run yet. One datasource is one database.
+message SqlConfig {
+  // Resolved name: "sql-{tag}" if set, otherwise "sql".
+  optional string tag = 1 [(google.api.field_behavior) = OPTIONAL];
+
+  string engine = 2 [
+    (buf.validate.field).string = {in: ["postgres", "mysql"]},
+    (google.api.field_behavior) = REQUIRED
+  ];
+  string host = 3 [
+    (buf.validate.field).string.min_len = 1,
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Default 5432 for postgres, 3306 for mysql.
+  int32 port = 4 [
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (buf.validate.field).int32 = {gte: 1, lte: 65535},
+    (google.api.field_behavior) = OPTIONAL
+  ];
+  string database = 5 [
+    (buf.validate.field).string.min_len = 1,
+    (google.api.field_behavior) = REQUIRED
+  ];
+  string username = 6 [
+    (buf.validate.field).string.min_len = 1,
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // A credential: a plain string, {value}, {file} or {ref}, like every other password in the bundle.
+  optional SecretRef password = 7 [(google.api.field_behavior) = OPTIONAL];
+
+  // Connect over TLS and check the server's certificate and name.
+  bool ssl = 8 [(google.api.field_behavior) = OPTIONAL];
+  // The CA that signed the server's certificate, a file. Implies ssl. Without it the system's CAs are trusted.
+  optional string ssl_ca_path = 9 [(google.api.field_behavior) = OPTIONAL];
+  // Encrypt, but check neither the certificate nor the name.
+  bool ssl_allow_invalid_certificates = 10 [(google.api.field_behavior) = OPTIONAL];
+  // How long to wait to reach the server, in milliseconds. Default 10 s.
+  int32 connect_timeout_ms = 11 [
+    (buf.validate.field).int32.gte = 0,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+
+  // STRATEGY_SCHEMA, the only way a SQL database is synced, and what it is when unset.
+  Strategy update_strategy = 12 [
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (buf.validate.field).enum = {defined_only: true, in: [4]},
+    (google.api.field_behavior) = OPTIONAL
+  ];
+  // The table that records the migrations that ran. Default vartrack_schema_history.
+  string history_table = 13 [
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (buf.validate.field).string.pattern = "^[A-Za-z_][A-Za-z0-9_]{0,62}$",
+    (google.api.field_behavior) = OPTIONAL
+  ];
+  // How long one migration may run. Default 240 s, below the worker's own limit.
+  google.protobuf.Duration statement_timeout = 14 [
+    (buf.validate.field).duration.gte = {seconds: 1},
+    (google.api.field_behavior) = OPTIONAL
+  ];
+  // How long to wait for another sync of the database, and for a table's lock. Default 10 s.
+  google.protobuf.Duration lock_timeout = 15 [
+    (buf.validate.field).duration.gte = {seconds: 1},
+    (google.api.field_behavior) = OPTIONAL
+  ];
+  // Report a change made to the tables by hand since the last sync. Default true; turn it off for a database whose
+  // tables something else also manages. It only reports.
+  optional bool schema_fingerprint = 16 [(google.api.field_behavior) = OPTIONAL];
+}
