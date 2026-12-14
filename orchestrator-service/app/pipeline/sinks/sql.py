@@ -391,7 +391,8 @@ class _MySql(_Engine):
 
     @contextmanager
     def locked(self) -> Iterator[None]:
-        name = f"vartrack:{self.table}"
+        # MySQL's named locks are the server's, so the name says which database.
+        name = f"vartrack:{self.database}.{self.table}"
         if len(name) > 64:                                 # MySQL's limit
             name = "vartrack:" + hashlib.sha256(name.encode()).hexdigest()[:40]
         if self.rows("SELECT GET_LOCK(%s, %s)", (name, int(self.lock_seconds)))[0][0] != 1:

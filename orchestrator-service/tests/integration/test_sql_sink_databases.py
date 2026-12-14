@@ -20,6 +20,7 @@ import os
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 import uuid
 from urllib.parse import urlsplit
@@ -176,12 +177,29 @@ def test_two_syncs_of_one_database_do_not_run_together(server):
         key = int.from_bytes(hashlib.sha256(b"vartrack:vartrack_schema_history").digest()[:8], "big", signed=True)
         server.query("SELECT pg_advisory_lock(%s)", (key,), on=holder)
     else:
-        server.query("SELECT GET_LOCK('vartrack:vartrack_schema_history', 1)", on=holder)
+        server.query("SELECT GET_LOCK(%s, 1)", (f"vartrack:{server.name}.vartrack_schema_history",), on=holder)
     with pytest.raises(SqlBusy) as failure:
         _sync(server.sink(lock_timeout=1), {"0001_init": USERS})
     assert push_attempts.is_passing(failure.value) is True
     holder.close()                                   # a session that ends frees its lock
     assert _sync(server.sink(lock_timeout=10), {"0001_init": USERS})["written"] == 1
+
+
+def test_a_sync_of_one_database_does_not_wait_for_another_on_the_same_server(server):
+    """MySQL's named locks are the server's, not a database's: the name has to say which database."""
+    other = Server(server.engine, SERVERS[server.engine])
+    slow = "SELECT pg_sleep(8)" if server.engine == "postgres" else "SELECT SLEEP(8)"
+    first = threading.Thread(target=_sync, args=(server.sink(), {"0001_slow": {"sql": slow}}))
+    first.start()
+    try:
+        deadline = time.monotonic() + 30
+        while not server.running("leep(8"):
+            assert time.monotonic() < deadline, "the slow migration never started"
+            time.sleep(0.1)
+        assert _sync(other.sink(lock_timeout=1), {"0001_init": USERS})["written"] == 1
+    finally:
+        first.join()
+        other.close()
 
 
 def test_a_migration_that_runs_too_long_is_stopped_and_not_tried_again(server):
