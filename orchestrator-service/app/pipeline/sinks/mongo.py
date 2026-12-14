@@ -70,6 +70,39 @@ _DEFAULT_DB         = "vartrack"
 _DEFAULT_COLLECTION = "configs"
 
 
+def mongo_client(s: "Settings", mongo_uri: str | None = None) -> Any:
+    """A client for the datasource *s*: its endpoint or host, credentials, TLS and connect timeout."""
+    try:
+        import pymongo
+    except ImportError as exc:
+        raise RuntimeError("pymongo is required: pip install pymongo") from exc
+
+    uri = (
+        mongo_uri
+        or MongoSink.uri_of(s)
+        or os.getenv("MONGO_URI", "mongodb://localhost:27017")
+    )
+
+    tls_opts: dict[str, object] = {}
+    if s.get("ssl") or os.getenv("MONGO_TLS", "").lower() in ("1", "true", "yes"):
+        tls_opts["tls"] = True
+    ca_file = s.get("ssl_ca_path") or os.getenv("MONGO_TLS_CA_FILE", "")
+    if ca_file:
+        tls_opts["tlsCAFile"] = ca_file
+        tls_opts.setdefault("tls", True)
+    if s.get("ssl_allow_invalid_certificates") or os.getenv("MONGO_TLS_INSECURE", "").lower() in ("1", "true", "yes"):
+        tls_opts["tlsAllowInvalidCertificates"] = True
+
+    # connect_timeout_ms is how long to wait to reach the server; without it the driver waits 20 s to connect and
+    # 30 s to find a server (twice, for the index below and the first operation), so a stopped server looks
+    # fine for a minute. 0 keeps the driver's waits.
+    timeout_ms = int(s.get("connect_timeout_ms") or 0)
+    if timeout_ms > 0:
+        tls_opts["connectTimeoutMS"] = timeout_ms
+        tls_opts["serverSelectionTimeoutMS"] = timeout_ms
+    return pymongo.MongoClient(uri, **tls_opts)
+
+
 class MongoSink(BaseSink):
     object_name = "document"
     can_restore = True   # snapshot_file_data / restore_file_data below
@@ -87,40 +120,13 @@ class MongoSink(BaseSink):
         rule_config: dict | None = None,
         **_kwargs: Any,
     ) -> None:
-        try:
-            import pymongo
-        except ImportError as exc:
-            raise RuntimeError("pymongo is required: pip install pymongo") from exc
-
         from app.pipeline.sinks.settings import Settings
 
         s    = settings or Settings.of("mongo")
         rule = rule_config or {}
-        uri = (
-            mongo_uri
-            or self.uri_of(s)
-            or os.getenv("MONGO_URI", "mongodb://localhost:27017")
-        )
+        client = mongo_client(s, mongo_uri)
 
-        tls_opts: dict[str, object] = {}
-        if s.get("ssl") or os.getenv("MONGO_TLS", "").lower() in ("1", "true", "yes"):
-            tls_opts["tls"] = True
-        ca_file = s.get("ssl_ca_path") or os.getenv("MONGO_TLS_CA_FILE", "")
-        if ca_file:
-            tls_opts["tlsCAFile"] = ca_file
-            tls_opts.setdefault("tls", True)
-        if s.get("ssl_allow_invalid_certificates") or os.getenv("MONGO_TLS_INSECURE", "").lower() in ("1", "true", "yes"):
-            tls_opts["tlsAllowInvalidCertificates"] = True
-
-        # connect_timeout_ms is how long to wait to reach the server; without it the driver waits 20 s to connect and
-        # 30 s to find a server (twice, for the index below and the first operation), so a stopped server looks
-        # fine for a minute. 0 keeps the driver's waits.
-        timeout_ms = int(s.get("connect_timeout_ms") or 0)
-        if timeout_ms > 0:
-            tls_opts["connectTimeoutMS"] = timeout_ms
-            tls_opts["serverSelectionTimeoutMS"] = timeout_ms
-
-        self._client           = pymongo.MongoClient(uri, **tls_opts)
+        self._client           = client
         self._db               = self._client[database or s.get("database") or _DEFAULT_DB]
         self._base_collection  = collection or s.get("collection") or _DEFAULT_COLLECTION
         self._tenant_id        = tenant_id
