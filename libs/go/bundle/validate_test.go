@@ -154,3 +154,22 @@ func TestARuleWithAnUnknownSchemaShapeIsRefused(t *testing.T) {
 		t.Fatalf("schema_shape deep was not refused with its path: %v", err)
 	}
 }
+
+// A database's structure can only be given to MongoDB (and to sql): anywhere else it means nothing.
+func TestStrategySchemaIsRefusedOnASinkThatHasNoStructure(t *testing.T) {
+	for kind, block := range map[string]string{
+		"redis":        `{redis: {hosts: ["r:6379"], update_strategy: "STRATEGY_SCHEMA"}}`,
+		"s3":           `{s3: {bucket: "b", update_strategy: "STRATEGY_SCHEMA"}}`,
+		"linux_server": `{linux_server: {host: "h", username: "u", password: "p", file_paths: ["/a"], update_strategy: "STRATEGY_SCHEMA"}}`,
+		"zookeeper":    `{zookeeper: {hosts: ["z:2181"], update_strategy: "STRATEGY_SCHEMA"}}`,
+	} {
+		err := loadWhole(t, wholeBundle(`token: "t"`, mongoOK+", "+block, ``))
+		if err == nil || !strings.Contains(err.Error(), "datasources[1]."+kind) {
+			t.Errorf("%s took STRATEGY_SCHEMA: %v", kind, err)
+		}
+	}
+	mongo := `{mongo: {endpoint: "mongodb://m:27017", collection: "c", update_strategy: "STRATEGY_SCHEMA"}}`
+	if err := loadWhole(t, wholeBundle(`token: "t"`, mongo, ``)); err != nil {
+		t.Errorf("mongo refused STRATEGY_SCHEMA: %v", err)
+	}
+}
