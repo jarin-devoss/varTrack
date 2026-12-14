@@ -8,6 +8,7 @@ A wrong write to a config store is put right by the next one; a dropped column i
 
   * every file is checked by a schema and has to pass it (``strict_validation`` is on, whatever a layer says);
   * a pull request or a tag never changes a database;
+  * only branch_map says which branch changes it: branch_as_env and file_path_map would let any branch;
   * the file is applied as it is written: no ``variables_map`` renames after the check;
   * a repository's ``vartrack.json`` cannot change where a change comes from, or how it is checked (REPO_LOCKED);
   * ``vt sync`` of a local file is refused: a change comes from Git.
@@ -65,6 +66,11 @@ def problem(rule: dict) -> str:
     environments = [key for key in ("pr_as_env", "tag_as_env") if rule.get(key)]
     if environments:
         found.append(f"a pull request or a tag never changes a database: remove {' and '.join(environments)}")
+    # branch_as_env makes every branch an environment; a file_path_map names one by the file alone, on any branch.
+    any_branch = [key for key in ("branch_as_env", "file_path_map") if rule.get(key)]
+    if any_branch:
+        found.append(f"a push to any branch could change the database: remove {' and '.join(any_branch)}, "
+                     f"and name each branch in branch_map")
     if rule.get("variables_map"):
         found.append("a schema file is applied as it is written: remove variables_map")
     if kind_of(str(rule.get("datasource") or "")) == "sql":
