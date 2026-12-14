@@ -74,7 +74,8 @@ vt sync --file configs/app.yaml --datasource mongo --env staging --json
 
 | Flag | Default | Description |
 |---|---|---|
-| `--file` | — | Path to the config file (**required**) |
+| `--file` | — | Path to the config file (**required**, unless `--revision` is given) |
+| `--revision` | — | Sync the rule's file as it is in Git at this branch or tag, instead of `--file` |
 | `--datasource` | — | Target datasource name (**required**) |
 | `--platform` | — | Platform of the rule (for example `github`, `gitea-internal`); needed only when rules on several platforms write to the datasource |
 | `--env` | — | Deployment environment (**required**) |

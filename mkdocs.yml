@@ -23,6 +23,7 @@ nav:
     - guides/index.md
     - Onboard a Config Repository: guides/onboard-a-repository.md
     - Add a Tenant: guides/add-a-tenant.md
+    - A Database's Schema from Git: guides/database-schema.md
     - The Full Demo: guides/full-demo.md
     - CI/CD Integration: cli/cicd.md
     - GitOps tools:
@@ -48,6 +49,7 @@ nav:
       - Helm: sinks/helm.md
       - Linux Server: sinks/linux-server.md
       - Git repository: sinks/git.md
+      - SQL databases: sinks/sql.md
     - Examples:
       - examples/index.md
       - Gitea platform: examples/gitea.md
