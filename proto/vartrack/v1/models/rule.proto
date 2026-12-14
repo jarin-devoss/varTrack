@@ -379,6 +379,16 @@ message Rule {
     (vartrack.v1.config) = {settable_in: BUNDLE_JSON}
   ];
 
+  // What a CUE schema is shown. "flat" (the default): the file's keys flattened to dotted names, after
+  // variables_map, so a schema is written over "database.port". "nested": the file as it is written, before it is
+  // flattened and renamed, so a schema is written over database: {port: int}. A .env or .properties file is nested
+  // by its dots.
+  string schema_shape = 53 [
+    (google.api.field_behavior) = OPTIONAL,
+    (buf.validate.field).string = {in: ["flat", "nested"]},
+    (vartrack.v1.config) = {settable_in: VARTRACK_JSON}
+  ];
+
   // ── Identity the layers may state ────────────────────────────────────────────
 
   // HTTPS clone URL of the config repository. Left out, it is derived from the

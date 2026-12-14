@@ -141,3 +141,16 @@ func TestTheSameSettingsThatAreRightLoad(t *testing.T) {
 		t.Fatalf("valid settings were refused: %v", err)
 	}
 }
+
+// A shape that is not one must not be read as "flat": a nested schema would then check flat keys.
+func TestARuleWithAnUnknownSchemaShapeIsRefused(t *testing.T) {
+	for _, shape := range []string{"flat", "nested"} {
+		if err := loadWhole(t, wholeBundle(`token: "t"`, mongoOK, `schema_shape: "`+shape+`"`)); err != nil {
+			t.Errorf("schema_shape %q was refused: %v", shape, err)
+		}
+	}
+	err := loadWhole(t, wholeBundle(`token: "t"`, mongoOK, `schema_shape: "deep"`))
+	if err == nil || !strings.Contains(err.Error(), "rules[0].schema_shape") {
+		t.Fatalf("schema_shape deep was not refused with its path: %v", err)
+	}
+}
