@@ -24,6 +24,10 @@ dependencies = [
     # ZooKeeper
     "kazoo>=2.9",
 
+    # SQL (sql sink: migrations on Postgres and MySQL)
+    "psycopg[binary]>=3.2",
+    "PyMySQL>=1.1",
+
     # SSH (linux_server sink — SSHClient for config deployment to Linux targets)
     "paramiko>=3.4",
 

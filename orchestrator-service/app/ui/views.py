@@ -21,7 +21,7 @@ from app.ui import ledger
 
 logger = logging.getLogger(__name__)
 
-SINK_TYPES = ("mongo", "redis", "zookeeper", "s3", "configmap", "helm", "linux_server", "git")
+SINK_TYPES = ("mongo", "redis", "zookeeper", "s3", "configmap", "helm", "linux_server", "git", "sql")
 
 # A comparison is answered from the cache for this long; after that the cached
 # one is still answered at once while the sink is read again in the background
@@ -192,6 +192,26 @@ def _read_current(rule: dict, tenant: str, env: str, keys: list[str]) -> tuple[d
             sink.close()
         except Exception:
             pass
+
+
+def _unmanaged(rule: dict, tenant: str, env: str) -> list[tuple[str, str]]:
+    """What the sink found that no key of Git speaks of, to show and not count (BaseSink.unmanaged)."""
+    from app.pipeline.sinks import create_sink, sink_class
+    from app.pipeline.sinks.base import BaseSink
+
+    datasource = rule.get("datasource", "")
+    cls = sink_class(datasource)
+    if cls is None or cls.unmanaged is BaseSink.unmanaged:
+        return []
+    try:
+        sink = create_sink(datasource=datasource, rule_config=rule, tenant_id=tenant)
+        try:
+            return sink.unmanaged(env)
+        finally:
+            sink.close()
+    except Exception:
+        logger.debug("unmanaged state of %s/%s not read", datasource, env, exc_info=True)
+        return []
 
 
 def _drift_note(rule: dict, tenant: str, env: str) -> str:
@@ -416,6 +436,9 @@ def _compare_now(rule: dict, tenant: str, record: dict, cache_key: tuple) -> dic
                 })
         if gone:
             ledger.settle_let_go(tenant=tenant, datasource=str(rule.get("datasource", "")), env=env, gone=gone)
+        for name, reason in _unmanaged(rule, tenant, env):
+            keys.append({"key": name, "liveValue": reason, "secret": False, "protected": False,
+                         "state": "unmanaged", "sourceFile": "", "reason": reason})
     result = {"error": error, "keys": keys, "differs": changed + missing, "checkedAt": ledger.now_iso(now)}
     if changed + missing and (note := _drift_note(rule, tenant, env)):
         result["changedBy"] = note

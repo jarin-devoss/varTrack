@@ -152,7 +152,7 @@ def run_stage_etl(ctx: PayloadContext, datasource: str, tenant_id: str) -> ETLRe
 
     for file_path, content in raw_files:
         try:
-            # A file_path_map names an environment whatever the event is, so a database rule asks this first.
+            # A pull request's branch can be spelled like a mapped one, so a database rule asks this first.
             if schema_rule and (ctx.pr_number or ctx.tag):
                 what = "a pull request" if ctx.pr_number else "a tag"
                 result.unfed[file_path] = f"{what} never changes a database ({ctx.platform}/{datasource})"

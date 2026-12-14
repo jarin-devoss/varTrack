@@ -213,7 +213,7 @@ class OrchestratorMetrics:
         self._sink_write_duration_seconds = Histogram(
             "orch_sink_write_duration_seconds",
             "Write duration of one file, by sink, in seconds.",
-            ["sink", "sync_mode"],   # sink: mongo | redis | zookeeper | s3 | linux_server | configmap | helm
+            ["sink", "sync_mode"],   # sink: mongo | redis | zookeeper | s3 | linux_server | configmap | helm | sql
             buckets=[.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5],
             registry=self._registry,
         )

@@ -58,6 +58,15 @@ def test_a_schema_rule_is_refused_when_it_loads(option, value, why):
     assert refusal(rule(**{option: value}, datasource="mongo")) == ""
 
 
+@pytest.mark.parametrize("option, value", [("branch_as_env", True), ("file_path_map", {"production": "db.yaml"})])
+@pytest.mark.parametrize("datasource", [SCHEMA_DATASOURCE, "sql-orders"])
+def test_a_schema_rule_any_branch_could_feed_is_refused(option, value, datasource):
+    """Either one sends a push to any branch into the database; only branch_map names the branches."""
+    why = refusal(rule(datasource=datasource, **{option: value}))
+    assert "a push to any branch could change the database" in why and option in why
+    assert refusal(rule(datasource="mongo", **{option: value})) == ""
+
+
 def test_a_schema_rule_with_prune_and_self_heal_loads_on_mongo():
     assert refusal(rule(prune=True, self_heal=True)) == ""
 
@@ -89,10 +98,10 @@ CONTENT = "collections:\n  users:\n    indexes: {}\n    validator: {required: [e
 
 
 @pytest.mark.parametrize("pr, tag, what", [("7", None, "a pull request"), (None, "v1", "a tag")])
-def test_a_pull_request_or_tag_feeds_nothing_even_through_file_path_map(tmp_path, monkeypatch, pr, tag, what):
-    """A file_path_map names an environment whatever the event is, pr_as_env or not."""
+def test_a_pull_request_or_tag_feeds_nothing_even_from_a_mapped_branch_name(tmp_path, monkeypatch, pr, tag, what):
+    """A fork's pull request can come from a branch called main, which branch_map sends to production."""
     (tmp_path / "db.yaml.cue").write_text("{}\n")
-    mapped = rule(file_path_map={"production": "db.yaml"}, branch_map={})
+    mapped = rule()
     etl = sync(tmp_path, monkeypatch, CONTENT, mapped, pr=pr, tag=tag)
     assert etl.files == [] and etl.errors == []
     assert what in etl.unfed["db.yaml"]
