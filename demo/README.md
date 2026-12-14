@@ -1,10 +1,10 @@
 # The varTrack demo
 
 A varTrack you can push to. One command starts the whole product: a Git server (Gitea), MongoDB, ZooKeeper, Redis, S3,
-Vault, an SSH target, the gateway, the orchestrator, the watcher and the web UI. A `demo-seed` container then seeds it once:
+Vault, an SSH target, Postgres, the gateway, the orchestrator, the watcher and the web UI. A `demo-seed` container then seeds it once:
 a config repository with one file, `app-settings.yaml`, seven rules that read it (MongoDB twice, ZooKeeper, Redis twice, an SSH
 file and S3), and a first sync of six of them. The seventh is declared and **refused on purpose**: step 7 of the tour shows
-why, and fixes it.
+why, and fixes it. Two more rules keep a database's structure in Git, and wait for their files until step 9.
 
 It runs no test. The regression and the browser suite live in [`../e2e`](../e2e), which is a stack of its own: the two share no file.
 
@@ -13,7 +13,7 @@ It runs no test. The regression and the browser suite live in [`../e2e`](../e2e)
 - **Docker with Compose 2.20.0 or newer** (`docker compose version`). On Linux, install Docker's own packages or Docker Desktop for
   Linux: a distribution's `docker-compose` package is often the old Compose V1, which does not run this demo (`./run.sh` says so
   and stops). On Windows and macOS, Docker Desktop.
-- **About 2 GiB of memory** for the containers (1.2 GiB measured with every service up), more while the images build.
+- **About 2 GiB of memory** for the containers (1.6 GiB measured with every service up, after the tour), more while the images build.
 - **These ports free on the host:** 8080 (the web UI), 3000 (Gitea), 8000, 9090 and 9093 (the orchestrator), 5657 and 9092 (the
   gateway), 9091 (the watcher), 8200 (Vault), 9001 and 9002 (MinIO), 2222 (the SSH target). One that is taken stops that service from
   starting.
@@ -51,7 +51,8 @@ Four accounts exist, all with the password `VarTrack123`:
 | `demo-viewer` | can read the config repository: sees the rules, can dry-run, cannot sync |
 | `demo-outsider` | can read none of it (the config repository is private): sees no rule |
 
-Seven rules are declared in `config.cue`, all reading `app-settings.yaml` on `main` into an environment called `default`:
+Nine rules are declared in `config.cue`, all reading `main` into an environment called `default`. Seven read
+`app-settings.yaml`:
 
 | Rule | Writes to | Self-heal |
 |---|---|---|
@@ -63,6 +64,13 @@ Seven rules are declared in `config.cue`, all reading `app-settings.yaml` on `ma
 | `gitea/s3` | S3 (MinIO): the object `configs/default/config.json` in the bucket `vartrack` | off |
 | `gitea/redis-string` | Redis database 3, one string per key | **refused** until step 7 |
 
+The other two read a database's structure:
+
+| Rule | Reads | Writes to | Self-heal |
+|---|---|---|---|
+| `gitea/sql-shop` | `db/postgres.yaml` | the tables of the Postgres database `shop` | never |
+| `gitea/mongo-schema` | `db/mongo.yaml` | the indexes and validators of the MongoDB database `shop` | on |
+
 `gitea/redis-string` is in `config.cue` and not in the tenant's `bundle.json` (the `schemas` repository), which says what each rule
 reads: so it names no file to read, and the UI says so.
 
@@ -70,14 +78,15 @@ The watcher looks every 10 seconds and the UI re-reads a store after 2, so every
 
 ## The tour
 
-Nine short things to do. Each is something you do, then what you should see. The commands are for a shell in this folder
+Ten short things to do. Each is something you do, then what you should see. The commands are for a shell in this folder
 (`demo/`); a test runs every one of them on a fresh demo, so what is written here is what happens.
 
 ### 1. Sign in and look
 
 Open <http://localhost:8080> and sign in with Gitea as `demo-admin` (Gitea asks for consent the first time). The *Rules* page
-lists six rules, each with its `default` environment in sync with Git, and `gitea/redis-string` with a red *Refused* and the
-reason (step 7 is about it). Open one: *Environments* shows the desired state in Git next to the current state in the store, and
+lists six rules, each with its `default` environment in sync with Git, `gitea/redis-string` with a red *Refused* and the
+reason (step 7 is about it), and two database rules that have nothing to sync until step 9. Open one: *Environments* shows
+the desired state in Git next to the current state in the store, and
 *Keys* lists every key.
 
 ### 2. Change Git, and watch it sync
@@ -193,7 +202,40 @@ docker compose exec -T redis redis-cli -n 3 GET demo:redis-string:default:cache_
 Sign out and sign in as `demo-viewer`: the rules are there, *Dry run* works, and *Sync* is disabled with the reason beside it.
 Sign in as `demo-outsider`: the *Rules* page is empty, because that account can read none of the config repository.
 
-### 9. Start over
+### 9. A database's structure from Git
+
+A file of numbered migrations is a Postgres database's tables; a file of indexes and validators is a MongoDB database's.
+Push one of each:
+
+```sh tour
+API=http://localhost:3000/api/v1/repos/vartrack-demo/demo-configs/contents/db
+SQL=$(printf 'migrations:\n  "0001_init":\n    sql: CREATE TABLE users (id bigserial PRIMARY KEY, email varchar(255) NOT NULL UNIQUE);\n' | base64 | tr -d '\n')
+curl -s -u demo-admin:VarTrack123 -X POST -H 'Content-Type: application/json' \
+  -d "{\"message\":\"users table\",\"content\":\"$SQL\"}" "$API/postgres.yaml" > /dev/null
+MONGO=$(printf 'collections:\n  users:\n    indexes:\n      email_1: {keys: [{field: email, order: 1}], unique: true}\n' | base64 | tr -d '\n')
+curl -s -u demo-admin:VarTrack123 -X POST -H 'Content-Type: application/json' \
+  -d "{\"message\":\"users index\",\"content\":\"$MONGO\"}" "$API/mongo.yaml" > /dev/null
+```
+
+Within a few seconds the migration has run, and is recorded so that it never runs again, and the collection has its unique index:
+
+```sh tour
+docker compose exec -T postgres psql -U vartrack -d shop -At -c "SELECT id FROM vartrack_schema_history WHERE id <> '_fingerprint'"
+docker compose exec -T mongo mongosh shop --quiet --eval 'db.users.getIndexes().map(i => i.name).join()'
+```
+
+Drop the index by hand, as somebody might to get an import through. `gitea/mongo-schema` has self-heal on, so within the
+watcher's poll it is there again:
+
+```sh tour
+docker compose exec -T mongo mongosh shop --quiet --eval 'db.users.dropIndex("email_1")'
+```
+
+The Postgres rule has no self-heal: a migration is never run twice. A change to a table is a new migration in the file
+(`0002_add_phone`), one that was applied cannot be edited, and a `DROP` needs `destructive: true` beside it, where a
+reviewer sees it.
+
+### 10. Start over
 
 ```sh
 docker compose down -v

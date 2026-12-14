@@ -30,6 +30,25 @@ bundle: {
 	// under `data`, with its types and arrays. `mongo-file` stores the file as it parsed, in a collection of its own.
 	datasources: [
 		{
+			// A SQL database whose tables are kept in Git (step 9 of the tour). One datasource is one database.
+			sql: {
+				tag:      "shop"
+				engine:   "postgres"
+				host:     "postgres"
+				database: "shop"
+				username: "vartrack"
+				password: "VarTrack123"
+			}
+		},
+		{
+			// MongoDB whose indexes and validators are kept in Git: the rule names the database.
+			mongo: {
+				tag:             "schema"
+				endpoint:        "mongodb://mongo:27017"
+				update_strategy: "STRATEGY_SCHEMA"
+			}
+		},
+		{
 			mongo: {
 				tag:                            ""
 				endpoint:                       "mongodb://mongo:27017"
@@ -195,6 +214,29 @@ bundle: {
 			platform:   "gitea"
 			datasource: "s3"
 			repositories: ["vartrack-demo/demo-configs"]
+		},
+		// Step 9 of the tour: two databases whose structure is a file in Git. The files are not there until that step.
+		{
+			platform:   "gitea"
+			datasource: "sql-shop"
+			repositories: ["vartrack-demo/demo-configs"]
+			file_name: "db/postgres.yaml"
+			branch_map: {main: "default"}
+			schema_shape:      "nested"
+			strict_validation: true
+			schema_map: [{match: "db/postgres.yaml", schema: "db/sql-schema.cue"}]
+		},
+		{
+			platform:   "gitea"
+			datasource: "mongo-schema"
+			repositories: ["vartrack-demo/demo-configs"]
+			file_name: "db/mongo.yaml"
+			branch_map: {main: "default"}
+			destination_template: "shop"
+			schema_shape:      "nested"
+			strict_validation: true
+			self_heal:         true
+			schema_map: [{match: "db/mongo.yaml", schema: "db/mongo-schema.cue"}]
 		},
 	]
 
