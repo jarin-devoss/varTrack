@@ -766,6 +766,10 @@ def process_cli_sync_task(
 
         platform = str(rule_config.get("platform", ""))
 
+        from app.pipeline import schema_rules
+        if not revision and schema_rules.is_schema_rule(rule_config):
+            return fail(task_id, schema_rules.LOCAL_FILE_REFUSED, tenant_id=tenant_id)
+
         # A CLI sync names its environment: one the rule produces. There is no fallback to write to ("default" is only a
         # name a branch_map may give), so an environment nothing feeds is refused, in the engine's words.
         from app.pipeline import repo_scope

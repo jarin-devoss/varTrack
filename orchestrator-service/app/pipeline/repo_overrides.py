@@ -147,6 +147,14 @@ def apply_repo_overrides(ctx: "PayloadContext", tenant_id: str | None = None) ->
             sorted(blocked), ctx.repo_url,
         )
 
+    from app.pipeline import schema_rules
+    if schema_rules.is_schema_rule(ctx.rule_config):
+        locked = sorted(set(applicable) & schema_rules.REPO_LOCKED)
+        if locked:
+            logger.warning("repo_overrides: %s sets %s, which a repository may not set on a database-schema rule — "
+                           "ignored repo=%s", name, ", ".join(locked), ctx.repo_url)
+            applicable = {k: v for k, v in applicable.items() if k not in schema_rules.REPO_LOCKED}
+
     if not applicable:
         return ctx
 

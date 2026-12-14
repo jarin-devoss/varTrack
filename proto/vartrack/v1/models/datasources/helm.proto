@@ -33,7 +33,7 @@ message HelmValuesConfig {
   optional string chart_repo = 14 [(google.api.field_behavior) = OPTIONAL];
   bool env_as_namespace = 15 [(google.api.field_behavior) = OPTIONAL, (vartrack.v1.config) = {unused_reason: "the helm sink does not read it yet, so set in config.cue it has no effect"}];
   bool env_as_release_suffix = 16 [(google.api.field_behavior) = OPTIONAL, (vartrack.v1.config) = {unused_reason: "the helm sink does not read it yet, so set in config.cue it has no effect"}];
-  Strategy update_strategy = 17 [(buf.validate.field).enum.defined_only = true, (vartrack.v1.config) = {unused_reason: "the helm sink does not read it yet, so set in config.cue it has no effect"}];
+  Strategy update_strategy = 17 [(buf.validate.field).enum = {defined_only: true, not_in: [4]}, (vartrack.v1.config) = {unused_reason: "the helm sink does not read it yet, so set in config.cue it has no effect"}];
   UpgradeStrategy upgrade_strategy = 18 [
     (buf.validate.field).enum.defined_only = true,
     (google.api.field_behavior) = OPTIONAL

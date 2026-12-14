@@ -15,4 +15,6 @@ enum Strategy {
   // JSON, YAML, TOML and the other tree formats, flat for .env and .properties.
   // On S3 and a Linux server the document is the file itself, in its own format (or the one file_format names).
   STRATEGY_FILE        = 3;
+  // The file describes a database's structure, and changes to its data that run once. MongoDB and sql only.
+  STRATEGY_SCHEMA      = 4;
 }

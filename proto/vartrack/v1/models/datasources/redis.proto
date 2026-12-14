@@ -35,7 +35,7 @@ message RedisConfig {
     (buf.validate.field).string.min_len = 1,
     (google.api.field_behavior) = OPTIONAL, (vartrack.v1.config) = {unused_reason: "the redis sink does not read it yet, so set in config.cue it has no effect"}
   ];
-  Strategy update_strategy = 11 [(buf.validate.field).enum.defined_only = true, (vartrack.v1.config) = {unused_reason: "the redis sink does not read it yet, so set in config.cue it has no effect"}];
+  Strategy update_strategy = 11 [(buf.validate.field).enum = {defined_only: true, not_in: [4]}, (vartrack.v1.config) = {unused_reason: "the redis sink does not read it yet, so set in config.cue it has no effect"}];
 
   DataStructure data_structure = 12 [
     (buf.validate.field).enum.defined_only = true,

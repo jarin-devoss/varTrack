@@ -91,6 +91,9 @@ def take_schema_key(parsed, file_path: str):
     return None
 
 
+_UNCHECKED = "nothing reaches a database unchecked, and this file was not checked against its schema"
+
+
 def no_schema_reason(file_path: str, rule_config: dict) -> str:
     """Why a strict_validation rule fails a file that no schema checks, and how to fix it."""
     rule = f"{rule_config.get('platform', '?')}/{rule_config.get('datasource', '?')}"
@@ -112,7 +115,7 @@ def _record_metric(outcome: str, key_count: int = 0) -> None:
 
 
 def run_stage_etl(ctx: PayloadContext, datasource: str, tenant_id: str) -> ETLResult:
-    from app.pipeline import env_resolver, nested_schema, transformer
+    from app.pipeline import env_resolver, nested_schema, schema_rules, transformer
     from app.pipeline.env_slice import NoEnvironment, resolve_env_slice, detect_pattern
     from app.pipeline.validator import Validator, CUEValidationError, CUEUnavailable
     from app.pipeline.secret_resolver import effective_secrets, parse_secret_fields, resolve_secrets, mask_secrets
@@ -123,7 +126,8 @@ def run_stage_etl(ctx: PayloadContext, datasource: str, tenant_id: str) -> ETLRe
     rule_config     = ctx.rule_config
     root_key        = rule_config.get("root_key", _DEFAULT_ROOT_KEY)
     variables_map   = rule_config.get("variables_map", {})
-    strict_validate = rule_config.get("strict_validation", False)
+    schema_rule     = schema_rules.is_schema_rule(rule_config)
+    strict_validate = schema_rules.strict_of(rule_config)
     nested          = nested_schema.is_nested_shape(rule_config)
 
     raw_files: list[tuple[str, str]] = collect_files(
@@ -148,6 +152,13 @@ def run_stage_etl(ctx: PayloadContext, datasource: str, tenant_id: str) -> ETLRe
 
     for file_path, content in raw_files:
         try:
+            # A file_path_map names an environment whatever the event is, so a database rule asks this first.
+            if schema_rule and (ctx.pr_number or ctx.tag):
+                what = "a pull request" if ctx.pr_number else "a tag"
+                result.unfed[file_path] = f"{what} never changes a database ({ctx.platform}/{datasource})"
+                _record_metric("skipped")
+                continue
+
             # ── 3. Resolve environment ────────────────────────────────────────
             env = env_resolver.resolve(
                 branch=ctx.branch,
@@ -298,7 +309,7 @@ def run_stage_etl(ctx: PayloadContext, datasource: str, tenant_id: str) -> ETLRe
             validation_error  = ""
             if _schema_path is None:
                 validation_status = "none"
-                if strict_validate and choice.source == "none":
+                if schema_rule or (strict_validate and choice.source == "none"):
                     # strict_validation says every file is checked; "none" in schema_map is the way to say not.
                     result.errors.append(file_path)
                     result.error_reasons[file_path] = no_schema_reason(file_path, rule_config)
@@ -325,6 +336,11 @@ def run_stage_etl(ctx: PayloadContext, datasource: str, tenant_id: str) -> ETLRe
                         result.error_reasons[file_path] = f"strict_validation: {ve}"
                         continue
                     validation_status = "none" if isinstance(ve, CUEUnavailable) else "warn"
+
+            if schema_rule and validation_status != "ok":
+                result.errors.append(file_path)
+                result.error_reasons[file_path] = _UNCHECKED
+                continue
 
             secret_keys = frozenset(_secret_fields)
             if nested:
@@ -380,7 +396,7 @@ def run_stage_etl_content(
     Runs the same parse → extract → slice → flatten → secret-resolve →
     validate pipeline as run_stage_etl, but for a single file.
     """
-    from app.pipeline import nested_schema, transformer
+    from app.pipeline import nested_schema, schema_rules, transformer
     from app.pipeline.env_slice import NoEnvironment, resolve_env_slice, detect_pattern
     from app.pipeline.validator import Validator, CUEValidationError, CUEUnavailable
     from app.pipeline.secret_resolver import effective_secrets, parse_secret_fields, resolve_secrets, mask_secrets
@@ -391,7 +407,8 @@ def run_stage_etl_content(
     rule_config     = ctx.rule_config
     root_key        = rule_config.get("root_key", _DEFAULT_ROOT_KEY)
     variables_map   = rule_config.get("variables_map", {})
-    strict_validate = rule_config.get("strict_validation", False)
+    schema_rule     = schema_rules.is_schema_rule(rule_config)
+    strict_validate = schema_rules.strict_of(rule_config)
     nested          = nested_schema.is_nested_shape(rule_config)
 
     # The tenant's schemas, as for a webhook sync — a CLI push is validated too.
@@ -489,7 +506,7 @@ def run_stage_etl_content(
         validation_error  = ""
         if _schema_path is None:
             validation_status = "none"
-            if strict_validate and choice.source == "none":
+            if schema_rule or (strict_validate and choice.source == "none"):
                 result.errors.append(file_path)
                 result.error_reasons[file_path] = no_schema_reason(file_path, rule_config)
                 return result
@@ -512,6 +529,11 @@ def run_stage_etl_content(
                     result.error_reasons[file_path] = f"strict_validation: {exc}"
                     return result
                 validation_status = "none" if isinstance(exc, CUEUnavailable) else "warn"
+
+        if schema_rule and validation_status != "ok":
+            result.errors.append(file_path)
+            result.error_reasons[file_path] = _UNCHECKED
+            return result
 
         secret_keys = frozenset(_secret_fields)
         if nested:

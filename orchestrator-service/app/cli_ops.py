@@ -148,7 +148,7 @@ def validate_content(
     import json
 
     from app.parsers.loader import format_as, load_as
-    from app.pipeline import nested_schema, transformer
+    from app.pipeline import nested_schema, schema_rules, transformer
     from app.pipeline.schema_utils import AmbiguousRule, rule_config_for_datasource
     from app.pipeline.stage_etl import _DEFAULT_ROOT_KEY, no_schema_reason, take_schema_key
     from app.pipeline.validator import CUEValidationError, Validator
@@ -204,7 +204,7 @@ def validate_content(
     if choice.note:
         messages = messages + [choice.note]
     if choice.path is None:
-        if rule.get("strict_validation") and choice.source == "none":
+        if schema_rules.is_schema_rule(rule) or (rule.get("strict_validation") and choice.source == "none"):
             return "failed", messages + [no_schema_reason(file_path, rule)], len(flat)
         why = "mapped to \"none\"" if choice.source != "none" else f"no schema for {name} in tenant {tenant_id!r}"
         return "none", messages + [f"{why}; nothing was checked"], len(flat)
