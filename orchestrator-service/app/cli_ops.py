@@ -147,8 +147,8 @@ def validate_content(
     """
     import json
 
-    from app.parsers.loader import load_as
-    from app.pipeline import transformer
+    from app.parsers.loader import format_as, load_as
+    from app.pipeline import nested_schema, transformer
     from app.pipeline.schema_utils import AmbiguousRule, rule_config_for_datasource
     from app.pipeline.stage_etl import _DEFAULT_ROOT_KEY, no_schema_reason, take_schema_key
     from app.pipeline.validator import CUEValidationError, Validator
@@ -182,10 +182,11 @@ def validate_content(
             return "failed", [f"root_key {root_key!r} not found in {file_path}"], 0
 
     structured = isinstance(parsed, (dict, list))
+    nested = nested_schema.is_nested_shape(rule)     # as a sync: the schema sees the file's own names
     flat = transformer.transform(
         content=json.dumps(parsed) if structured else content,
         file_path=file_path,
-        variables_map=rule.get("variables_map", {}),
+        variables_map={} if nested else rule.get("variables_map", {}),
         env="",
         root_key="",
         parsed=parsed if structured else None,
@@ -210,8 +211,16 @@ def validate_content(
     if not validator._is_cue_available():
         return "none", messages + ["the cue binary is not installed on the orchestrator; nothing was checked"], len(flat)
     try:
-        validator.validate(flat_data=flat, file_name=name, strict=True, schema_path=choice.path,
-                           own=transformer.own_forms(parsed if structured else None, flat, rule.get("variables_map", {})))
+        if nested:
+            tree = nested_schema.tree_of(parsed, flat, format_as(content, file_path, fmt) == "kv")
+            validator.nested_marks(choice.path, tree)       # a @secret with no key fails a sync, so it fails here
+            validator.validate(flat_data=flat, file_name=file_path, strict=True, schema_path=choice.path, tree=tree)
+        else:
+            validator.validate(flat_data=flat, file_name=name, strict=True, schema_path=choice.path,
+                               own=transformer.own_forms(parsed if structured else None, flat,
+                                                         rule.get("variables_map", {})))
+    except (nested_schema.AnnotationError, ValueError) as exc:
+        return "failed", messages + [f"schema {choice.name} ({choice.source}): {exc}"], len(flat)
     except CUEValidationError as exc:
         return "failed", messages + [f"schema {choice.name} ({choice.source}): {exc}"], len(flat)
     return "ok", messages + [f"checked against schema {choice.name} ({choice.source})"], len(flat)
