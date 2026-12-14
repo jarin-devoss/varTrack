@@ -43,6 +43,7 @@ import logging
 import threading
 from typing import Any, Iterable, Optional
 
+from app.pipeline import schema_rules
 from app.pipeline.nested_schema import shape_problem
 from app.pipeline.renamed_options import with_current_names
 from app.pipeline.rule_options import ADMIN_ONLY, MERGEABLE, TENANT_SETTABLE  # noqa: F401 — read from rule.proto's annotations
@@ -236,9 +237,10 @@ def refusal(rule: dict, siblings: Iterable[dict] = ()) -> str:
     mode = sync_mode_problem(rule["sync_mode"]) if "sync_mode" in rule else ""
     apply = apply_commit_problem(rule["apply_commit"]) if "apply_commit" in rule else ""
     shape = shape_problem(rule.get("schema_shape"))
+    structure = schema_rules.problem(rule)
     values = _values_file_refusal(rule)
     git = _git_refusal(rule, siblings)
-    others = [f"{name}: {why}" for why in (mode, apply, shape, values, git) if why]
+    others = [f"{name}: {why}" for why in (mode, apply, shape, structure, values, git) if why]
     return "; ".join(([placement] if placement else []) + others)
 
 

@@ -1,0 +1,75 @@
+"""
+app/pipeline/schema_rules.py
+────────────────────────────
+A rule whose datasource is given a database's structure (``update_strategy: STRATEGY_SCHEMA`` on MongoDB, and every
+``sql`` datasource): its files say which indexes and tables there are, and which changes to the data run once.
+
+A wrong write to a config store is put right by the next one; a dropped column is not. So such a rule is held to more:
+
+  * every file is checked by a schema and has to pass it (``strict_validation`` is on, whatever a layer says);
+  * a pull request or a tag never changes a database;
+  * the file is applied as it is written: no ``variables_map`` renames after the check;
+  * a repository's ``vartrack.json`` cannot change where a change comes from, or how it is checked (REPO_LOCKED);
+  * ``vt sync`` of a local file is refused: a change comes from Git.
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+SCHEMA_STRATEGY = "STRATEGY_SCHEMA"
+
+# The kinds that can be given a structure. The protos refuse STRATEGY_SCHEMA on any other (not_in).
+_KINDS = ("mongo", "sql")
+
+# What a repository's vartrack.json may not change on such a rule. It is read at the pushed commit, so with these a
+# branch nobody reviewed could name itself production, or turn the check off.
+REPO_LOCKED = frozenset({
+    "branch_map", "file_path_map", "branch_as_env", "pr_as_env", "tag_as_env",
+    "variables_map", "schema_shape", "strict_validation",
+})
+
+LOCAL_FILE_REFUSED = ("a database schema is synced from Git only: push the change, or use Sync of a Git commit in the "
+                      "web UI (vt sync --revision)")
+
+
+def is_schema_rule(rule_config: Optional[dict], datasource: str = "") -> bool:
+    """Whether the rule's datasource is given a database's structure rather than config values."""
+    from app.pipeline.sinks.settings import for_rule, kind_of
+
+    rule = rule_config or {}
+    name = datasource or str(rule.get("datasource") or "")
+    kind = kind_of(name)
+    if kind not in _KINDS:
+        return False
+    if kind == "sql":
+        return True
+    try:
+        return for_rule(rule, name).get("update_strategy") == SCHEMA_STRATEGY
+    except Exception:
+        return False        # settings that cannot be read fail the sync with their own error, when the sink is opened
+
+
+def strict_of(rule_config: Optional[dict]) -> bool:
+    """strict_validation as the rule runs: always on for a database's structure."""
+    return bool((rule_config or {}).get("strict_validation")) or is_schema_rule(rule_config)
+
+
+def problem(rule: dict) -> str:
+    """Why a database-structure *rule* (as its layers build it) is refused, or ""."""
+    if not is_schema_rule(rule):
+        return ""
+    from app.pipeline.sinks.settings import kind_of
+    from app.tasks.payload import extract_prune_config
+
+    found = []
+    environments = [key for key in ("pr_as_env", "tag_as_env") if rule.get(key)]
+    if environments:
+        found.append(f"a pull request or a tag never changes a database: remove {' and '.join(environments)}")
+    if rule.get("variables_map"):
+        found.append("a schema file is applied as it is written: remove variables_map")
+    if kind_of(str(rule.get("datasource") or "")) == "sql":
+        if extract_prune_config(rule).enabled:
+            found.append("prune does not apply to a sql rule: a table is dropped only by a migration")
+        if rule.get("self_heal"):
+            found.append("self_heal does not apply to a sql rule: drift is reported, and a migration is never run again")
+    return "; ".join(found)
