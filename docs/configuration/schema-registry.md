@@ -266,13 +266,30 @@ features:
   dark_mode: maybe
 ```
 
-Keys the schema does not name are allowed. To reject them, wrap the schema in `close({ … })`:
+Keys the schema does not name are allowed. `close({ … })` does not change that here: the schema and the data are two files to `cue vet`, and a struct closed at the top of one does not refuse what the other adds. To reject other keys, say so with a pattern that matches every key the schema does not name, optional ones included:
 
-```cue notest
-close({
-  "app.name":      string & !=""
-  "database.host": string & !=""
-})
+```cue schema
+"app.name":            string & !=""
+"database.host":       string & !=""
+"features.dark_mode"?: bool
+
+[!~"^(app\\.name|database\\.host|features\\.dark_mode)$"]: error("unknown key")
+```
+
+```yaml data
+app:
+  name: checkout
+database:
+  host: db.internal
+```
+
+```yaml data fails
+# expect: "database.hots": unknown key
+app:
+  name: checkout
+database:
+  host: db.internal
+  hots: db.internal
 ```
 
 A field can also carry [`@secret()` and `@logger()`](annotations.md).
