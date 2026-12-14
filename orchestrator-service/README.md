@@ -10,6 +10,8 @@ gateway-service (gRPC) ──► Celery task queue ──► ETL pipeline ──
                                                                    ConfigMap
                                                                    Helm
                                                                    Linux server
+                                                                   Git repository
+                                                                   SQL database
 ```
 
 ---
@@ -75,7 +77,7 @@ Controls the storage path, collection name, or key prefix in every sink. Placeho
 
 | Sink | Controls | Template → Resolved |
 |---|---|---|
-| `mongo` | Collection name | `"{env}-config"` → `production-config` |
+| `mongo` | Collection name (database name with `STRATEGY_SCHEMA`) | `"{env}-config"` → `production-config` |
 | `zookeeper` | znode root path | `"/{tenant}/{env}"` → `/acme/pr-42` |
 | `redis` | Key prefix | `"{env}:cfg"` → `production:cfg` |
 | `s3` | S3 key prefix | `"{tenant}/{env}/"` → `acme/production/` |
@@ -283,6 +285,8 @@ orchestrator-service/
 │   │       ├── configmap.py    # Kubernetes ConfigMap sink
 │   │       ├── helm.py         # Helm values sink
 │   │       ├── linux_server.py # SSH file sink
+│   │       ├── mongo_schema.py # MongoDB indexes, validators and data migrations
+│   │       ├── sql.py          # Postgres and MySQL migrations
 │   │       └── key_formatter.py# {tenant}/{env} placeholder resolution
 │   ├── parsers/                # YAML / JSON / TOML / .env / HCL / XML / INI
 │   ├── tasks/                  # Celery task definitions

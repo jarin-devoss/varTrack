@@ -1,0 +1,192 @@
+# SQL Sink
+
+A Postgres or MySQL 8 database's tables, kept in Git as numbered migrations. A sync runs the migrations the database has not run yet, in the order of their names, and records each one in a history table. A migration that ran is never run again.
+
+The sink changes a database's structure. It does not store config values. Start with [A database's schema from Git](../guides/database-schema.md) if this is your first one.
+
+---
+
+## Configuration
+
+One datasource is one database.
+
+```cue
+datasources: [{
+  sql: {
+    tag:      "orders"                         // → "sql-orders"
+    engine:   "postgres"                       // or "mysql"
+    host:     "db.example.com"
+    database: "orders"
+    username: "vartrack"
+    password: "secret"                         // or a Vault reference
+    ssl:      true
+    ssl_ca_path: "/etc/ssl/db-ca.pem"
+  }
+}]
+```
+
+```cue
+rules: [{
+  platform:   "github"
+  datasource: "sql-orders"
+  repositories: ["acme/orders"]
+  file_name:  "db/schema.yaml"
+  branch_map: {main: "production"}
+  schema_shape: "nested"
+}]
+```
+
+| Setting | Default | What it is |
+|---|---|---|
+| `engine` | required | `postgres` or `mysql` |
+| `host`, `database`, `username` | required | |
+| `port` | 5432 or 3306 | |
+| `password` | none | A string, `{value}`, `{file}` or `{ref}`. Never logged |
+| `ssl` | `false` | Connect over TLS, and check the server's certificate and name |
+| `ssl_ca_path` | the system's CAs | The CA that signed the server's certificate. Implies `ssl` |
+| `ssl_allow_invalid_certificates` | `false` | Encrypt, and check neither the certificate nor the name |
+| `connect_timeout_ms` | 10 s | How long to wait to reach the server |
+| `statement_timeout` | 240 s | How long one migration may run. Keep it below 300 s, where the worker stops a task |
+| `lock_timeout` | 10 s | How long to wait for another sync of the database, and for a table's lock |
+| `history_table` | `vartrack_schema_history` | The table that records the migrations that ran |
+| `schema_fingerprint` | `true` | Report a change made to the tables by hand ([Drift](#drift)) |
+
+`update_strategy` can only be `STRATEGY_SCHEMA`, which is what it is when unset.
+
+**Connect to the database itself**, not through a pooler in transaction mode (PgBouncer's `pool_mode = transaction`): the sync's lock and its time limits belong to one session.
+
+**Give the user rights only on the databases a rule may change.** It needs what the migrations need, and the right to create the history table.
+
+---
+
+## The file
+
+```yaml
+migrations:
+  "0001_init":
+    sql: CREATE TABLE users (id bigserial PRIMARY KEY, email varchar(255) NOT NULL UNIQUE);
+  "0002_add_phone":
+    sql: ALTER TABLE users ADD COLUMN phone varchar(32);
+  "0003_phone_index":
+    sql: CREATE INDEX CONCURRENTLY users_phone ON users (phone);
+    transaction: false
+  "0004_drop_legacy":
+    sql: DROP TABLE legacy_orders;
+    destructive: true
+```
+
+A migration is named with four digits, an underscore and lower-case words (`0002_add_phone`). The name is its identity in the database, so it has to be unique across every file that writes to that database.
+
+| Key | |
+|---|---|
+| `sql` | required |
+| `transaction` | Postgres only. `false` for a statement Postgres refuses inside a transaction, such as `CREATE INDEX CONCURRENTLY`. The migration then holds one statement |
+| `destructive` | The author's statement that this drops or empties something. The [schema](#the-schema) checks it; the sink does not read the SQL to decide |
+
+---
+
+## The schema
+
+Every file is checked by a CUE schema and has to pass it: `strict_validation` is always on for this sink. Put the schema in the [schema repository](../configuration/schema-registry.md), as `schema.yaml.cue` for a file named `schema.yaml`, or name it with `schema_map`.
+
+This one refuses `DROP`, `TRUNCATE` and `DELETE FROM` unless the migration says `destructive: true`, so a reviewer sees it on the pull request:
+
+```cue schema nested
+migrations: [string]: #Migration
+migrations: [!~"^[0-9]{4}_[a-z0-9_]+$"]: error("a migration is named like 0001_add_users")
+[!~"^migrations$"]: error("unknown key")
+
+#Migration: {
+	sql:         string & !=""
+	destructive: *false | bool
+	transaction: *true | bool
+	if !destructive {
+		sql: !~"(?i)\\b(drop|truncate)\\b|\\bdelete\\s+from\\b"
+	}
+}
+```
+
+```yaml data
+migrations:
+  "0001_init":
+    sql: CREATE TABLE users (id bigserial PRIMARY KEY);
+  "0002_drop_legacy":
+    sql: DROP TABLE legacy_orders;
+    destructive: true
+```
+
+```yaml data fails
+# expect: 0002_drop_legacy
+migrations:
+  "0002_drop_legacy":
+    sql: DROP TABLE legacy_orders;
+```
+
+```yaml data fails
+# expect: transacton
+migrations:
+  "0001_init":
+    sql: CREATE TABLE users (id bigserial PRIMARY KEY);
+    transacton: false
+```
+
+The check is a pattern over the text, not a SQL parser: it catches the common statements, not every way to lose data. Your own schema can be stricter.
+
+---
+
+## What a sync does
+
+1. Takes a lock on the database, so two syncs never run at once. A second one waits `lock_timeout`, then is retried later.
+2. Creates the history table when there is none.
+3. Compares the file with the table:
+
+| The migration is | Then |
+|---|---|
+| not in the table | it runs, in name order |
+| in the table, same SQL | nothing |
+| in the table, different SQL | the file **fails** and nothing runs: write the change as a new migration |
+| in the table, removed from the file | reported, and left applied |
+
+4. Runs each pending migration and records it.
+
+**Postgres** runs a migration and records it in one transaction, so a failed one leaves nothing. A migration may not say `BEGIN` or `COMMIT` itself.
+
+**MySQL** commits each schema statement by itself, so a migration holds **one statement**; a second one is refused before anything runs. That also refuses a trigger or a procedure with a `BEGIN … END` body.
+
+**A migration that fails stops the file.** The ones before it stay applied and recorded, and the result says where it stopped: `applied 2 of 4, failed at 0003_phone_index: …`. Nothing is rolled back and no later sync undoes it. The file is not retried until a new commit or **Sync**; a lost connection or a lock held by something else is retried.
+
+The **history table** holds `id`, `sha256`, `sql_text`, `commit_sha`, `applied_at`, `duration_ms`, `rule` and `file`. Its row `_fingerprint` is the sink's own.
+
+### A statement that ran and was not recorded
+
+A MySQL migration, or a Postgres one with `transaction: false`, is recorded after its statement ran. A worker that dies between the two leaves the change without its row, and the next sync fails with the database's own error (`table already exists`). Look at the database, then either undo the change by hand and **Sync** again, or insert the row yourself: `sha256` is the SHA-256 of the migration's `sql`, exactly as the YAML gives it.
+
+A failed `CREATE INDEX CONCURRENTLY` can also leave an invalid index, which you drop by hand before trying again.
+
+---
+
+## Dry run
+
+A dry run lists the migrations that would run and what would stop them, and changes nothing. Use **Dry run** in the web UI, or:
+
+```bash
+vt sync --revision main --datasource sql-orders --env production --dry-run
+```
+
+`vt sync --file` is refused for a database: a change comes from Git.
+
+---
+
+## Drift
+
+The history table is compared with the file: a migration in Git that the database has not run shows as out of sync.
+
+A change made to a table **by hand** is not in the history. After each sync that applies something, the sink keeps a fingerprint of the tables, columns and indexes, and reports `the tables were changed outside varTrack since the last sync` when they no longer match it. It only reports: `self_heal` is refused for this sink. The report stays until a new migration is applied, or until you delete the `_fingerprint` row and **Sync**.
+
+Set `schema_fingerprint: false` for a database whose tables something else also manages.
+
+---
+
+## What a rule may not set
+
+A wrong config value is put right by the next sync. A dropped column is not, so the rule is refused, with the reason, when it sets `branch_as_env`, `file_path_map`, `pr_as_env`, `tag_as_env`, `variables_map`, `prune`, `self_heal` or `destination_template`. A `@secret()` value in the file fails it: a migration is recorded, and compared, by its text. A repository's `vartrack.json` cannot change [which branch changes which database](../configuration/per-repo-overrides.md#rules-that-change-a-database).

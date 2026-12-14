@@ -7,3 +7,5 @@ paramiko
 pymongo
 redis
 requests
+psycopg[binary]
+pymysql

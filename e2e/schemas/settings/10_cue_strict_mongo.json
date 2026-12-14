@@ -17,6 +17,10 @@
     "update_strategy": "STRATEGY_KEY_VALUE",
     "destination_template": "cue-strict-test",
     "strict_validation": true,
+    "schema_shape": "nested",
+    "schema_map": [
+      {"match": "app-settings.yaml", "schema": "nested/app-settings.cue"}
+    ],
     "branch_map": {
       "main": "default"
     }

@@ -1,6 +1,6 @@
 # MongoDB Sink
 
-varTrack writes config values to MongoDB. The datasource's `update_strategy` picks the shape: **document** (one nested document per file, the default), **key-value** (one document per key), or **file** (one document per file, in the shape the file parsed to).
+varTrack writes config values to MongoDB. The datasource's `update_strategy` picks the shape: **document** (one nested document per file, the default), **key-value** (one document per key), or **file** (one document per file, in the shape the file parsed to). A fourth, [`STRATEGY_SCHEMA`](#strategy_schema-indexes-validators-and-data-migrations), does not store values: it keeps a database's indexes and validators in Git.
 
 ---
 
@@ -127,6 +127,136 @@ With either document strategy, every sync replaces the file's document, so keys 
 `STRATEGY_DOCUMENT` and `STRATEGY_FILE` write a file as its document plus the removal of the documents of another shape it replaces (after an `update_strategy` change). On a **replica set or a sharded cluster** those two operations are one session transaction, so a failure leaves the file as it was. Transactions need MongoDB 4.4 or later (an `env_as_collection` collection is created inside the transaction).
 
 A **standalone** server has no transactions: varTrack asks the server once, on the first write, and logs that it falls back. There the document is replaced in one `replace_one`, and a sync that fails after writing a file puts it back from the snapshot it took before (see [A sync failed](../operations/troubleshooting.md#a-sync-failed)). `STRATEGY_KEY_VALUE` writes one document per key with one `bulk_write` and is not wrapped in a transaction: it is not atomic across keys.
+
+---
+
+## `STRATEGY_SCHEMA`: indexes, validators and data migrations
+
+The file says which indexes and validators a database has, and which changes to its data run once. Start with [A database's schema from Git](../guides/database-schema.md): it says what such a rule may not do.
+
+```cue
+datasources: [{
+  mongo: {
+    tag:             "orders-schema"
+    endpoint:        "mongodb://mongo:27017"
+    update_strategy: "STRATEGY_SCHEMA"
+  }
+}]
+```
+
+```cue
+rules: [{
+  platform:             "github"
+  datasource:           "mongo-orders-schema"
+  repositories: ["acme/orders"]
+  file_name:            "db/schema.yaml"
+  branch_map: {main: "production"}
+  destination_template: "orders_{env}"        // the database; unset, the datasource's `database`
+  schema_shape:         "nested"
+  self_heal:            true
+}]
+```
+
+The datasource needs no `collection`: the file names the collections.
+
+### The file
+
+```yaml
+collections:
+  users:
+    indexes:
+      email_1: {keys: [{field: email, order: 1}], unique: true}
+    validator:
+      required: [email]
+      properties: {email: {bsonType: string}}
+migrations:
+  "0001_backfill_phone":
+    collection: users
+    filter: {phone: {$exists: false}}
+    update: {$set: {phone: null}}
+```
+
+| Part | Keys |
+|---|---|
+| an index | `keys` (a list of `{field, order}`, the order 1 or -1), `unique`, `sparse`, `expire_after_seconds`, `force` |
+| a validator | `required`, `properties`: they become the collection's `$jsonSchema` |
+| a migration | `collection`, `filter`, `update` (`$set`, `$unset`, `$inc`, `$rename`); named like `0001_backfill_phone` |
+
+Names of collections and indexes hold no dots. A `filter` or an `update` may not run JavaScript (`$where`, `$function`, `$accumulator`), and a date written in one is text, so it does not match a date field. A file that declares only empty sections is skipped like any empty file.
+
+### The schema file
+
+Every file is checked by a CUE schema and has to pass it (`schema.yaml.cue` in the [schema repository](../configuration/schema-registry.md) for `schema.yaml`):
+
+```cue schema nested
+collections?: [string]: #Collection
+collections?: [!~"^[a-z][a-z0-9_]*$"]: error("a collection is named in lower case")
+migrations?: [string]: #Migration
+migrations?: [!~"^[0-9]{4}_[a-z0-9_]+$"]: error("a migration is named like 0001_backfill_phone")
+[!~"^(collections|migrations)$"]: error("unknown key")
+
+#Collection: {
+	indexes?: [string]: #Index
+	validator?: {
+		required?: [...string]
+		properties?: [string]: bsonType: #BsonType | [...#BsonType]
+	}
+}
+
+#Index: {
+	keys: [_, ...] & [...{field: string & !="", order: 1 | -1}]
+	unique?:               bool
+	sparse?:               bool
+	expire_after_seconds?: int & >=60
+	force?:                bool
+}
+
+#Migration: {
+	collection: string
+	filter: {...}
+	update: close({$set?: {...}, $unset?: {...}, $inc?: {...}, $rename?: {...}})
+}
+
+#BsonType: "string" | "int" | "long" | "double" | "bool" | "date" | "objectId" | "array" | "object" | "null"
+```
+
+```yaml data
+collections:
+  users:
+    indexes:
+      email_1: {keys: [{field: email, order: 1}], unique: true}
+    validator:
+      required: [email]
+      properties: {email: {bsonType: string}}
+migrations:
+  "0001_backfill_phone":
+    collection: users
+    filter: {phone: {$exists: false}}
+    update: {$set: {phone: null}}
+```
+
+```yaml data fails
+# expect: uniqe
+collections:
+  users:
+    indexes:
+      email_1: {keys: [{field: email, order: 1}], uniqe: true}
+```
+
+### What a sync does
+
+1. Creates the collections and indexes that are missing, and changes a validator that differs. A collection the file gives no `validator` keeps the one it has.
+2. **Rebuilds a changed index only when the file says `force: true` on it**, because a rebuild can block writes on a large collection. Without it the sync fails, names the index and changes nothing. An index made by hand with `partialFilterExpression`, `collation` or `hidden`, which the file cannot say, counts as changed, and a rebuild drops that option.
+3. Runs the data migrations that have not run, in the order of their names, each with one `updateMany`, and records them in the `_vartrack_migrations` collection. One that was applied and then edited fails the file.
+4. With `prune`, drops the indexes the file does not name (`prune.protection` patterns keep some). Without it they are reported. **A collection is never dropped.**
+
+Let one file own a collection: with `prune`, an index another file declares on it is an index this file does not.
+
+A sync that fails takes back the indexes and validators it changed. A data migration that ran stays run and recorded. One may run for 240 seconds. `$set`, `$unset` and `$rename` leave the same result when run twice; a migration with `$inc` runs with its record in one transaction on a replica set. A standalone server has no transactions, so there it is recorded as `started` first: if the sync is interrupted, the next one fails and asks you to check the data.
+
+### Dry run and drift
+
+A dry run lists what would be created, changed, run and dropped, and changes nothing. The keys of the file are compared with what the database holds, so a dropped index or a changed validator is out of sync. With `self_heal`, indexes and validators are put back. A data migration is never run again.
 
 ---
 

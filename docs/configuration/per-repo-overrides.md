@@ -111,6 +111,12 @@ A key the `config.cue` rule lists under `force` cannot be overridden either: `fo
 
 ---
 
+## Rules that change a database
+
+On a rule that keeps a [database's structure](../guides/database-schema.md) (a `sql` datasource, or MongoDB with `STRATEGY_SCHEMA`), `vartrack.json` also cannot set `branch_map`, `file_path_map`, `branch_as_env`, `pr_as_env`, `tag_as_env`, `variables_map`, `schema_shape` or `strict_validation`. The file is read at the pushed commit, so with these a branch nobody reviewed could call itself production, or turn the check off. They are ignored, with a warning in the log. Only `config.cue` and `bundle.json` say which branch changes which database.
+
+---
+
 ## Interaction with the schema registry
 
 `vartrack.json` has **no effect** on CUE schema validation. The schema used to validate your config file is always sourced from the tenant's schema registry (configured in `config.cue` under `schema_registry`). Per-repo overrides cannot change which schema is applied or bypass validation.

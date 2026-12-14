@@ -79,7 +79,8 @@ It works alongside whatever deploys your services: VarTrack only keeps their run
 ## Features
 
 ### Sync
-- **8 sink types** — MongoDB, Redis, ZooKeeper, S3, Kubernetes ConfigMap, Helm, Linux server (SSH), and a Git repository that Argo CD or Terraform reads
+- **9 sink types** — MongoDB, Redis, ZooKeeper, S3, Kubernetes ConfigMap, Helm, Linux server (SSH), a Git repository that Argo CD or Terraform reads, and SQL databases (Postgres, MySQL)
+- **[Database schema from Git](docs/guides/database-schema.md)** — SQL migrations, and MongoDB indexes and validators, reviewed in a pull request and applied on merge
 - **7 config formats** — YAML, JSON, TOML, .env, INI, HCL, XML — format auto-detected from file extension
 - **Multi-sink fan-out** — one push writes to multiple sinks in parallel from one rule set
 - **Sync strategies** — `AUTO` (by file size), `GIT_UPSERT_ALL` (write every key) and `GIT_SMART_REPAIR` (write only what differs from what the sink holds)
