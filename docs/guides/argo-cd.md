@@ -93,3 +93,32 @@ Argo CD.
 
 [The full demo](full-demo.md#argo-cd-deploys-what-vartrack-commits) runs all of this on k3s, with an `ApplicationSet`
 over a chart kept in the deploy repository.
+
+---
+
+## From a registry instead
+
+Argo CD can also read an OCI artifact: give the [OCI sink](../sinks/oci.md) the rule, and point an `Application` at the
+repository.
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: checkout
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: oci://ghcr.io/acme/checkout-config
+    targetRevision: production        # a tag, or a digest such as sha256:...
+    path: config
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: checkout
+```
+
+- **`targetRevision`** is the moving tag of the environment, or a digest to pin a sync.
+- **`path`** is varTrack's `base_path` and `destination_template` inside the artifact.
+- **The registry's login** is a repository of type `oci` in Argo CD, with the user name and token of a registry
+  account that may pull.

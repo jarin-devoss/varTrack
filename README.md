@@ -1,6 +1,6 @@
 # varTrack
 
-**GitOps-native configuration sync.** Push a file to Git — VarTrack writes it to MongoDB, Redis, ZooKeeper, S3, ConfigMaps, Helm, a Linux server, or another Git repository automatically. If someone edits the database directly, VarTrack detects it and restores the correct state.
+**GitOps-native configuration sync.** Push a file to Git — VarTrack writes it to MongoDB, Redis, ZooKeeper, S3, ConfigMaps, Helm, a Linux server, another Git repository, or an OCI registry automatically. If someone edits the database directly, VarTrack detects it and restores the correct state.
 
 [![CI](https://github.com/jarin-devoss/varTrack/actions/workflows/ci.yml/badge.svg)](https://github.com/jarin-devoss/varTrack/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/jarin-devoss/varTrack/branch/main/graph/badge.svg)](https://codecov.io/gh/jarin-devoss/varTrack)
@@ -79,7 +79,7 @@ It works alongside whatever deploys your services: VarTrack only keeps their run
 ## Features
 
 ### Sync
-- **9 sink types** — MongoDB, Redis, ZooKeeper, S3, Kubernetes ConfigMap, Helm, Linux server (SSH), a Git repository that Argo CD or Terraform reads, and SQL databases (Postgres, MySQL)
+- **10 sink types** — MongoDB, Redis, ZooKeeper, S3, Kubernetes ConfigMap, Helm, Linux server (SSH), a Git repository that Argo CD or Terraform reads, an OCI registry that Flux or Argo CD pulls, and SQL databases (Postgres, MySQL)
 - **[Database schema from Git](docs/guides/database-schema.md)** — SQL migrations, and MongoDB indexes and validators, reviewed in a pull request and applied on merge
 - **7 config formats** — YAML, JSON, TOML, .env, INI, HCL, XML — format auto-detected from file extension
 - **Multi-sink fan-out** — one push writes to multiple sinks in parallel from one rule set

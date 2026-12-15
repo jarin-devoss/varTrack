@@ -16,6 +16,7 @@ A sink is a datasource that varTrack writes config values into. One push can fan
 | [Helm](helm.md) | Helm values files, chart config driven by Git |
 | [Linux Server](linux-server.md) | Write config files directly to remote servers via SSH |
 | [Git repository](git.md) | Commit files that Argo CD, Terraform pipelines and other GitOps tools read |
+| [OCI registry](oci.md) | Push files as one artifact that Flux and Argo CD pull, named by its digest |
 | [SQL databases](sql.md) | A Postgres or MySQL database's tables, as migrations kept in Git (structure, not config values) |
 
 ---
