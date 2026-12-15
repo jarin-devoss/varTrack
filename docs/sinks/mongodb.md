@@ -335,6 +335,8 @@ A sync that fails takes back the indexes and validators it changed. A data migra
 
 A dry run lists what would be created, changed, run and dropped, and changes nothing. The keys of the file are compared with what the database holds, so a dropped index or a changed validator is out of sync. With `self_heal`, indexes and validators are put back. A data migration is never run again.
 
+An index someone made in a collection the file names, and the file does not, is shown as an *unmanaged* row of the drift view, named `users.email_unique`, with the reason `index is in the database and not in the file`. It is shown and not counted as drift; `prune` drops it. `drift_ignore: ["users.tmp_*"]` shows the ones that match as *ignored*, as it does for a SQL database's tables.
+
 ---
 
 ## Per-environment collections

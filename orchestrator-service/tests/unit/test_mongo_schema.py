@@ -480,6 +480,24 @@ def test_a_dropped_index_and_a_changed_validator_read_as_drift():
     assert live["collections.users.indexes.seen_1.keys.0.field"] == "seen_at"
 
 
+def test_an_index_made_by_hand_in_a_collection_the_file_names_is_unmanaged():
+    sink = _sink()
+    data = _data()
+    _sync(sink, data)
+    keys = list(transformer._flatten(data))
+    assert sink.unmanaged("production", keys) == []
+    _db(sink)["users"].indexes["email_unique"] = dict(_db(sink)["users"].indexes["email_1"])
+    assert sink.unmanaged("production", keys) == [
+        ("users.email_unique", "index is in the database and not in the file")]
+
+
+def test_a_collection_the_file_does_not_name_is_not_looked_at():
+    sink = _sink()
+    _sync(sink)
+    assert sink.unmanaged("production", ["migrations.0001_a.spec"]) == []
+    assert sink.unmanaged("production") == []
+
+
 def test_force_is_not_compared_with_the_database():
     sink = _sink()
     data = _data()

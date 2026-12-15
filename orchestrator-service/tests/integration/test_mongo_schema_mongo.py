@@ -279,3 +279,15 @@ def test_a_validator_changed_by_hand_is_drift_until_the_next_sync(server, reposi
     assert "change the validator of users from db/users.cue" in _sync(sink, data)["note"]
     assert sink.read_values(flat, "mongo", "production") == flat
     sink.close()
+
+
+def test_an_index_made_by_hand_is_named_and_the_next_sync_keeps_it_without_prune(server, repository):
+    _kind, url, name, db = server
+    sink = _sink(url, name)
+    data = _data()
+    _sync(sink, data)
+    keys = list(transformer._flatten(data))
+    assert sink.unmanaged("production", keys) == []
+    db["users"].create_index([("nickname", 1)], name="nickname_1")
+    assert sink.unmanaged("production", keys) == [("users.nickname_1", "index is in the database and not in the file")]
+    sink.close()

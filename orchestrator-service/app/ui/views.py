@@ -12,6 +12,7 @@ import logging
 import os
 import threading
 import time
+from collections.abc import Collection
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -194,7 +195,7 @@ def _read_current(rule: dict, tenant: str, env: str, keys: list[str]) -> tuple[d
             pass
 
 
-def _unmanaged(rule: dict, tenant: str, env: str) -> list[tuple[str, str]]:
+def _unmanaged(rule: dict, tenant: str, env: str, keys: Collection[str] = ()) -> list[tuple[str, str]]:
     """What the sink found that no key of Git speaks of, to show and not count (BaseSink.unmanaged)."""
     from app.pipeline.sinks import create_sink, sink_class
     from app.pipeline.sinks.base import BaseSink
@@ -206,7 +207,7 @@ def _unmanaged(rule: dict, tenant: str, env: str) -> list[tuple[str, str]]:
     try:
         sink = create_sink(datasource=datasource, rule_config=rule, tenant_id=tenant)
         try:
-            return sink.unmanaged(env)
+            return sink.unmanaged(env, keys)
         finally:
             sink.close()
     except Exception:
@@ -436,7 +437,7 @@ def _compare_now(rule: dict, tenant: str, record: dict, cache_key: tuple) -> dic
                 })
         if gone:
             ledger.settle_let_go(tenant=tenant, datasource=str(rule.get("datasource", "")), env=env, gone=gone)
-        for name, reason in _unmanaged(rule, tenant, env):
+        for name, reason in _unmanaged(rule, tenant, env, list(desired)):
             # drift_ignore names these too: a table an application makes itself is shown, and not reported.
             keys.append({"key": name, "liveValue": reason, "secret": False, "protected": False,
                          "state": "ignored" if any(fnmatch.fnmatch(name, p) for p in ignore) else "unmanaged",

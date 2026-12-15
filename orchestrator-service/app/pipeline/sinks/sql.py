@@ -717,7 +717,7 @@ class SqlSink(BaseSink):
             out[key] = records[parts[1]]["sql"] if parts[2] == "sql" else UNREADABLE
         return out
 
-    def unmanaged(self, env: str) -> list[tuple[str, str]]:
+    def unmanaged(self, env: str, keys: Collection[str] = ()) -> list[tuple[str, str]]:
         if not self._fingerprints:
             return []
         db = self._for(env)
