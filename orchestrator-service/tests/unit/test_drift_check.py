@@ -94,3 +94,16 @@ def test_an_environment_no_branch_feeds_any_more_is_not_compared_or_called_drift
     assert (status, drifted) == ("in_sync", [])
     assert message == "1 environment match Git"
 
+
+
+def test_the_unmanaged_look_is_given_the_keys_git_holds():
+    seen = []
+
+    def unmanaged(rule, tenant, env, keys):
+        seen.append(sorted(keys))
+        return []
+
+    with (patch.object(views, "_read_current", return_value=({"A": "1", "B": "2", "TOKEN": "s"}, None)),
+          patch.object(views, "_unmanaged", side_effect=unmanaged)):
+        views._compare_now({"datasource": "redis"}, "default", RECORD, ("default", "redis", "production"))
+    assert seen == [["A", "B", "TOKEN"]]

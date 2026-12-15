@@ -667,6 +667,23 @@ class MongoSchemaSink(BaseSink):
         except Exception as exc:
             return self._read_failed(exc, "MongoSchemaSink.read_values")
 
+    def unmanaged(self, env: str, keys: Collection[str] = ()) -> list[tuple[str, str]]:
+        """The indexes of the collections the file names that it does not: (collection.index, why)."""
+        wanted: dict[str, set[str]] = {}
+        for parts in (k.split(".") for k in keys):
+            if parts[0] == "collections" and len(parts) > 1:
+                wanted.setdefault(parts[1], set())
+                if len(parts) > 3 and parts[2] == "indexes":
+                    wanted[parts[1]].add(parts[3])
+        if not wanted:
+            return []
+        db = self._database(env)
+        found: list[tuple[str, str]] = []
+        for name in sorted(_collections(db, list(wanted))):
+            for index in sorted(set(_live_indexes(db[name])) - wanted[name]):
+                found.append((f"{name}.{index}", "index is in the database and not in the file"))
+        return found
+
     def _matches(self, validator: dict, schema: str) -> bool:
         """Whether *validator* is what the schema at *schema* converts to now."""
         try:
