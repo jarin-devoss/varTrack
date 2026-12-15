@@ -1,0 +1,57 @@
+syntax = "proto3";
+
+package vartrack.v1;
+
+import "vartrack/v1/utils/secret_ref.proto";
+import "buf/validate/validate.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/duration.proto";
+
+// An OCI registry varTrack pushes the files of a rule's environment to, as one artifact, for tools that read a
+// registry (Flux's OCIRepository, an Argo CD source with an oci:// repoURL). Every setting is the datasource's: a rule
+// chooses only the folder under base_path (destination_template) and the format (file_format). See docs/sinks/oci.md.
+message OciConfig {
+  // Resolved name: "oci-{tag}" if set, otherwise "oci".
+  optional string tag = 1 [(google.api.field_behavior) = OPTIONAL];
+
+  // The repository pushed to, as registry/path (ghcr.io/acme/checkout-config): no scheme, no user name. "{env}" and
+  // "{tenant}" are the environment and the tenant.
+  string repository = 2 [
+    (buf.validate.field).string.min_len = 1,
+    (google.api.field_behavior) = REQUIRED
+  ];
+
+  // The tag a cluster follows. "{env}" and "{tenant}" may be used. Left out, "{env}".
+  optional string tag_template = 3 [(google.api.field_behavior) = OPTIONAL];
+
+  // Also tag every artifact "<tag>-<12 hex of the commit>", a tag varTrack never moves. Left out, true.
+  optional bool immutable_tag = 4 [(google.api.field_behavior) = OPTIONAL];
+
+  // The folder inside the artifact nothing is written outside of. A rule's destination_template is under it.
+  optional string base_path = 5 [(google.api.field_behavior) = OPTIONAL];
+
+  // The user name the registry knows, or the one a token is used with. Left out, the push is anonymous.
+  optional string username = 6 [(google.api.field_behavior) = OPTIONAL];
+
+  // A credential: a plain string, {value}, {file} or {ref}, like every other password in the bundle. Often a token.
+  optional SecretRef password = 7 [(google.api.field_behavior) = OPTIONAL];
+
+  // Annotations added to every manifest. The org.opencontainers.* and io.vartrack.* names are varTrack's.
+  map<string, string> annotations = 8 [
+    (buf.validate.field).cel = {
+      id: "oci.annotations.not_reserved"
+      message: "annotation names starting with org.opencontainers. or io.vartrack. are varTrack's"
+      expression: "this.all(k, !k.startsWith('org.opencontainers.') && !k.startsWith('io.vartrack.'))"
+    },
+    (google.api.field_behavior) = OPTIONAL
+  ];
+
+  // Allow plain http://, and do not check the registry's certificate. For a local registry only.
+  bool insecure = 9 [(google.api.field_behavior) = OPTIONAL];
+
+  // The longest one registry call may take, and the time a call that is tried again may take in all. Left out, 60 s.
+  google.protobuf.Duration timeout = 10 [
+    (buf.validate.field).duration.gte = {seconds: 1},
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}

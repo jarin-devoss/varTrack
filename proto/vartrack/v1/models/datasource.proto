@@ -11,6 +11,7 @@ import "vartrack/v1/models/datasources/helm.proto";
 import "vartrack/v1/models/datasources/linux_server.proto";
 import "vartrack/v1/models/datasources/sql.proto";
 import "vartrack/v1/models/datasources/git.proto";
+import "vartrack/v1/models/datasources/oci.proto";
 import "buf/validate/validate.proto";
 
 message DataSource {
@@ -26,6 +27,7 @@ message DataSource {
     LinuxServerConfig linux_server = 7;
     GitConfig         git          = 9;
     SqlConfig         sql          = 10;
+    OciConfig         oci          = 11;
   }
 
   reserved 8;
