@@ -1,0 +1,21 @@
+[
+  {
+    "platform": "gitea",
+    "datasource": "oci-config",
+    "repo_url": "http://gitea:3000/vartrack-demo/demo-configs.git",
+    "repositories": [
+      "vartrack-demo/demo-configs"
+    ],
+    "file_name": "e2e-oci/settings.yaml",
+    "branch_map": {
+      "e2e-oci-live": "e2e-live",
+      "e2e-oci-next": "e2e-next"
+    },
+    "destination_template": "checkout/{env}",
+    "schema_map": [
+      {"match": "e2e-oci/**", "schema": "oci/settings.cue"}
+    ],
+    "sync_mode": "SYNC_MODE_GIT_UPSERT_ALL",
+    "prune": true
+  }
+]
