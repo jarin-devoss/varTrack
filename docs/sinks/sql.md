@@ -160,7 +160,7 @@ The check is a pattern over the text, not a SQL parser: it catches the common st
 
 **A migration that fails stops the file.** The ones before it stay applied and recorded, and the result says where it stopped: `applied 2 of 4, failed at 0003_phone_index: …`. Nothing is rolled back and no later sync undoes it. The file is not retried until a new commit or **Sync**; a lost connection or a lock held by something else is retried.
 
-The **history table** holds `id`, `sha256`, `sql_text`, `commit_sha`, `applied_at`, `duration_ms`, `rule` and `file`. Its row `_fingerprint` is the sink's own.
+The **history table** holds `id`, `sha256`, `sql_text`, `commit_sha`, `applied_at`, `duration_ms`, `rule`, `file`, `how` and `seen_sha256`. `how` says how the row came to be (`ran` for a migration varTrack ran); `seen_sha256` is not used yet. A history table made by an older version gets the two columns at its next sync, inside the lock, and its old rows read as `ran`. Its row `_fingerprint` is the sink's own.
 
 ### A statement that ran and was not recorded
 
@@ -186,7 +186,20 @@ vt sync --revision main --datasource sql-orders --env production --dry-run
 
 The history table is compared with the file: a migration in Git that the database has not run shows as out of sync.
 
-A change made to a table **by hand** is not in the history. After each sync that applies something, the sink keeps a fingerprint of the tables, columns and indexes, and reports `the tables were changed outside varTrack since the last sync` when they no longer match it. It only reports: `self_heal` is refused for this sink. The report stays until a new migration is applied, or until you delete the `_fingerprint` row and **Sync**.
+A change made to a table **by hand** is not in the history. After each sync that applies something, the sink keeps the **shape** of the database in the `_fingerprint` row: its base tables, their columns (type, `NULL`, default), their indexes and their constraints. Views are not in it, nor are the tables an extension made. A sync that finds the database different from that shape names **each object**:
+
+| Name | Reason |
+|---|---|
+| `users.nickname` | `column added outside varTrack` |
+| `users.email` | `column changed outside varTrack: varchar(255) → text` |
+| `orders_created` | `index dropped outside varTrack` |
+| `users_phone` | `index is not valid` (a `CREATE INDEX CONCURRENTLY` that failed leaves one) |
+| `orders.orders_user` | `constraint dropped outside varTrack` |
+| `audit` | `table added outside varTrack` |
+
+A report holds the first 50 objects and then says `and N more`. The web UI shows each as an *unmanaged* row of the rule's drift view, and `drift_ignore` matches these names: `drift_ignore: ["users.tmp_*"]` shows a table your application makes itself as *ignored*. A table that was added or dropped is one row, not one for each of its columns.
+
+It only reports: `self_heal` is refused for this sink. The report stays until a new migration is applied, or until you delete the `_fingerprint` row and **Sync**. The first sync after an upgrade from a version that kept only a hash stores the shape and reports nothing, since the old hash cannot be compared with it.
 
 Set `schema_fingerprint: false` for a database whose tables something else also manages.
 

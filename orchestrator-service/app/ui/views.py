@@ -437,8 +437,10 @@ def _compare_now(rule: dict, tenant: str, record: dict, cache_key: tuple) -> dic
         if gone:
             ledger.settle_let_go(tenant=tenant, datasource=str(rule.get("datasource", "")), env=env, gone=gone)
         for name, reason in _unmanaged(rule, tenant, env):
+            # drift_ignore names these too: a table an application makes itself is shown, and not reported.
             keys.append({"key": name, "liveValue": reason, "secret": False, "protected": False,
-                         "state": "unmanaged", "sourceFile": "", "reason": reason})
+                         "state": "ignored" if any(fnmatch.fnmatch(name, p) for p in ignore) else "unmanaged",
+                         "sourceFile": "", "reason": reason})
     result = {"error": error, "keys": keys, "differs": changed + missing, "checkedAt": ledger.now_iso(now)}
     if changed + missing and (note := _drift_note(rule, tenant, env)):
         result["changedBy"] = note
