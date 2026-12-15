@@ -112,7 +112,7 @@ curl -s -u demo-admin:VarTrack123 -X PUT -H 'Content-Type: application/json' \
 
 See it in each store, one command per rule: the two MongoDB documents (`gitea/mongo` keeps the file's values nested in one
 document, `gitea/mongo-file` keeps the file as it parsed), a znode, a Redis hash field, a line of the file on the SSH target, and
-the object in S3:
+the object in S3, and the file inside the OCI artifact (the registry is published on localhost):
 
 ```sh tour
 docker compose exec -T mongo mongosh vartrack --quiet --eval 'db.variables.findOne({_vt_env: "default"}).data.cache.ttl_seconds'
@@ -121,6 +121,7 @@ docker compose exec -T zookeeper zkCli.sh -server localhost:2181 get /demo/defau
 docker compose exec -T redis redis-cli -n 2 HGET demo:redis-hash:default:vartrack cache.ttl_seconds
 docker compose exec -T linux-target grep ttl_seconds /tmp/vartrack/default.env
 docker compose run --rm --no-deps -T --entrypoint aws minio-init --endpoint-url http://minio:9002 s3 cp s3://vartrack/configs/default/config.json -
+curl -s -H 'Accept: application/vnd.oci.image.manifest.v1+json' http://localhost:5000/v2/vartrack/demo-config/manifests/default | sed -n 's/.*"layers":\[{"digest":"\([^"]*\)".*/\1/p' | xargs -I{} curl -s http://localhost:5000/v2/vartrack/demo-config/blobs/{} | tar -xzO config/app-settings.yaml | grep ttl_seconds
 ```
 
 ### 3. Drift, healed
