@@ -47,6 +47,28 @@ The reference may sit **inside** the value. An HCL string keeps its quotes, so `
 3. Write to sink — Vault value arrives, not the path string
 ```
 
+### In a nested schema
+
+With [`schema_shape: "nested"`](schema-registry.md#nested-schemas) a field's key is where it sits, so the annotation goes on a field **spelled out from the top of the schema**:
+
+```cue schema nested
+#Database: {
+	host:     string & !=""
+	password: string & !=""
+}
+
+database: #Database
+database: password: _ @secret() @logger()
+```
+
+```yaml data
+database:
+  host: db.internal
+  password: "@secret(secret/myapp/db#password)"
+```
+
+A secret needs a fixed path, so `@secret()` is refused (the file fails, with or without `strict_validation`) inside a definition, a pattern (`[string]: …`), a list, a condition or a loop, on a struct, and when a field would get it through a reference to another field. `@logger()` in those places logs nothing. The vault key is the file's own name (`database.password`), even when [`variables_map`](rule-options.md#variables_map) renames the key afterwards; in a flat schema it is the renamed one, so check it when you switch a rule.
+
 ### Dry-run behaviour
 
 In dry-run mode, `@secret` fields are **masked as `***`** in the report. The real value is fetched from Vault but never returned to the caller.

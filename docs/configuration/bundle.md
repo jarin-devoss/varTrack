@@ -287,7 +287,7 @@ tenants: [
 | `name` | Letters, digits, `-` and `_`, starting with a letter or digit, up to 63 characters. |
 | `repositories` | `owner/name` patterns. A push is the tenant of the repository it came from; no repository may belong to two tenants. |
 | `schema_repo` | The tenant's schema repository (`platform`, `repo`, `branch`, `token`). A push to it refreshes this tenant and no other, and it is read with this tenant's own `token`. |
-| `destinations` | What the tenant may write, per datasource: `datasource` and glob `paths`. Two tenants may not both be allowed one destination of a datasource. |
+| `destinations` | What the tenant may write, per datasource: `datasource` and glob `paths`. Two tenants may not both be allowed one destination of a datasource. For a MongoDB `STRATEGY_SCHEMA` datasource the pattern matches database names; for `sql`, `host:port/database` (the engine's name in place of a port left unset). |
 | `presets` / `presets_token` | Repositories, besides the tenant's own and its schema repository, its presets may be read from, and the credential for them. |
 
 A rule's `tenants` lists the tenants whose `bundle.json` may layer it; once tenants are declared, each name in it must be one of them. A rule that lists none belongs to the declared tenant whose `repositories` it covers (else `default`). A push that no declared tenant owns is refused (`403` on the HTTP route, `PERMISSION_DENIED` over gRPC), and a tenant named in a header or a grant is checked against the repository the push came from, never used in its place.

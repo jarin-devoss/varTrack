@@ -239,6 +239,35 @@ bundle: {
 			}
 		},
 		{
+			// Suite 31: database schemas from Git. A sql datasource is one database.
+			sql: {
+				tag:      "pg"
+				engine:   "postgres"
+				host:     "postgres"
+				database: "e2e_schema"
+				username: "vartrack"
+				password: "VarTrack123"
+			}
+		},
+		{
+			sql: {
+				tag:      "mysql"
+				engine:   "mysql"
+				host:     "mysql"
+				database: "e2e_schema"
+				username: "vartrack"
+				password: "VarTrack123"
+			}
+		},
+		{
+			// The file says which indexes and validators the database has; the rule names the database.
+			mongo: {
+				tag:             "schema"
+				endpoint:        "mongodb://mongo:27017"
+				update_strategy: "STRATEGY_SCHEMA"
+			}
+		},
+		{
 			// Celery broker + gateway nonce store + watcher state store.
 			// DB 0 is used for tasks and ephemeral state.
 			redis: {
@@ -352,6 +381,39 @@ bundle: {
 			file_name:            "e2e-git/settings.yaml"
 			branch_map: {"e2e-git-live": "e2e-live", "e2e-git-next": "e2e-next"}
 			destination_template: "checkout/{env}"
+		},
+		// Suite 31's rules: a branch of their own, which no other suite pushes to.
+		{
+			platform:   "gitea"
+			datasource: "sql-pg"
+			repositories: ["vartrack-demo/demo-configs"]
+			file_name: "e2e-db/postgres.yaml"
+			branch_map: {"e2e-db": "live"}
+			schema_shape:      "nested"
+			strict_validation: true
+			schema_map: [{match: "e2e-db/postgres.yaml", schema: "db/sql-schema.cue"}]
+		},
+		{
+			platform:   "gitea"
+			datasource: "sql-mysql"
+			repositories: ["vartrack-demo/demo-configs"]
+			file_name: "e2e-db/mysql.yaml"
+			branch_map: {"e2e-db": "live"}
+			schema_shape:      "nested"
+			strict_validation: true
+			schema_map: [{match: "e2e-db/mysql.yaml", schema: "db/sql-schema.cue"}]
+		},
+		{
+			platform:   "gitea"
+			datasource: "mongo-schema"
+			repositories: ["vartrack-demo/demo-configs"]
+			file_name: "e2e-db/mongo.yaml"
+			branch_map: {"e2e-db": "live"}
+			destination_template: "e2e_schema_{env}"
+			schema_shape:      "nested"
+			strict_validation: true
+			self_heal:         true
+			schema_map: [{match: "e2e-db/mongo.yaml", schema: "db/mongo-schema.cue"}]
 		},
 	]
 

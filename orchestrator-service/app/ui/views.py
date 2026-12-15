@@ -21,7 +21,7 @@ from app.ui import ledger
 
 logger = logging.getLogger(__name__)
 
-SINK_TYPES = ("mongo", "redis", "zookeeper", "s3", "configmap", "helm", "linux_server", "git")
+SINK_TYPES = ("mongo", "redis", "zookeeper", "s3", "configmap", "helm", "linux_server", "git", "sql")
 
 # A comparison is answered from the cache for this long; after that the cached
 # one is still answered at once while the sink is read again in the background
@@ -125,6 +125,7 @@ NOT_SHOWN_IN_UI: dict[str, str] = {
     "strict_validation": "an ETL detail; a rejected file shows on its task",
     "schema_map": "an ETL detail; each file of a task shows which schema checked it",
     "schema_from_file": "an ETL detail; each file of a task shows which schema checked it",
+    "schema_shape": "an ETL detail; a rejected file shows on its task",
     "branch": "which branch the periodic heal compares; the page lists the branches of the branch map",
     "repo_url": "where the rule's files are cloned from; the page lists the repositories",
     "key_format": "a sink's layout choice; the page shows the keys as written",
@@ -193,6 +194,26 @@ def _read_current(rule: dict, tenant: str, env: str, keys: list[str]) -> tuple[d
             pass
 
 
+def _unmanaged(rule: dict, tenant: str, env: str) -> list[tuple[str, str]]:
+    """What the sink found that no key of Git speaks of, to show and not count (BaseSink.unmanaged)."""
+    from app.pipeline.sinks import create_sink, sink_class
+    from app.pipeline.sinks.base import BaseSink
+
+    datasource = rule.get("datasource", "")
+    cls = sink_class(datasource)
+    if cls is None or cls.unmanaged is BaseSink.unmanaged:
+        return []
+    try:
+        sink = create_sink(datasource=datasource, rule_config=rule, tenant_id=tenant)
+        try:
+            return sink.unmanaged(env)
+        finally:
+            sink.close()
+    except Exception:
+        logger.debug("unmanaged state of %s/%s not read", datasource, env, exc_info=True)
+        return []
+
+
 def _drift_note(rule: dict, tenant: str, env: str) -> str:
     """What the sink adds about a difference found in *env*, such as who made it (BaseSink.drift_note); "" for a
     sink that says nothing, or one that cannot be asked."""
@@ -221,6 +242,24 @@ _VALUE_LIMIT = 200            # characters of a value shown
 def _shown(value: Any) -> str:
     text = str(value)
     return text if len(text) <= _VALUE_LIMIT else text[:_VALUE_LIMIT] + "…"
+
+
+def schema_plan(rule: dict, tenant: str, env: str, data: Any, file_path: str) -> dict[str, Any]:
+    """would_change for a database's structure: what a sync would create, change, run and drop. The same shape, so
+    the report shows it: "added" lists the steps, "problems" why a sync would fail."""
+    from app.pipeline.sinks import create_sink
+
+    sink: Any = create_sink(datasource=rule.get("datasource", ""), rule_config=rule, tenant_id=tenant)
+    try:
+        planned = sink.plan(data, env, file_path)
+    finally:
+        sink.close()
+    steps = planned["plan"] + [f"would fail: {p}" for p in planned["problems"]]
+    return {
+        "added": steps[:WOULD_CHANGE_LIMIT], "addedCount": len(steps),
+        "changed": [], "changedCount": 0, "unchanged": planned["unchanged"], "secrets": 0,
+        **planned,
+    }
 
 
 def would_change(rule: dict, tenant: str, env: str, desired: dict[str, str],
@@ -397,6 +436,9 @@ def _compare_now(rule: dict, tenant: str, record: dict, cache_key: tuple) -> dic
                 })
         if gone:
             ledger.settle_let_go(tenant=tenant, datasource=str(rule.get("datasource", "")), env=env, gone=gone)
+        for name, reason in _unmanaged(rule, tenant, env):
+            keys.append({"key": name, "liveValue": reason, "secret": False, "protected": False,
+                         "state": "unmanaged", "sourceFile": "", "reason": reason})
     result = {"error": error, "keys": keys, "differs": changed + missing, "checkedAt": ledger.now_iso(now)}
     if changed + missing and (note := _drift_note(rule, tenant, env)):
         result["changedBy"] = note

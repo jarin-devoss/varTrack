@@ -104,6 +104,96 @@ database:
 
 A schema checks the data as the sink receives it, not the file as written: after [`root_key`](rule-options.md#root_key) is taken out, the [environment slice](../concepts/environment-resolution.md) is picked, the data is flattened to dotted keys, [`variables_map`](rule-options.md#variables_map) renames are applied and [`@secret()`](annotations.md#secret) values are read.
 
+A rule can show the schema the file as it is written instead, with [`schema_shape: "nested"`](#nested-schemas).
+
+### Nested schemas
+
+With [`schema_shape`](rule-options.md#schema_shape)`: "nested"`, a schema is written in the file's own shape. It is checked before the file is flattened and renamed:
+
+```text
+flat:    parse → root_key → environment slice → flatten → variables_map → @secret → CUE → sink
+nested:  parse → root_key → environment slice → @secret → CUE → flatten → variables_map → sink
+```
+
+The setting can be in any layer, like `strict_validation`, and [`vt validate`](../cli/index.md#vt-validate) follows it. What the sink receives is the same either way.
+
+```cue schema nested
+#Database: {
+	host: string & !=""
+	port: int & >=1 & <=65535
+}
+
+database: #Database
+log?: level?: "debug" | "info" | "warn" | "error"
+
+// Nothing else at the top of the file.
+[!~"^(database|log)$"]: error("unknown key")
+```
+
+```yaml data
+database:
+  host: db.internal
+  port: 5432
+log:
+  level: info
+```
+
+An error names the path and the value as written:
+
+```yaml data fails
+# expect: database.port = "55x" in app.yaml
+database:
+  host: db.internal
+  port: 55x
+```
+
+A definition such as `#Database` is closed: a key it does not name is refused.
+
+```yaml data fails
+# expect: database.hots: field not allowed
+database:
+  host: db.internal
+  port: 5432
+  hots: db.internal
+```
+
+The top of the file is not closed, which is what the last line of the schema does:
+
+```yaml data fails
+# expect: databse: unknown key
+database:
+  host: db.internal
+  port: 5432
+databse:
+  host: db.internal
+```
+
+**Names that must have a form** take two lines. A pattern alone, `[=~"^[a-z]+$"]: #User`, checks the keys that match and lets every other key through unchecked. Say what every key holds, then refuse the names that do not match:
+
+```cue schema nested
+#User: {role: "admin" | "reader"}
+
+users?: [string]: #User
+users?: [!~"^[a-z]+$"]: error("unknown key")
+```
+
+```yaml data
+users:
+  ada: {role: admin}
+```
+
+```yaml data fails
+# expect: users.Ada_1: unknown key
+users:
+  Ada_1: {role: admin}
+```
+
+What differs from a flat schema:
+
+- **`variables_map` renames are not what the schema sees.** It checks the file's own names; the renames are applied after.
+- **A `.env` or `.properties` file is nested by its dots**: `database.host=x` is `database: host: "x"`. A key that is both a value and a parent (`log=on` next to `log.level=info`) has no nested form, and the file fails, naming the key.
+- **`@secret()` and `@logger()` go on a field spelled out from the top of the schema**: see [Annotations](annotations.md#in-a-nested-schema).
+
 ### Numbers and booleans
 
 A schema says `int`, `float`, `number` or `bool` for a value, and a range (`int & >=1024 & <=65535`), and the check holds however the file wrote it. Each value is shown to the schema as **the file wrote it, next to the other form it can be read as**:
@@ -266,13 +356,30 @@ features:
   dark_mode: maybe
 ```
 
-Keys the schema does not name are allowed. To reject them, wrap the schema in `close({ … })`:
+Keys the schema does not name are allowed. (In a [nested schema](#nested-schemas) a definition is closed by itself.) `close({ … })` does not change that here: the schema and the data are two files to `cue vet`, and a struct closed at the top of one does not refuse what the other adds. To reject other keys, say so with a pattern that matches every key the schema does not name, optional ones included:
 
-```cue notest
-close({
-  "app.name":      string & !=""
-  "database.host": string & !=""
-})
+```cue schema
+"app.name":            string & !=""
+"database.host":       string & !=""
+"features.dark_mode"?: bool
+
+[!~"^(app\\.name|database\\.host|features\\.dark_mode)$"]: error("unknown key")
+```
+
+```yaml data
+app:
+  name: checkout
+database:
+  host: db.internal
+```
+
+```yaml data fails
+# expect: "database.hots": unknown key
+app:
+  name: checkout
+database:
+  host: db.internal
+  hots: db.internal
 ```
 
 A field can also carry [`@secret()` and `@logger()`](annotations.md).

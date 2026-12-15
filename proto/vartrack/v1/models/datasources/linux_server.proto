@@ -42,7 +42,7 @@ message LinuxServerConfig {
   bool env_as_path = 8 [(google.api.field_behavior) = OPTIONAL];
   optional string base_directory = 9 [(google.api.field_behavior) = OPTIONAL];
   // STRATEGY_FILE writes each file as a file, in its own format (see rule.proto file_format); any other value writes the flat keys.
-  Strategy update_strategy = 10 [(buf.validate.field).enum.defined_only = true];
+  Strategy update_strategy = 10 [(buf.validate.field).enum = {defined_only: true, not_in: [4]}];
   string file_mode = 11 [
     (buf.validate.field).string.pattern = "^0[0-7]{3}$",
     (google.api.field_behavior) = OPTIONAL

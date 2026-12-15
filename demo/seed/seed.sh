@@ -122,7 +122,8 @@ ready() {
     echo -e "  Gitea    → http://localhost:3000   ${GITEA_USER} / ${GITEA_PASS}  (the config repository is ${GITEA_ORG}/${CONFIG_REPO})"
     echo -e "  Accounts → demo-admin (everything), demo-writer (pushes, not to main), demo-viewer (reads, dry runs),"
     echo -e "             demo-outsider (sees nothing). Every password is VarTrack123."
-    echo -e "  Rules    → six sync; gitea/redis-string is refused on purpose (step 7 of the tour)."
+    echo -e "  Rules    → six sync; gitea/redis-string is refused on purpose (step 7 of the tour); two database rules"
+    echo -e "             wait for their files (step 9)."
     echo -e "  Next     → demo/README.md: the tour, and how to stop and reset it."
 }
 
@@ -178,6 +179,10 @@ push_file "$CONFIG_REPO" "app-settings.yaml" "$CONFIG_B64" "Add app settings" \
 
 step "Pushing schema: bundle.json → $SCHEMA_REPO"
 BUNDLE_B64=$(base64 -w 0 /demo/schemas/bundle.json)
+for name in db/sql-schema.cue db/mongo-schema.cue; do
+    push_file "$SCHEMA_REPO" "$name" "$(base64 -w 0 "/demo/schemas/cue/$name")" "Add $name" \
+        || { err "$name was not pushed"; exit 1; }
+done
 push_file "$SCHEMA_REPO" "bundle.json" "$BUNDLE_B64" "Add bundle.json" \
     && ok "bundle.json pushed" || warn "File push returned non-200 (may still work)"
 
@@ -263,7 +268,8 @@ done
 
 # ── PHASE 4: Webhooks, so a push to the config repository syncs it ───────────
 banner "PHASE 4: Webhooks"
-for datasource in $DATASOURCES; do
+# The database rules have nothing to sync yet: their files come with step 9 of the tour.
+for datasource in $DATASOURCES sql-shop mongo-schema; do
     url="${GATEWAY}/webhooks/${datasource}"
     hook="{\"type\":\"gitea\",\"active\":true,\"events\":[\"push\"],\"config\":{\"url\":\"${url}\",\"content_type\":\"json\"}}"
     if gitea_api POST "/repos/${GITEA_ORG}/${CONFIG_REPO}/hooks" -d "$hook" >/dev/null; then

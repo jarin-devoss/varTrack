@@ -1,0 +1,521 @@
+"""
+The MongoDB schema sink (STRATEGY_SCHEMA), against a database kept in memory: what a sync creates, changes, rebuilds,
+runs and drops, and what it takes back. tests/integration/test_mongo_schema_mongo.py runs the same against MongoDB.
+"""
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+import yaml
+
+from app import config_validator
+from app.pipeline import datasource_settings, push_attempts, transformer
+from app.pipeline.stage_sync import place_of
+from app.pipeline.sinks import create_sink
+from app.pipeline.sinks.base import Unreadable
+from app.pipeline.sinks.mongo import MongoSink
+from app.pipeline.sinks.mongo_schema import (
+    HISTORY, DataMigrationsAreNotUndone, MongoSchemaSink, SchemaFileError, SchemaSyncError, database_of, parse,
+)
+from app.pipeline.sinks.settings import Settings
+from app.ui import views
+
+FILE = "db/schema.yaml"
+
+SCHEMA = """
+collections:
+  users:
+    indexes:
+      email_1: {keys: [{field: email, order: 1}], unique: true}
+      seen_1: {keys: [{field: seen_at, order: -1}], expire_after_seconds: 3600}
+    validator:
+      required: [email]
+      properties: {email: {bsonType: string}}
+migrations:
+  "0001_backfill_phone":
+    collection: users
+    filter: {phone: {$exists: false}}
+    update: {$set: {phone: null}}
+"""
+
+
+class FakeCollection:
+    def __init__(self, db, name):
+        self.db, self.name = db, name
+        self.indexes: dict = {}
+        self.docs: dict = {}
+
+    def index_information(self):
+        return {"_id_": {"key": [("_id", 1)], "v": 2}, **self.indexes}
+
+    def create_index(self, keys, name, **options):
+        self.db.check("create_index", name)
+        self.db.log.append(("create_index", self.name, name))
+        self.indexes[name] = {"key": list(keys), "v": 2, **options}
+        self.db.validators.setdefault(self.name, {})
+
+    def drop_index(self, name):
+        self.db.check("drop_index", name)
+        self.db.log.append(("drop_index", self.name, name))
+        del self.indexes[name]
+
+    def find(self, _query):
+        return [dict(doc) for doc in self.docs.values()]
+
+    def insert_one(self, doc, session=None):
+        assert doc["_id"] not in self.docs, "duplicate key"
+        self.docs[doc["_id"]] = dict(doc)
+
+    def replace_one(self, query, doc):
+        self.docs[query["_id"]] = dict(doc)
+
+    def update_many(self, selection, update, session=None):
+        self.db.check("update_many", self.name)
+        self.db.log.append(("update_many", self.name, update, session is not None))
+        return SimpleNamespace(matched_count=2, modified_count=2)
+
+
+class FakeDB:
+    def __init__(self):
+        self.collections: dict = {}
+        self.validators: dict = {}                      # a collection exists when it is here
+        self.log: list = []
+        self.fail: dict = {}                            # {(operation, name): exception}
+
+    def check(self, operation, name):
+        if (operation, name) in self.fail:
+            raise self.fail[(operation, name)]
+
+    def __getitem__(self, name):
+        return self.collections.setdefault(name, FakeCollection(self, name))
+
+    def create_collection(self, name, validator=None):
+        self.check("create_collection", name)
+        self.log.append(("create_collection", name))
+        self.validators[name] = validator or {}
+
+    def command(self, what, name, validator):
+        assert what == "collMod"
+        self.check("collMod", name)
+        self.log.append(("collMod", name, validator))
+        self.validators[name] = validator
+
+    def list_collections(self, filter):
+        wanted = filter["name"]["$in"]
+        return [{"name": n, "options": {"validator": v} if v else {}}
+                for n, v in self.validators.items() if n in wanted]
+
+
+class FakeClient:
+    def __init__(self, replica_set=True):
+        self.databases: dict = {}
+        self.admin = SimpleNamespace(command=lambda _name: {"setName": "rs0"} if replica_set else {})
+        self.transactions = 0
+
+    def __getitem__(self, name):
+        return self.databases.setdefault(name, FakeDB())
+
+    def start_session(self):
+        client = self
+
+        class Session:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def with_transaction(self, callback):
+                client.transactions += 1
+                callback(self)
+
+        return Session()
+
+    def close(self):
+        pass
+
+
+def _sink(client=None, *, prune=None, template="shop_{env}"):
+    rule = {"platform": "gh", "datasource": "mongo", "destination_template": template}
+    if prune is not None:
+        rule["prune"] = prune
+    sink = MongoSchemaSink(settings=Settings.of("mongo", update_strategy="STRATEGY_SCHEMA", database="fallback"),
+                           rule_config=rule)
+    sink._client = client or FakeClient()
+    return sink
+
+
+def _data(text=SCHEMA):
+    return yaml.safe_load(text)
+
+
+def _sync(sink, data=None, file_path=FILE, env="production"):
+    data = _data() if data is None else data
+    return sink.write(flat_data=transformer._flatten(data), data=data, sync_mode=None, datasource="mongo", env=env,
+                      repo="acme/shop", branch="main", commit_sha="a" * 40, file_path=file_path)
+
+
+def _db(sink, env="production"):
+    return sink._client[f"shop_{env}"]
+
+
+# ── The first sync, and the same one again ────────────────────────────────────
+
+def test_the_first_sync_creates_the_collection_its_indexes_and_runs_the_migration():
+    sink = _sink()
+    result = _sync(sink)
+    db = _db(sink)
+    assert db.validators["users"] == {"$jsonSchema": {"bsonType": "object", "required": ["email"],
+                                                      "properties": {"email": {"bsonType": "string"}}}}
+    assert db["users"].indexes["email_1"] == {"key": [("email", 1)], "v": 2, "unique": True}
+    assert db["users"].indexes["seen_1"] == {"key": [("seen_at", -1)], "v": 2, "expireAfterSeconds": 3600}
+    record = db[HISTORY].docs["0001_backfill_phone"]
+    assert (record["state"], record["file"], record["commit"], record["modified"]) == ("applied", FILE, "a" * 40, 2)
+    assert result["written"] == 4                                    # the collection, two indexes, the migration
+    assert "create collection users" in result["note"] and "run migration 0001_backfill_phone" in result["note"]
+
+
+def test_the_same_commit_again_changes_nothing():
+    sink = _sink()
+    _sync(sink)
+    db = _db(sink)
+    db.log.clear()
+    result = _sync(sink)
+    assert db.log == []
+    assert (result["written"], result["note"]) == (0, "")
+    assert result["unchanged"] == 4                                  # the validator, two indexes, the migration
+
+
+def test_each_environment_has_its_own_database():
+    sink = _sink()
+    _sync(sink, env="production")
+    _sync(sink, env="release/1.0")
+    assert set(sink._client.databases) == {"shop_production", "shop_release_1_0"}
+    assert database_of({"database": "fallback"}, {}, "default", "production") == "fallback"
+
+
+def test_mongos_own_databases_are_refused():
+    with pytest.raises(SchemaSyncError, match="admin is MongoDB's own database"):
+        _sync(_sink(template="admin"))
+
+
+# ── Changes ───────────────────────────────────────────────────────────────────
+
+def test_a_changed_validator_is_applied_with_collmod():
+    sink = _sink()
+    _sync(sink)
+    data = _data()
+    data["collections"]["users"]["validator"]["required"] = ["email", "phone"]
+    result = _sync(sink, data)
+    assert _db(sink).validators["users"]["$jsonSchema"]["required"] == ["email", "phone"]
+    assert result["note"] == "change the validator of users"
+
+
+def test_a_changed_index_fails_the_file_and_nothing_runs():
+    sink = _sink()
+    _sync(sink)
+    db = _db(sink)
+    db.log.clear()
+    data = _data()
+    data["collections"]["users"]["indexes"]["email_1"]["unique"] = False
+    data["collections"]["orders"] = {"indexes": {"at_1": {"keys": [{"field": "at", "order": 1}]}}}
+    with pytest.raises(SchemaSyncError, match=r"index users\.email_1 differs .*\(unique\).*force: true"):
+        _sync(sink, data)
+    assert db.log == []
+
+
+def test_force_on_the_index_rebuilds_it():
+    sink = _sink()
+    _sync(sink)
+    db = _db(sink)
+    data = _data()
+    data["collections"]["users"]["indexes"]["email_1"] = {
+        "keys": [{"field": "email", "order": 1}], "unique": False, "force": True}
+    result = _sync(sink, data)
+    assert db["users"].indexes["email_1"] == {"key": [("email", 1)], "v": 2}
+    assert result["note"] == "rebuild index users.email_1 (force)"
+    db.log.clear()
+    _sync(sink, data)                                               # force does not rebuild what already matches
+    assert db.log == []
+
+
+def test_a_rebuild_that_fails_leaves_the_index_it_had():
+    sink = _sink()
+    _sync(sink)
+    db = _db(sink)
+    before = dict(db["users"].indexes["email_1"])
+    data = _data()
+    data["collections"]["users"]["indexes"]["email_1"] = {"keys": [{"field": "other", "order": 1}], "force": True}
+
+    original = db["users"].create_index
+
+    def create_index(keys, name, **options):
+        if keys == [("other", 1)]:
+            raise ValueError("cannot build")
+        original(keys, name, **options)
+
+    db["users"].create_index = create_index
+    with pytest.raises(SchemaSyncError, match="cannot build"):
+        _sync(sink, data)
+    assert db["users"].indexes["email_1"] == before
+
+
+def test_an_index_the_file_does_not_name_stays_without_prune():
+    sink = _sink()
+    _sync(sink)
+    db = _db(sink)
+    db["users"].indexes["by_hand"] = {"key": [("x", 1)], "v": 2}
+    result = _sync(sink)
+    assert "by_hand" in db["users"].indexes
+    assert result["note"] == "index users.by_hand is in the database and not in the file"
+
+
+def test_prune_drops_indexes_the_file_does_not_name_but_not_protected_ones():
+    sink = _sink(prune={"enabled": True, "protection": ["users.keep_*"]})
+    _sync(sink)
+    db = _db(sink)
+    db["users"].indexes["by_hand"] = {"key": [("x", 1)], "v": 2}
+    db["users"].indexes["keep_me"] = {"key": [("y", 1)], "v": 2}
+    result = _sync(sink)
+    assert set(db["users"].indexes) == {"email_1", "seen_1", "keep_me"}
+    assert "drop index users.by_hand" in result["note"]
+
+
+# ── Migrations ────────────────────────────────────────────────────────────────
+
+def test_an_edited_migration_fails_the_file():
+    sink = _sink()
+    _sync(sink)
+    data = _data()
+    data["migrations"]["0001_backfill_phone"]["update"] = {"$set": {"phone": "none"}}
+    with pytest.raises(SchemaSyncError, match="applied migration 0001_backfill_phone was edited"):
+        _sync(sink, data)
+
+
+def test_migrations_run_in_the_order_of_their_names_and_a_removed_one_is_reported():
+    sink = _sink()
+    data = {"migrations": {
+        "0002_b": {"collection": "users", "filter": {}, "update": {"$set": {"b": 1}}},
+        "0001_a": {"collection": "users", "filter": {}, "update": {"$set": {"a": 1}}}}}
+    _sync(sink, data)
+    updates = [entry[2] for entry in _db(sink).log if entry[0] == "update_many"]
+    assert updates == [{"$set": {"a": 1}}, {"$set": {"b": 1}}]
+    del data["migrations"]["0001_a"]
+    result = _sync(sink, data)
+    assert result["note"] == "migration 0001_a was removed from Git, and stays applied"
+
+
+def test_inc_runs_in_a_transaction_on_a_replica_set_and_set_needs_none():
+    sink = _sink()
+    _sync(sink, {"migrations": {"0001_a": {"collection": "c", "filter": {}, "update": {"$inc": {"v": 1}}},
+                                "0002_b": {"collection": "c", "filter": {}, "update": {"$set": {"b": 1}}}}})
+    assert sink._client.transactions == 1
+    assert [entry[3] for entry in _db(sink).log if entry[0] == "update_many"] == [True, False]
+
+
+def test_inc_without_transactions_is_recorded_as_started_and_never_run_twice():
+    sink = _sink(FakeClient(replica_set=False))
+    data = {"migrations": {"0001_a": {"collection": "c", "filter": {}, "update": {"$inc": {"v": 1}}}}}
+    _db(sink).fail[("update_many", "c")] = OSError("connection reset")
+    with pytest.raises(SchemaSyncError):
+        _sync(sink, data)
+    assert _db(sink)[HISTORY].docs["0001_a"]["state"] == "started"
+    _db(sink).fail.clear()
+    with pytest.raises(SchemaSyncError, match="0001_a was interrupted"):
+        _sync(sink, data)
+    assert [e for e in _db(sink).log if e[0] == "update_many"] == []
+
+
+def test_a_failing_migration_takes_back_the_structure_and_says_where_it_stopped():
+    sink = _sink()
+    data = _data()
+    data["migrations"]["0002_more"] = {"collection": "users", "filter": {}, "update": {"$set": {"a": 1}}}
+    db = _db(sink)
+    original = db["users"].update_many
+
+    def update_many(selection, update, session=None):
+        if update == {"$set": {"a": 1}}:
+            raise ValueError("boom")
+        return original(selection, update, session)
+
+    db["users"].update_many = update_many
+    with pytest.raises(SchemaSyncError) as failure:
+        _sync(sink, data)
+    said = str(failure.value)
+    assert "boom (ran 1 of 2 migrations; failed at 0002_more)" in said
+    assert "taken back" in said and "create index users.email_1" in said
+    assert db["users"].indexes == {}                                  # the collection stays: none is ever dropped
+    assert db.validators["users"] == {}
+    assert list(db[HISTORY].docs) == ["0001_backfill_phone"]          # what ran stays recorded
+
+
+@pytest.mark.parametrize("error, passing", [
+    (type("ServerSelectionTimeoutError", (Exception,), {})("no primary"), True),
+    (type("AutoReconnect", (Exception,), {})("reset"), True),
+    (type("OperationFailure", (Exception,), {})("Index already exists with different name"), False),
+    (type("DuplicateKeyError", (Exception,), {})("E11000"), False),
+])
+def test_a_driver_error_is_retried_only_when_the_server_was_not_reached(error, passing):
+    sink = _sink()
+    _db(sink).fail[("create_index", "email_1")] = error
+    with pytest.raises(SchemaSyncError) as failure:
+        _sync(sink)
+    assert push_attempts.is_passing(failure.value) is passing
+
+
+# ── A later file of the same sync failed ──────────────────────────────────────
+
+def test_restore_takes_back_the_structure_of_a_file():
+    sink = _sink(prune=True)
+    _db(sink).create_collection("users")
+    _db(sink)["users"].indexes["by_hand"] = {"key": [("x", 1)], "v": 2, "sparse": True}
+    data = _data()
+    del data["migrations"]
+    _sync(sink, data)
+    sink.restore_file_data("mongo", "production", FILE, sink.snapshot_file_data("mongo", "production", FILE))
+    assert _db(sink)["users"].indexes == {"by_hand": {"key": [("x", 1)], "v": 2, "sparse": True}}
+    assert _db(sink).validators["users"] == {}
+
+
+def test_restore_says_that_migrations_stay_applied():
+    sink = _sink()
+    _sync(sink)
+    with pytest.raises(DataMigrationsAreNotUndone, match="0001_backfill_phone stay applied"):
+        sink.restore_file_data("mongo", "production", FILE, [])
+    assert _db(sink)["users"].indexes == {}
+
+
+# ── Drift ─────────────────────────────────────────────────────────────────────
+
+def test_a_database_that_holds_the_file_reads_back_as_the_file():
+    sink = _sink()
+    data = _data()
+    _sync(sink, data)
+    flat = transformer._flatten(data)
+    assert sink.read_values(flat, "mongo", "production") == flat
+
+
+def test_a_dropped_index_and_a_changed_validator_read_as_drift():
+    sink = _sink()
+    data = _data()
+    _sync(sink, data)
+    db = _db(sink)
+    del db["users"].indexes["email_1"]
+    db.validators["users"] = {"$jsonSchema": {"bsonType": "object", "required": ["name"]}}
+    flat = transformer._flatten(data)
+    live = sink.read_values(flat, "mongo", "production")
+    assert "collections.users.indexes.email_1.unique" not in live
+    assert live["collections.users.validator.required.0"] == "name"
+    assert live["collections.users.indexes.seen_1.keys.0.field"] == "seen_at"
+
+
+def test_force_is_not_compared_with_the_database():
+    sink = _sink()
+    data = _data()
+    data["collections"]["users"]["indexes"]["email_1"]["force"] = True
+    _sync(sink, data)
+    live = sink.read_values(transformer._flatten(data), "mongo", "production")
+    assert isinstance(live["collections.users.indexes.email_1.force"], Unreadable)
+
+
+def test_a_database_that_cannot_be_read_is_an_error_to_the_drift_check():
+    sink = _sink()
+    sink.strict_reads = True
+    _db(sink).list_collections = lambda filter: (_ for _ in ()).throw(OSError("down"))
+    with pytest.raises(OSError):
+        sink.read_values(["collections.users.validator.required.0"], "mongo", "production")
+
+
+# ── The dry run ───────────────────────────────────────────────────────────────
+
+def test_the_plan_says_what_a_sync_would_do_and_changes_nothing():
+    sink = _sink()
+    planned = sink.plan(_data(), "production", FILE)
+    assert planned["plan"] == ["create collection users", "create index users.email_1", "create index users.seen_1",
+                               "run migration 0001_backfill_phone on users"]
+    assert planned["problems"] == [] and _db(sink).log == [] and _db(sink)[HISTORY].docs == {}
+
+
+# ── The file ──────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("data, says", [
+    ({"collection": {}}, "unknown key collection"),
+    ({"collections": {"users": {"index": {}}}}, "unknown key index"),
+    ({"collections": {"users": {"indexes": {"_id_": {}}}}}, "MongoDB's own index"),
+    ({"collections": {"users": {"indexes": {"a": {"keys": []}}}}}, "keys must be a list"),
+    ({"collections": {"users": {"indexes": {"a": {"keys": [{"field": "a", "order": 2}]}}}}}, "order of 1 or -1"),
+    ({"collections": {"users": {"indexes": {"a": {"keys": [{"field": "a", "order": 1}], "uniqe": True}}}}},
+     "unknown key uniqe"),
+    ({"collections": {"a.b": {}}}, "is not a name"),
+    ({"collections": {"system.users": {}}}, "is not a name"),
+    ({"collections": {HISTORY: {}}}, "not a collection a file may change"),
+    ({"migrations": {"0001_a": {"collection": HISTORY, "filter": {}, "update": {"$set": {"a": 1}}}}},
+     "not a collection a file may change"),
+    ({"migrations": {"0001_a": {"collection": "c", "update": {"$set": {"a": 1}}}}}, "filter is required"),
+    ({"migrations": {"0001_a": {"collection": "c", "filter": {}, "update": {"$push": {"a": 1}}}}},
+     "unknown key \\$push"),
+    ({"migrations": {"0001_a": {"collection": "c", "filter": {"$where": "1"}, "update": {"$set": {"a": 1}}}}},
+     "runs JavaScript"),
+    ({"migrations": {"0001_a": {"collection": "c", "filter": {"$or": [{"$expr": {"$function": {}}}]},
+                                "update": {"$set": {"a": 1}}}}}, "runs JavaScript"),
+])
+def test_a_file_the_sink_would_have_to_guess_about_is_refused(data, says):
+    with pytest.raises(SchemaFileError, match=says):
+        parse(data)
+
+
+def test_a_secret_field_is_refused():
+    sink = _sink()
+    flat = transformer._flatten(_data())
+    with pytest.raises(SchemaFileError, match="holds no @secret value"):
+        sink.write(flat_data=flat, data=_data(), sync_mode=None, datasource="mongo", env="production", repo="r",
+                   branch="main", commit_sha="a" * 40, file_path=FILE,
+                   secret_fields=["migrations.0001_backfill_phone.collection"])
+
+
+@pytest.mark.parametrize("strategy, cls", [("STRATEGY_SCHEMA", MongoSchemaSink), ("STRATEGY_DOCUMENT", MongoSink)])
+def test_the_datasources_strategy_picks_the_sink(monkeypatch, strategy, cls):
+    bundle = {"datasources": [{"mongo": {"endpoint": "mongodb://h:27017", "collection": "c",
+                                         "update_strategy": strategy}}]}
+    monkeypatch.setattr(datasource_settings, "_bundle", lambda: bundle)
+    assert type(create_sink(datasource="mongo", rule_config={"datasource": "mongo"}, tenant_id="default")) is cls
+
+
+# ── What the rest of varTrack says about such a rule ──────────────────────────
+
+SCHEMA_BUNDLE = {"datasources": [{"mongo": {"endpoint": "mongodb://h:27017",
+                                            "update_strategy": "STRATEGY_SCHEMA"}}]}
+RULE = {"platform": "gh", "datasource": "mongo", "destination_template": "shop_{env}", "prune": True}
+
+
+def test_the_target_of_a_schema_rule_is_a_database(monkeypatch):
+    monkeypatch.setattr(datasource_settings, "_bundle", lambda: SCHEMA_BUNDLE)
+    assert place_of("mongo", RULE, "default", "release/1.0").endswith("shop_release_1_0")
+
+
+def test_prune_on_a_schema_rule_is_not_called_useless(monkeypatch):
+    monkeypatch.setattr(datasource_settings, "_bundle", lambda: SCHEMA_BUNDLE)
+    result = config_validator.Result()
+    config_validator._prune_without_effect(RULE, "mongo", "rule 0", result)
+    assert result.warnings == []
+
+
+def test_the_dry_run_report_lists_the_steps_and_why_a_sync_would_fail(monkeypatch):
+    client = FakeClient()
+
+    def made(**_kwargs):
+        sink = _sink(client)
+        sink.close = lambda: None
+        return sink
+
+    monkeypatch.setattr("app.pipeline.sinks.create_sink", made)
+    _sync(_sink(client))
+    data = _data()
+    data["collections"]["users"]["indexes"]["email_1"]["unique"] = False
+    data["collections"]["orders"] = {}
+    report = views.schema_plan(RULE, "default", "production", data, FILE)
+    assert report["addedCount"] == 2
+    assert report["added"][0] == "create collection orders"
+    assert report["added"][1].startswith("would fail: index users.email_1 differs")
+    assert (report["changedCount"], report["unchanged"]) == (0, 3)

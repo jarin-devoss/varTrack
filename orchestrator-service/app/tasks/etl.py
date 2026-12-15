@@ -136,8 +136,11 @@ def _build_dry_run_report(
 def _would_change(rule: dict, tenant_id: str, f: Any) -> dict[str, Any]:
     """What a sync of one transformed file would add or change in its environment (see views.would_change). Reading the
     sink is part of the report, not a reason to fail the dry run: a sink that cannot be read says so."""
+    from app.pipeline import schema_rules
     from app.ui import views
     try:
+        if schema_rules.is_schema_rule(rule):
+            return views.schema_plan(rule, tenant_id, f.env, f.data, f.file_path)
         return views.would_change(rule, tenant_id, f.env, f.flat_data, f.secret_fields)
     except Exception as exc:
         logger.warning("dry run: could not compare %s in %s with the sink", f.file_path, f.env, exc_info=True)
@@ -766,6 +769,10 @@ def process_cli_sync_task(
 
         platform = str(rule_config.get("platform", ""))
 
+        from app.pipeline import schema_rules
+        if not revision and schema_rules.is_schema_rule(rule_config):
+            return fail(task_id, schema_rules.LOCAL_FILE_REFUSED, tenant_id=tenant_id)
+
         # A CLI sync names its environment: one the rule produces. There is no fallback to write to ("default" is only a
         # name a branch_map may give), so an environment nothing feeds is refused, in the engine's words.
         from app.pipeline import repo_scope
@@ -842,6 +849,8 @@ def process_cli_sync_task(
 
         if dry_run:
             from app.pipeline.stage_sync import prune_candidates
+            schema = schema_rules.is_schema_rule(rule_config)
+            planned = {f.file_path: _would_change(rule_config, tenant_id, f) for f in etl.files} if schema else {}
             ui_recorder.task_finished(ui_task, tenant=tenant_id, dry_run_files=[
                 {"file": f.file_path, "env": f.env, "keys": len(f.flat_data), "validation": f.validation,
                  "schema": f.schema, "schema_source": f.schema_source}
@@ -861,6 +870,7 @@ def process_cli_sync_task(
                         "schema": f.schema,
                         "schema_source": f.schema_source,
                         **({"schema_note": f.schema_note} if f.schema_note else {}),
+                        **({"would_change": planned[f.file_path]} if f.file_path in planned else {}),
                     }
                     for f in etl.files
                 ],

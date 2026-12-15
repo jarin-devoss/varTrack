@@ -36,7 +36,7 @@ def test_what_merges_what_only_config_cue_sets_and_what_a_repo_may_set():
         "repositories", "exclude_repositories", "overrides", "secret_manager", "self_heal", "force", "tenants"}
     assert rule_options.REPO_OVERRIDABLE == {
         "branch_map", "branch_as_env", "pr_as_env", "tag_as_env", "file_name", "file_path_map",
-        "prune", "root_key", "strict_validation", "sync_mode", "variables_map"}
+        "prune", "root_key", "schema_shape", "strict_validation", "sync_mode", "variables_map"}
 
 
 def test_an_option_cannot_be_both_admin_only_and_open_to_a_repository():

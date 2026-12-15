@@ -194,19 +194,20 @@ curl http://localhost:8000/metrics
 ## The demo, and the end-to-end regression on it
 
 `demo/` is the stack a person runs to try varTrack: the whole product (Gitea, Vault, MongoDB, Redis, ZooKeeper, MinIO, an
-SSH target, the gateway, the orchestrator, the watcher and the web UI) and a `demo-seed` container that seeds it once and
-syncs six of its seven rules (the seventh is refused on purpose, for the tour to fix). It runs no test. See
+SSH target, Postgres, the gateway, the orchestrator, the watcher and the web UI) and a `demo-seed` container that seeds it
+once and syncs six of its nine rules (one is refused on purpose, for the tour to fix, and two keep a database's structure
+and wait for their files until the tour adds them). It runs no test. See
 [`demo/README.md`](https://github.com/jarin-devoss/varTrack/blob/main/demo/README.md).
 
 `e2e/` is a stack of its own, and shares no file with `demo/`: its own `docker-compose.yml` (the Compose project `e2e`),
 `config.cue`, configs, schemas, Gitea image and seed (`e2e-seed`, which creates no webhook). Its `e2e-regression` container
-waits for the seed and runs the 30 suites of `e2e/init/test_runner.py`:
+waits for the seed and runs the 31 suites of `e2e/init/test_runner.py`:
 
 ```bash
 cd e2e
 docker compose up --build --detach
 docker compose wait e2e-regression # the exit code is the regression's: 0 only when every suite passed
-python3 check_results.py           # 30 suites, none failed, none skipped; prints the table
+python3 check_results.py           # 31 suites, none failed, none skipped; prints the table
 ```
 
 - **A suite that fails fails the run.** `e2e-regression` exits with the runner's status, CI checks the report as well (`e2e/check_results.py`), and the report (`e2e/results/benchmark.json`)

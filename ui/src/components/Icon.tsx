@@ -366,6 +366,7 @@ export const SINK_ICON: Record<SinkType, IconName> = {
   helm: 'anchor',
   linux_server: 'terminal',
   git: 'gitBranch',
+  sql: 'database',
 };
 
 export const SINK_LABEL: Record<SinkType, string> = {
@@ -377,4 +378,5 @@ export const SINK_LABEL: Record<SinkType, string> = {
   helm: 'Helm',
   linux_server: 'Linux server',
   git: 'Git repository',
+  sql: 'SQL database',
 };

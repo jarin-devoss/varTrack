@@ -83,6 +83,7 @@ These keys can be set in `vartrack.json`; what each does, its type, and how it c
 - [`pr_as_env`](rule-options.md#pr_as_env)
 - [`prune`](rule-options.md#prune)
 - [`root_key`](rule-options.md#root_key)
+- [`schema_shape`](rule-options.md#schema_shape)
 - [`strict_validation`](rule-options.md#strict_validation)
 - [`sync_mode`](rule-options.md#sync_mode)
 - [`tag_as_env`](rule-options.md#tag_as_env)
@@ -107,6 +108,12 @@ Any key in `vartrack.json` that is not in the overridable list above is silently
 The tenant is not a setting at all: it is the tenant that owns the pushed repository, and no key in `vartrack.json` names it (`vt validate-config` reports one as an error).
 
 A key the `config.cue` rule lists under `force` cannot be overridden either: `force` is applied after `vartrack.json`. For example, `force: {prune: {enabled: false}}` keeps a production rule from pruning whatever a repository asks for.
+
+---
+
+## Rules that change a database
+
+On a rule that keeps a [database's structure](../guides/database-schema.md) (a `sql` datasource, or MongoDB with `STRATEGY_SCHEMA`), `vartrack.json` also cannot set `branch_map`, `file_path_map`, `branch_as_env`, `pr_as_env`, `tag_as_env`, `variables_map`, `schema_shape` or `strict_validation`. The file is read at the pushed commit, so with these a branch nobody reviewed could call itself production, or turn the check off. They are ignored, with a warning in the log. Only `config.cue` and `bundle.json` say which branch changes which database.
 
 ---
 
