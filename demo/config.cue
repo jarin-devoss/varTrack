@@ -1,5 +1,5 @@
 // varTrack demo bundle.
-// Gitea as the git platform; MongoDB (two rules), ZooKeeper, Redis, an SSH file and S3 as sinks. Every rule syncs but
+// Gitea as the git platform; MongoDB (two rules), ZooKeeper, Redis, an SSH file, S3 and an OCI registry as sinks. Every rule syncs but
 // redis-string, which is left out of the tenant's bundle.json on purpose, so that the UI shows a refused rule (step 7 of
 // the tour in README.md fixes it).
 //
@@ -141,6 +141,16 @@ bundle: {
 			}
 		},
 		{
+			// An OCI registry (registry:2, no login): the rule's files are pushed as one artifact tagged with the environment.
+			// `insecure` allows plain http for this local registry; a real one is https and has a username and a password.
+			oci: {
+				tag:        "config"
+				repository: "registry:5000/vartrack/demo-config"
+				base_path:  "config"
+				insecure:   true
+			}
+		},
+		{
 			// Celery broker + gateway nonce store + watcher state store.
 			// DB 0 is used for tasks and ephemeral state.
 			redis: {
@@ -213,6 +223,11 @@ bundle: {
 		{
 			platform:   "gitea"
 			datasource: "s3"
+			repositories: ["vartrack-demo/demo-configs"]
+		},
+		{
+			platform:   "gitea"
+			datasource: "oci-config"
 			repositories: ["vartrack-demo/demo-configs"]
 		},
 		// Step 9 of the tour: two databases whose structure is a file in Git. The files are not there until that step.

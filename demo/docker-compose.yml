@@ -26,6 +26,7 @@ volumes:
   zookeeper-data:
   zookeeper-log:
   s3-data:
+  registry-data:
   vault-data:
   schema-cache:
   git-cache:
@@ -358,6 +359,22 @@ services:
       "
     restart: "no"
 
+# ── OCI registry (the oci sink's target) ──────────────────────────────────────
+# Open, on localhost only: the artifact varTrack pushes can be listed at http://localhost:5000/v2/vartrack/demo-config/tags/list
+
+  registry:
+    image: registry:2
+    networks: [vartrack]
+    volumes:
+      - registry-data:/var/lib/registry
+    ports:
+      - "127.0.0.1:5000:5000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:5000/v2/"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
 # ── HashiCorp Vault (secret resolver) ─────────────────────────────────────────
 
   vault:
@@ -462,6 +479,7 @@ services:
       # The SSH file and the S3 object are written by the first sync: the target and the bucket have to be there.
       linux-target:     {condition: service_healthy}
       minio-init:       {condition: service_completed_successfully}
+      registry:         {condition: service_healthy}
       vault-init:       {condition: service_completed_successfully}
       orchestrator-worker:
         condition: service_started
