@@ -3587,6 +3587,15 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
         said = (refused.message + " ".join(str(f.get("error", "")) for f in refused.files)) if refused else ""
         result.add_check("pr_as_env on a database rule: refused at load",
                          bool(refused) and refused.state == "FAILED" and "never changes a database" in said, said[:200])
+        gitea.push_bundle([])
+        warm_schema(orchestrator, DEMO_TENANT)
+
+        # ── Put back: the file as it was applied, so the browser tests find no failed sync on sql-pg ──
+        _, back = push("sql-pg", PG_PHONE, "postgres, put back")
+        result.add_check("postgres, put back: the sync succeeds", bool(back) and back.state == "SUCCEEDED",
+                         back.said() if back else "no task")
+        result.add_check("postgres, put back: no migration ran", _history("postgres") == ["0001_init", "0002_add_phone"],
+                         str(_history("postgres")))
 
         result.finish("pass" if all(c["passed"] for c in result.checks) else "fail")
     except Exception as exc:
@@ -3598,7 +3607,8 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
             gitea.push_bundle([])
             warm_schema(orchestrator, DEMO_TENANT)
         finally:
-            release_git_poll()
+            # Held, as suite 30 leaves it: the browser tests push commits a poll pass would sync behind their backs.
+            hold_git_poll()
             mongo.close()
     return result
 
