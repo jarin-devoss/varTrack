@@ -781,6 +781,8 @@
       
         
       
+        
+      
     
     
     
@@ -898,6 +900,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../guides/database-schema/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A Database's Schema from Git
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../guides/full-demo/" class="md-nav__link">
         
   
@@ -975,10 +1005,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_6" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_7" >
         
           
-          <label class="md-nav__link" for="__nav_3_6" id="__nav_3_6_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_3_7" id="__nav_3_7_label" tabindex="0">
             
   
   
@@ -996,8 +1026,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_6_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_6">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_7">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1644,6 +1674,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#schema_shape" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        schema_shape
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#repo_url" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1835,6 +1876,8 @@
       
         
           
+        
+      
         
       
         
@@ -2121,6 +2164,34 @@
     
   
     Git repository
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sinks/sql/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SQL databases
   
 
     
@@ -3170,6 +3241,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#schema_shape" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        schema_shape
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#repo_url" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3533,6 +3615,14 @@
 <td>yes</td>
 <td>yes</td>
 <td>—</td>
+<td>the upper layer replaces it</td>
+</tr>
+<tr>
+<td><a href="#schema_shape"><code>schema_shape</code></a></td>
+<td>string</td>
+<td>yes</td>
+<td>yes</td>
+<td>yes</td>
 <td>the upper layer replaces it</td>
 </tr>
 <tr>
@@ -4291,6 +4381,30 @@
 <tr>
 <td>Set in</td>
 <td><code>config.cue</code>, <code>bundle.json</code></td>
+</tr>
+<tr>
+<td>Across layers</td>
+<td>the upper layer replaces it</td>
+</tr>
+</tbody>
+</table>
+<h2 id="schema_shape"><code>schema_shape</code><a class="headerlink" href="#schema_shape" title="Permanent link">&para;</a></h2>
+<p>What a CUE schema is shown. "flat" (the default): the file's keys flattened to dotted names, after variables_map, so a schema is written over "database.port". "nested": the file as it is written, before it is flattened and renamed, so a schema is written over database: {port: int}. A .env or .properties file is nested by its dots.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Type</td>
+<td>string</td>
+</tr>
+<tr>
+<td>Set in</td>
+<td><code>config.cue</code>, <code>bundle.json</code>, <code>vartrack.json</code></td>
 </tr>
 <tr>
 <td>Across layers</td>

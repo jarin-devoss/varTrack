@@ -781,6 +781,8 @@
       
         
       
+        
+      
     
     
     
@@ -898,6 +900,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../guides/database-schema/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A Database's Schema from Git
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../guides/full-demo/" class="md-nav__link">
         
   
@@ -975,10 +1005,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_6" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_7" >
         
           
-          <label class="md-nav__link" for="__nav_3_6" id="__nav_3_6_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_3_7" id="__nav_3_7_label" tabindex="0">
             
   
   
@@ -996,8 +1026,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_6_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_6">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_7">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1374,6 +1404,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#rules-that-change-a-database" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Rules that change a database
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#interaction-with-the-schema-registry" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1527,6 +1568,8 @@
       
         
           
+        
+      
         
       
         
@@ -1813,6 +1856,34 @@
     
   
     Git repository
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sinks/sql/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SQL databases
   
 
     
@@ -2620,6 +2691,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#rules-that-change-a-database" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Rules that change a database
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#interaction-with-the-schema-registry" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2726,6 +2808,7 @@
 <li><a href="../rule-options/#pr_as_env"><code>pr_as_env</code></a></li>
 <li><a href="../rule-options/#prune"><code>prune</code></a></li>
 <li><a href="../rule-options/#root_key"><code>root_key</code></a></li>
+<li><a href="../rule-options/#schema_shape"><code>schema_shape</code></a></li>
 <li><a href="../rule-options/#strict_validation"><code>strict_validation</code></a></li>
 <li><a href="../rule-options/#sync_mode"><code>sync_mode</code></a></li>
 <li><a href="../rule-options/#tag_as_env"><code>tag_as_env</code></a></li>
@@ -2746,6 +2829,9 @@
 <p>Any key in <code>vartrack.json</code> that is not in the overridable list above is silently ignored and logged at <code>INFO</code> level.</p>
 <p>The tenant is not a setting at all: it is the tenant that owns the pushed repository, and no key in <code>vartrack.json</code> names it (<code>vt validate-config</code> reports one as an error).</p>
 <p>A key the <code>config.cue</code> rule lists under <code>force</code> cannot be overridden either: <code>force</code> is applied after <code>vartrack.json</code>. For example, <code>force: {prune: {enabled: false}}</code> keeps a production rule from pruning whatever a repository asks for.</p>
+<hr />
+<h2 id="rules-that-change-a-database">Rules that change a database<a class="headerlink" href="#rules-that-change-a-database" title="Permanent link">&para;</a></h2>
+<p>On a rule that keeps a <a href="../../guides/database-schema/">database's structure</a> (a <code>sql</code> datasource, or MongoDB with <code>STRATEGY_SCHEMA</code>), <code>vartrack.json</code> also cannot set <code>branch_map</code>, <code>file_path_map</code>, <code>branch_as_env</code>, <code>pr_as_env</code>, <code>tag_as_env</code>, <code>variables_map</code>, <code>schema_shape</code> or <code>strict_validation</code>. The file is read at the pushed commit, so with these a branch nobody reviewed could call itself production, or turn the check off. They are ignored, with a warning in the log. Only <code>config.cue</code> and <code>bundle.json</code> say which branch changes which database.</p>
 <hr />
 <h2 id="interaction-with-the-schema-registry">Interaction with the schema registry<a class="headerlink" href="#interaction-with-the-schema-registry" title="Permanent link">&para;</a></h2>
 <p><code>vartrack.json</code> has <strong>no effect</strong> on CUE schema validation. The schema used to validate your config file is always sourced from the tenant's schema registry (configured in <code>config.cue</code> under <code>schema_registry</code>). Per-repo overrides cannot change which schema is applied or bypass validation.</p>

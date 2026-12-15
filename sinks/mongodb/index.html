@@ -781,6 +781,8 @@
       
         
       
+        
+      
     
     
     
@@ -898,6 +900,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../guides/database-schema/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A Database's Schema from Git
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../guides/full-demo/" class="md-nav__link">
         
   
@@ -975,10 +1005,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_6" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_7" >
         
           
-          <label class="md-nav__link" for="__nav_3_6" id="__nav_3_6_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_3_7" id="__nav_3_7_label" tabindex="0">
             
   
   
@@ -996,8 +1026,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_6_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_6">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_7">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1423,6 +1453,8 @@
       
         
       
+        
+      
     
     
     
@@ -1647,35 +1679,41 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#per-environment-collections" class="md-nav__link">
+  <a href="#strategy_schema-indexes-validators-and-data-migrations" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Per-environment collections
+        STRATEGY_SCHEMA: indexes, validators and data migrations
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="STRATEGY_SCHEMA: indexes, validators and data migrations">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The file
       
     </span>
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
-  <a href="#destination-template" class="md-nav__link">
+        
+          <li class="md-nav__item">
+  <a href="#the-schema-file" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Destination template
+        The schema file
       
     </span>
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
-  <a href="#drift-detection" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Drift detection
-      
-    </span>
-  </a>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1871,6 +1909,34 @@
     
   
     Git repository
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sql/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SQL databases
   
 
     
@@ -2723,35 +2789,41 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#per-environment-collections" class="md-nav__link">
+  <a href="#strategy_schema-indexes-validators-and-data-migrations" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Per-environment collections
+        STRATEGY_SCHEMA: indexes, validators and data migrations
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="STRATEGY_SCHEMA: indexes, validators and data migrations">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The file
       
     </span>
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
-  <a href="#destination-template" class="md-nav__link">
+        
+          <li class="md-nav__item">
+  <a href="#the-schema-file" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Destination template
+        The schema file
       
     </span>
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
-  <a href="#drift-detection" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Drift detection
-      
-    </span>
-  </a>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -2776,7 +2848,7 @@
 
 
 <h1 id="mongodb-sink">MongoDB Sink<a class="headerlink" href="#mongodb-sink" title="Permanent link">&para;</a></h1>
-<p>varTrack writes config values to MongoDB. The datasource's <code>update_strategy</code> picks the shape: <strong>document</strong> (one nested document per file, the default), <strong>key-value</strong> (one document per key), or <strong>file</strong> (one document per file, in the shape the file parsed to).</p>
+<p>varTrack writes config values to MongoDB. The datasource's <code>update_strategy</code> picks the shape: <strong>document</strong> (one nested document per file, the default), <strong>key-value</strong> (one document per key), or <strong>file</strong> (one document per file, in the shape the file parsed to). A fourth, <a href="#strategy_schema-indexes-validators-and-data-migrations"><code>STRATEGY_SCHEMA</code></a>, does not store values: it keeps a database's indexes and validators in Git.</p>
 <hr />
 <h2 id="configuration">Configuration<a class="headerlink" href="#configuration" title="Permanent link">&para;</a></h2>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>datasources: [{
@@ -2870,29 +2942,158 @@ the regression uses to check prune and per-key drift.</p>
 <p><code>STRATEGY_DOCUMENT</code> and <code>STRATEGY_FILE</code> write a file as its document plus the removal of the documents of another shape it replaces (after an <code>update_strategy</code> change). On a <strong>replica set or a sharded cluster</strong> those two operations are one session transaction, so a failure leaves the file as it was. Transactions need MongoDB 4.4 or later (an <code>env_as_collection</code> collection is created inside the transaction).</p>
 <p>A <strong>standalone</strong> server has no transactions: varTrack asks the server once, on the first write, and logs that it falls back. There the document is replaced in one <code>replace_one</code>, and a sync that fails after writing a file puts it back from the snapshot it took before (see <a href="../../operations/troubleshooting/#a-sync-failed">A sync failed</a>). <code>STRATEGY_KEY_VALUE</code> writes one document per key with one <code>bulk_write</code> and is not wrapped in a transaction: it is not atomic across keys.</p>
 <hr />
-<h2 id="per-environment-collections">Per-environment collections<a class="headerlink" href="#per-environment-collections" title="Permanent link">&para;</a></h2>
-<p>Set <code>env_as_collection: true</code> to write each environment into its own collection instead of a fixed one:</p>
+<h2 id="strategy_schema-indexes-validators-and-data-migrations"><code>STRATEGY_SCHEMA</code>: indexes, validators and data migrations<a class="headerlink" href="#strategy_schema-indexes-validators-and-data-migrations" title="Permanent link">&para;</a></h2>
+<p>The file says which indexes and validators a database has, and which changes to its data run once. Start with <a href="../../guides/database-schema/">A database's schema from Git</a>: it says what such a rule may not do.</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>datasources: [{
 </span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>  mongo: {
-</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>    database:          &quot;vartrack&quot;
-</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>    collection:        &quot;configs&quot;
-</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>    env_as_collection: true   // production → &quot;configs_production&quot;, pr-42 → &quot;configs_pr-42&quot;
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>    tag:             &quot;orders-schema&quot;
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>    endpoint:        &quot;mongodb://mongo:27017&quot;
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>    update_strategy: &quot;STRATEGY_SCHEMA&quot;
 </span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>  }
 </span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>}]
 </span></code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>rules: [{
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>  platform:             &quot;github&quot;
+</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>  datasource:           &quot;mongo-orders-schema&quot;
+</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>  repositories: [&quot;acme/orders&quot;]
+</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>  file_name:            &quot;db/schema.yaml&quot;
+</span><span id="__span-8-6"><a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>  branch_map: {main: &quot;production&quot;}
+</span><span id="__span-8-7"><a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>  destination_template: &quot;orders_{env}&quot;        // the database; unset, the datasource&#39;s `database`
+</span><span id="__span-8-8"><a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a>  schema_shape:         &quot;nested&quot;
+</span><span id="__span-8-9"><a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a>  self_heal:            true
+</span><span id="__span-8-10"><a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a>}]
+</span></code></pre></div>
+<p>The datasource needs no <code>collection</code>: the file names the collections.</p>
+<h3 id="the-file">The file<a class="headerlink" href="#the-file" title="Permanent link">&para;</a></h3>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="nt">collections</span><span class="p">:</span>
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">  </span><span class="nt">users</span><span class="p">:</span>
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="w">    </span><span class="nt">indexes</span><span class="p">:</span>
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="w">      </span><span class="nt">email_1</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">keys</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[{</span><span class="nt">field</span><span class="p">:</span><span class="w"> </span><span class="nv">email</span><span class="p p-Indicator">,</span><span class="nt"> order</span><span class="p">:</span><span class="w"> </span><span class="nv">1</span><span class="p p-Indicator">}],</span><span class="nt"> unique</span><span class="p">:</span><span class="w"> </span><span class="nv">true</span><span class="p p-Indicator">}</span>
+</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="w">    </span><span class="nt">validator</span><span class="p">:</span>
+</span><span id="__span-9-6"><a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="w">      </span><span class="nt">required</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">email</span><span class="p p-Indicator">]</span>
+</span><span id="__span-9-7"><a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="w">      </span><span class="nt">properties</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">email</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">bsonType</span><span class="p">:</span><span class="w"> </span><span class="nv">string</span><span class="p p-Indicator">}}</span>
+</span><span id="__span-9-8"><a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a><span class="nt">migrations</span><span class="p">:</span>
+</span><span id="__span-9-9"><a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a><span class="w">  </span><span class="s">&quot;0001_backfill_phone&quot;</span><span class="p p-Indicator">:</span>
+</span><span id="__span-9-10"><a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a><span class="w">    </span><span class="nt">collection</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">users</span>
+</span><span id="__span-9-11"><a id="__codelineno-9-11" name="__codelineno-9-11" href="#__codelineno-9-11"></a><span class="w">    </span><span class="nt">filter</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">phone</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">$exists</span><span class="p">:</span><span class="w"> </span><span class="nv">false</span><span class="p p-Indicator">}}</span>
+</span><span id="__span-9-12"><a id="__codelineno-9-12" name="__codelineno-9-12" href="#__codelineno-9-12"></a><span class="w">    </span><span class="nt">update</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">$set</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">phone</span><span class="p">:</span><span class="w"> </span><span class="nv">null</span><span class="p p-Indicator">}}</span>
+</span></code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Keys</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>an index</td>
+<td><code>keys</code> (a list of <code>{field, order}</code>, the order 1 or -1), <code>unique</code>, <code>sparse</code>, <code>expire_after_seconds</code>, <code>force</code></td>
+</tr>
+<tr>
+<td>a validator</td>
+<td><code>required</code>, <code>properties</code>: they become the collection's <code>$jsonSchema</code></td>
+</tr>
+<tr>
+<td>a migration</td>
+<td><code>collection</code>, <code>filter</code>, <code>update</code> (<code>$set</code>, <code>$unset</code>, <code>$inc</code>, <code>$rename</code>); named like <code>0001_backfill_phone</code></td>
+</tr>
+</tbody>
+</table>
+<p>Names of collections and indexes hold no dots. A <code>filter</code> or an <code>update</code> may not run JavaScript (<code>$where</code>, <code>$function</code>, <code>$accumulator</code>), and a date written in one is text, so it does not match a date field. A file that declares only empty sections is skipped like any empty file.</p>
+<h3 id="the-schema-file">The schema file<a class="headerlink" href="#the-schema-file" title="Permanent link">&para;</a></h3>
+<p>Every file is checked by a CUE schema and has to pass it (<code>schema.yaml.cue</code> in the <a href="../../configuration/schema-registry/">schema repository</a> for <code>schema.yaml</code>):</p>
+<p>```cue schema nested
+collections?: [string]: #Collection
+collections?: [!~"^[a-z][a-z0-9_]*$"]: error("a collection is named in lower case")
+migrations?: [string]: #Migration
+migrations?: [!~"^[0-9]{4}<em>[a-z0-9</em>]+$"]: error("a migration is named like 0001_backfill_phone")</p>
+<h1 id="collection">Collection: {<a class="headerlink" href="#collection" title="Permanent link">&para;</a></h1>
+<div class="language-text highlight"><pre><span></span><code>indexes?: [string]: #Index
+validator?: {
+    required?: [...string]
+    properties?: [string]: bsonType: #BsonType | [...#BsonType]
+}
+</code></pre></div>
+<p>}</p>
+<h1 id="index">Index: {<a class="headerlink" href="#index" title="Permanent link">&para;</a></h1>
+<div class="language-text highlight"><pre><span></span><code>keys: [_, ...] &amp; [...{field: string &amp; !=&quot;&quot;, order: 1 | -1}]
+unique?:               bool
+sparse?:               bool
+expire_after_seconds?: int &amp; &gt;=60
+force?:                bool
+</code></pre></div>
+<p>}</p>
+<h1 id="migration">Migration: {<a class="headerlink" href="#migration" title="Permanent link">&para;</a></h1>
+<div class="language-text highlight"><pre><span></span><code>collection: string
+filter: {...}
+update: close({$set?: {...}, $unset?: {...}, $inc?: {...}, $rename?: {...}})
+</code></pre></div>
+<p>}</p>
+<h1 id="bsontype-string-int-long-double-bool-date-objectid-array-object-null">BsonType: "string" | "int" | "long" | "double" | "bool" | "date" | "objectId" | "array" | "object" | "null"<a class="headerlink" href="#bsontype-string-int-long-double-bool-date-objectid-array-object-null" title="Permanent link">&para;</a></h1>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>```yaml data
+</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>collections:
+</span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>  users:
+</span><span id="__span-10-4"><a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>    indexes:
+</span><span id="__span-10-5"><a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>      email_1: {keys: [{field: email, order: 1}], unique: true}
+</span><span id="__span-10-6"><a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>    validator:
+</span><span id="__span-10-7"><a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>      required: [email]
+</span><span id="__span-10-8"><a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a>      properties: {email: {bsonType: string}}
+</span><span id="__span-10-9"><a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a>migrations:
+</span><span id="__span-10-10"><a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a>  &quot;0001_backfill_phone&quot;:
+</span><span id="__span-10-11"><a id="__codelineno-10-11" name="__codelineno-10-11" href="#__codelineno-10-11"></a>    collection: users
+</span><span id="__span-10-12"><a id="__codelineno-10-12" name="__codelineno-10-12" href="#__codelineno-10-12"></a>    filter: {phone: {$exists: false}}
+</span><span id="__span-10-13"><a id="__codelineno-10-13" name="__codelineno-10-13" href="#__codelineno-10-13"></a>    update: {$set: {phone: null}}
+</span></code></pre></div>
+<p>```yaml data fails</p>
+<h1 id="expect-uniqe">expect: uniqe<a class="headerlink" href="#expect-uniqe" title="Permanent link">&para;</a></h1>
+<p>collections:
+  users:
+    indexes:
+      email_1: {keys: [{field: email, order: 1}], uniqe: true}
+<div class="language-text highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>### What a sync does
+</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>
+</span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>1. Creates the collections and indexes that are missing, and changes a validator that differs. A collection the file gives no `validator` keeps the one it has.
+</span><span id="__span-11-4"><a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a>2. **Rebuilds a changed index only when the file says `force: true` on it**, because a rebuild can block writes on a large collection. Without it the sync fails, names the index and changes nothing. An index made by hand with `partialFilterExpression`, `collation` or `hidden`, which the file cannot say, counts as changed, and a rebuild drops that option.
+</span><span id="__span-11-5"><a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a>3. Runs the data migrations that have not run, in the order of their names, each with one `updateMany`, and records them in the `_vartrack_migrations` collection. One that was applied and then edited fails the file.
+</span><span id="__span-11-6"><a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a>4. With `prune`, drops the indexes the file does not name (`prune.protection` patterns keep some). Without it they are reported. **A collection is never dropped.**
+</span><span id="__span-11-7"><a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a>
+</span><span id="__span-11-8"><a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a>Let one file own a collection: with `prune`, an index another file declares on it is an index this file does not.
+</span><span id="__span-11-9"><a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a>
+</span><span id="__span-11-10"><a id="__codelineno-11-10" name="__codelineno-11-10" href="#__codelineno-11-10"></a>A sync that fails takes back the indexes and validators it changed. A data migration that ran stays run and recorded. One may run for 240 seconds. `$set`, `$unset` and `$rename` leave the same result when run twice; a migration with `$inc` runs with its record in one transaction on a replica set. A standalone server has no transactions, so there it is recorded as `started` first: if the sync is interrupted, the next one fails and asks you to check the data.
+</span><span id="__span-11-11"><a id="__codelineno-11-11" name="__codelineno-11-11" href="#__codelineno-11-11"></a>
+</span><span id="__span-11-12"><a id="__codelineno-11-12" name="__codelineno-11-12" href="#__codelineno-11-12"></a>### Dry run and drift
+</span><span id="__span-11-13"><a id="__codelineno-11-13" name="__codelineno-11-13" href="#__codelineno-11-13"></a>
+</span><span id="__span-11-14"><a id="__codelineno-11-14" name="__codelineno-11-14" href="#__codelineno-11-14"></a>A dry run lists what would be created, changed, run and dropped, and changes nothing. The keys of the file are compared with what the database holds, so a dropped index or a changed validator is out of sync. With `self_heal`, indexes and validators are put back. A data migration is never run again.
+</span><span id="__span-11-15"><a id="__codelineno-11-15" name="__codelineno-11-15" href="#__codelineno-11-15"></a>
+</span><span id="__span-11-16"><a id="__codelineno-11-16" name="__codelineno-11-16" href="#__codelineno-11-16"></a>---
+</span><span id="__span-11-17"><a id="__codelineno-11-17" name="__codelineno-11-17" href="#__codelineno-11-17"></a>
+</span><span id="__span-11-18"><a id="__codelineno-11-18" name="__codelineno-11-18" href="#__codelineno-11-18"></a>## Per-environment collections
+</span><span id="__span-11-19"><a id="__codelineno-11-19" name="__codelineno-11-19" href="#__codelineno-11-19"></a>
+</span><span id="__span-11-20"><a id="__codelineno-11-20" name="__codelineno-11-20" href="#__codelineno-11-20"></a>Set `env_as_collection: true` to write each environment into its own collection instead of a fixed one:
+</span><span id="__span-11-21"><a id="__codelineno-11-21" name="__codelineno-11-21" href="#__codelineno-11-21"></a>
+</span><span id="__span-11-22"><a id="__codelineno-11-22" name="__codelineno-11-22" href="#__codelineno-11-22"></a>```cue
+</span><span id="__span-11-23"><a id="__codelineno-11-23" name="__codelineno-11-23" href="#__codelineno-11-23"></a>datasources: [{
+</span><span id="__span-11-24"><a id="__codelineno-11-24" name="__codelineno-11-24" href="#__codelineno-11-24"></a>  mongo: {
+</span><span id="__span-11-25"><a id="__codelineno-11-25" name="__codelineno-11-25" href="#__codelineno-11-25"></a>    database:          &quot;vartrack&quot;
+</span><span id="__span-11-26"><a id="__codelineno-11-26" name="__codelineno-11-26" href="#__codelineno-11-26"></a>    collection:        &quot;configs&quot;
+</span><span id="__span-11-27"><a id="__codelineno-11-27" name="__codelineno-11-27" href="#__codelineno-11-27"></a>    env_as_collection: true   // production → &quot;configs_production&quot;, pr-42 → &quot;configs_pr-42&quot;
+</span><span id="__span-11-28"><a id="__codelineno-11-28" name="__codelineno-11-28" href="#__codelineno-11-28"></a>  }
+</span><span id="__span-11-29"><a id="__codelineno-11-29" name="__codelineno-11-29" href="#__codelineno-11-29"></a>}]
+</span></code></pre></div></p>
 <hr />
 <h2 id="destination-template">Destination template<a class="headerlink" href="#destination-template" title="Permanent link">&para;</a></h2>
 <p>The <code>destination_template</code> field controls which collection data is written to:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>rules: [{
-</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>  platform:             &quot;github&quot;
-</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>  datasource:           &quot;mongo&quot;
-</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>  file_name:           &quot;app-settings.yaml&quot;
-</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>  destination_template: &quot;{env}-config&quot;
-</span><span id="__span-8-6"><a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>  branch_map: {
-</span><span id="__span-8-7"><a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>    main:    &quot;production&quot;
-</span><span id="__span-8-8"><a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a>    develop: &quot;staging&quot;
-</span><span id="__span-8-9"><a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a>  }
-</span><span id="__span-8-10"><a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a>}]
+<div class="language-text highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>rules: [{
+</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>  platform:             &quot;github&quot;
+</span><span id="__span-12-3"><a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>  datasource:           &quot;mongo&quot;
+</span><span id="__span-12-4"><a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>  file_name:           &quot;app-settings.yaml&quot;
+</span><span id="__span-12-5"><a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a>  destination_template: &quot;{env}-config&quot;
+</span><span id="__span-12-6"><a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a>  branch_map: {
+</span><span id="__span-12-7"><a id="__codelineno-12-7" name="__codelineno-12-7" href="#__codelineno-12-7"></a>    main:    &quot;production&quot;
+</span><span id="__span-12-8"><a id="__codelineno-12-8" name="__codelineno-12-8" href="#__codelineno-12-8"></a>    develop: &quot;staging&quot;
+</span><span id="__span-12-9"><a id="__codelineno-12-9" name="__codelineno-12-9" href="#__codelineno-12-9"></a>  }
+</span><span id="__span-12-10"><a id="__codelineno-12-10" name="__codelineno-12-10" href="#__codelineno-12-10"></a>}]
 </span></code></pre></div>
 <table>
 <thead>
@@ -2920,13 +3121,13 @@ the regression uses to check prune and per-key drift.</p>
 <h2 id="drift-detection">Drift detection<a class="headerlink" href="#drift-detection" title="Permanent link">&para;</a></h2>
 <p>The watcher asks the orchestrator each poll; the orchestrator reads the keys varTrack wrote — the <code>key → value</code> documents, or the keys inside <code>data</code> and compares them with what it last synced from Git — a changed or missing key is drift (<a href="../../concepts/drift-detection/">Drift Detection</a>).</p>
 <p>Enable self-heal to restore automatically:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>rules: [{
-</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>  platform:   &quot;github&quot;
-</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>  datasource: &quot;mongo&quot;
-</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>  file_name: &quot;app-settings.yaml&quot;
-</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>  branch_map: {main: &quot;production&quot;}
-</span><span id="__span-9-6"><a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a>  self_heal:  true
-</span><span id="__span-9-7"><a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a>}]
+<div class="language-text highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>rules: [{
+</span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>  platform:   &quot;github&quot;
+</span><span id="__span-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a>  datasource: &quot;mongo&quot;
+</span><span id="__span-13-4"><a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a>  file_name: &quot;app-settings.yaml&quot;
+</span><span id="__span-13-5"><a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a>  branch_map: {main: &quot;production&quot;}
+</span><span id="__span-13-6"><a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a>  self_heal:  true
+</span><span id="__span-13-7"><a id="__codelineno-13-7" name="__codelineno-13-7" href="#__codelineno-13-7"></a>}]
 </span></code></pre></div>
 
 
