@@ -146,6 +146,12 @@ const PATHS = {
       <path d="M3 12h5.5M15.5 12H21" />
     </>
   ),
+  package: (
+    <>
+      <path d="M12 3 4 7.5v9L12 21l8-4.5v-9z" />
+      <path d="M4 7.5 12 12l8-4.5M12 12v9" />
+    </>
+  ),
   file: (
     <>
       <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
@@ -367,6 +373,7 @@ export const SINK_ICON: Record<SinkType, IconName> = {
   linux_server: 'terminal',
   git: 'gitBranch',
   sql: 'database',
+  oci: 'package',
 };
 
 export const SINK_LABEL: Record<SinkType, string> = {
@@ -379,4 +386,5 @@ export const SINK_LABEL: Record<SinkType, string> = {
   linux_server: 'Linux server',
   git: 'Git repository',
   sql: 'SQL database',
+  oci: 'OCI registry',
 };
