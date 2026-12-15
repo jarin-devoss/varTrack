@@ -270,3 +270,43 @@ def test_a_worker_killed_in_the_middle_of_a_migration_leaves_it_to_run_once(serv
     assert _sync(server.sink(), migrations)["written"] == 0
     assert server.query("SELECT count(*) FROM marks")[0][0] == 1
     assert server.query("SELECT count(*) FROM vartrack_schema_history WHERE id = '0001_mark'")[0][0] == 1
+
+
+def test_one_rule_changes_a_database_for_each_environment(server):
+    """destination_template names the database: staging has the second migration, production not yet."""
+    names = {env: f"{server.name}_{env}" for env in ("staging", "production")}
+    for name in names.values():
+        server.query(f"CREATE DATABASE {name}", on=server.admin)
+    try:
+        def sync(env: str, migrations: dict) -> dict:
+            sink = SqlSink(settings=Settings.of("sql", **server.settings()),
+                           rule_config={"platform": "gh", "datasource": "sql",
+                                        "destination_template": f"{server.name}_{{env}}"})
+            data = {"migrations": migrations}
+            try:
+                return sink.write(flat_data=transformer._flatten(data), data=data, sync_mode=None, datasource="sql",
+                                  env=env, repo="acme/shop", branch="main", commit_sha="a" * 40, file_path=FILE)
+            finally:
+                sink.close()
+
+        assert sync("staging", {"0001_init": USERS, "0002_phone": PHONE})["written"] == 2
+        assert sync("production", {"0001_init": USERS})["written"] == 1
+
+        def columns(database: str) -> set[str]:
+            conn = server.connect(database)
+            try:
+                with conn.cursor() as cursor:
+                    cursor.execute("SELECT column_name FROM information_schema.columns WHERE table_name = 'users' "
+                                   "AND table_schema = " + ("'public'" if server.engine == "postgres" else f"'{database}'"))
+                    return {r[0] for r in cursor.fetchall()}
+            finally:
+                conn.close()
+
+        assert columns(names["staging"]) == {"id", "email", "phone"}
+        assert columns(names["production"]) == {"id", "email"}
+        assert sync("production", {"0001_init": USERS, "0002_phone": PHONE})["note"] == "applied migration 0002_phone"
+        assert "users" not in server.tables()                     # the datasource's own database is untouched
+    finally:
+        for name in names.values():
+            force = " WITH (FORCE)" if server.engine == "postgres" else ""
+            server.query(f"DROP DATABASE {name}{force}", on=server.admin)

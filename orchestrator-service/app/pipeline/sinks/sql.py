@@ -17,7 +17,9 @@ anything runs. Nothing is undone: a migration that fails stops the file, and the
 Postgres runs a migration and records it in one transaction, unless it says ``transaction: false``. MySQL commits
 each schema statement on its own, so a MySQL migration holds one statement.
 
-One datasource is one database.
+A datasource is a server and the database it connects to first. The rule's destination_template names the **database**
+a sync of an environment changes (``orders_{env}``); without one, a sync changes the datasource's ``database``. Each
+database has its own history table, lock and fingerprint. varTrack never creates a database.
 """
 from __future__ import annotations
 
@@ -33,6 +35,7 @@ from typing import Any, Optional
 
 from app.pipeline.sinks import sql_text
 from app.pipeline.sinks.base import UNREADABLE, BaseSink
+from app.pipeline.sinks.key_formatter import resolve_destination
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +56,24 @@ _CHANGED_BY_HAND = "the tables were changed outside varTrack since the last sync
 
 class SchemaFileError(ValueError):
     """The file is not a SQL schema file."""
+
+
+def database_of(settings: Any, rule_config: dict, tenant_id: str, env: str) -> str:
+    """The database a sync of *env* changes: destination_template, else the datasource's database. Raises ValueError
+    for a name that is not a plain identifier."""
+    template = str(rule_config.get("destination_template") or "")
+    if not template:
+        return str(settings.get("database") or "")
+    # An environment is a branch's name (release/1.0): what is not a letter, a digit or _ becomes _.
+    safe = {"tenant": re.sub(r"[^A-Za-z0-9_]", "_", tenant_id), "env": re.sub(r"[^A-Za-z0-9_]", "_", env)}
+    try:
+        name = resolve_destination(template, **safe)
+    except (KeyError, IndexError, ValueError):
+        raise ValueError(f"destination_template {template!r} may use {{env}} and {{tenant}} only") from None
+    if not _IDENTIFIER.match(name):
+        raise ValueError(f"destination_template {template!r} gives {name!r} for {env!r}, which is not a database name "
+                         f"(letters, digits and _, at most 63)")
+    return name
 
 
 class SqlSyncError(RuntimeError):
@@ -153,12 +174,12 @@ class _Engine:
     name = ""
     port = 0
 
-    def __init__(self, settings: Any) -> None:
+    def __init__(self, settings: Any, database: str) -> None:
         self.settings = settings
         self.table = str(settings.get("history_table") or "vartrack_schema_history")
         if not _IDENTIFIER.match(self.table):
             raise ValueError(f"sql datasource {settings.name}: history_table must be a plain table name")
-        self.database = str(settings.get("database") or "")
+        self.database = database
         self.statement_seconds = settings.seconds("statement_timeout") or _STATEMENT_SECONDS
         self.lock_seconds = settings.seconds("lock_timeout") or _LOCK_SECONDS
         self.connect_seconds = max(1, int(settings.get("connect_timeout_ms") or 10_000) // 1000)
@@ -190,7 +211,7 @@ class _Engine:
         # Raised out of the except block: the driver's exception is not kept, so a traceback in the log cannot
         # print what it holds.
         if failure:
-            raise SqlUnreachable(f"cannot connect to {self.settings.get('host')}: {failure}")
+            raise SqlUnreachable(f"cannot connect to database {self.database} on {self.settings.get('host')}: {failure}")
 
     def close(self) -> None:
         if self.conn is not None:
@@ -456,9 +477,14 @@ class SqlSink(BaseSink):
             raise ValueError(f"sql datasource {settings.name}: engine must be postgres or mysql")
         if settings.get("update_strategy", STRATEGY) != STRATEGY:
             raise ValueError(f"sql datasource {settings.name}: update_strategy can only be {STRATEGY}")
+        if not _IDENTIFIER.match(str(settings.get("history_table") or "vartrack_schema_history")):
+            raise ValueError(f"sql datasource {settings.name}: history_table must be a plain table name")
+        self._settings = settings
         self._rule = rule_config or {}
+        self._tenant_id = tenant_id
         self._fingerprints = settings.get("schema_fingerprint", True) is not False
-        self._db: _Engine = (_Postgres if engine == "postgres" else _MySql)(settings)
+        self._engine = _Postgres if engine == "postgres" else _MySql
+        self._engines: dict[str, _Engine] = {}              # {database: its connection}
 
     def refuse_secrets(self, secret_fields: Collection[str], file_path: str) -> None:
         # A migration is recorded in the database, and compared with Git, by its text.
@@ -466,15 +492,27 @@ class SqlSink(BaseSink):
             raise SchemaFileError(f"{file_path}: a database schema file holds no @secret value "
                                   f"({', '.join(sorted(secret_fields))})")
 
+    def _for(self, env: str) -> _Engine:
+        """The connection to the database a sync of *env* changes."""
+        try:
+            database = database_of(self._settings, self._rule, self._tenant_id, env)
+        except ValueError as exc:
+            raise SqlSyncError(str(exc)) from exc
+        if not database:
+            raise SqlSyncError("the datasource names no database, and the rule has no destination_template")
+        if database not in self._engines:
+            self._engines[database] = self._engine(self._settings, database)
+        return self._engines[database]
+
     # ── What a sync would do ─────────────────────────────────────────────────
 
-    def _build(self, migrations: list[Migration], file_path: str) -> _Plan:
-        records = self._db.records()
+    def _build(self, db: _Engine, migrations: list[Migration], file_path: str) -> _Plan:
+        records = db.records()
         plan = _Plan([], [], [], 0)
         for migration in migrations:
             record = records.get(migration.id)
             if record is None:
-                why = problem_of(migration, self._db.name)
+                why = problem_of(migration, db.name)
                 if why:
                     plan.problems.append(why)
                 plan.pending.append(migration)
@@ -488,19 +526,20 @@ class SqlSink(BaseSink):
         for name, record in sorted(records.items()):
             if record["file"] == file_path and name not in here:
                 plan.reports.append(f"migration {name} was removed from Git, and stays applied")
-        if self._changed_by_hand(records):
+        if self._changed_by_hand(db, records):
             plan.reports.append(_CHANGED_BY_HAND)
         return plan
 
-    def _changed_by_hand(self, records: dict[str, dict]) -> bool:
+    def _changed_by_hand(self, db: _Engine, records: dict[str, dict]) -> bool:
         kept = records.get(_FINGERPRINT)
-        return bool(self._fingerprints and kept and kept["sha256"] != self._db.fingerprint())
+        return bool(self._fingerprints and kept and kept["sha256"] != db.fingerprint())
 
     def plan(self, data: Any, env: str, file_path: str) -> dict[str, Any]:
         """What a sync of the file would do, with nothing changed: the dry run."""
         migrations = parse(data)
-        self._db.connect()
-        plan = self._build(migrations, file_path)
+        db = self._for(env)
+        db.connect()
+        plan = self._build(db, migrations, file_path)
         return {"plan": [f"apply migration {m.id}" for m in plan.pending], "problems": plan.problems,
                 "reports": plan.reports, "unchanged": plan.unchanged}
 
@@ -511,7 +550,7 @@ class SqlSink(BaseSink):
                data: Any = None, source_text: str = "") -> dict[str, Any]:
         migrations = parse(data)
         rule = f"{self._rule.get('platform')}/{datasource}"
-        db = self._db
+        db = self._for(env)
         db.connect()
         applied: list[str] = []
         plan: Optional[_Plan] = None
@@ -522,7 +561,7 @@ class SqlSink(BaseSink):
             db.session()
             with db.locked():
                 db.create_history()
-                plan = self._build(migrations, file_path)
+                plan = self._build(db, migrations, file_path)
                 if plan.problems:
                     raise SqlSyncError("; ".join(plan.problems))
                 for migration in plan.pending:
@@ -559,8 +598,9 @@ class SqlSink(BaseSink):
         if not keys:
             return {}
         try:
-            self._db.connect()
-            records = self._db.records()
+            db = self._for(env)
+            db.connect()
+            records = db.records()
         except Exception as exc:
             return self._read_failed(exc, "SqlSink.read_values")
         out: dict[str, str] = {}
@@ -575,11 +615,13 @@ class SqlSink(BaseSink):
     def unmanaged(self, env: str) -> list[tuple[str, str]]:
         if not self._fingerprints:
             return []
-        self._db.connect()
-        return [("schema", _CHANGED_BY_HAND)] if self._changed_by_hand(self._db.records()) else []
+        db = self._for(env)
+        db.connect()
+        return [("schema", _CHANGED_BY_HAND)] if self._changed_by_hand(db, db.records()) else []
 
     def close(self) -> None:
-        self._db.close()
+        for db in self._engines.values():
+            db.close()
 
 
 def partial_row(migration: Migration, commit: str, started: float, rule: str, file_path: str):

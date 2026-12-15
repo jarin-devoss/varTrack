@@ -9,7 +9,8 @@ import "google/api/field_behavior.proto";
 import "google/protobuf/duration.proto";
 
 // A SQL database whose structure is kept in Git as numbered migrations: a rule's file holds them, and a sync runs the
-// ones the database has not run yet. One datasource is one database.
+// ones the database has not run yet. A datasource is the server, and the database it connects to first: the rule's
+// destination_template names the database an environment changes, and without one that is `database`.
 message SqlConfig {
   // Resolved name: "sql-{tag}" if set, otherwise "sql".
   optional string tag = 1 [(google.api.field_behavior) = OPTIONAL];
@@ -28,6 +29,7 @@ message SqlConfig {
     (buf.validate.field).int32 = {gte: 1, lte: 65535},
     (google.api.field_behavior) = OPTIONAL
   ];
+  // The database the sink connects to first, and the one a rule without destination_template changes.
   string database = 5 [
     (buf.validate.field).string.min_len = 1,
     (google.api.field_behavior) = REQUIRED
