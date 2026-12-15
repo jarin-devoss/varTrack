@@ -22,7 +22,7 @@ import json
 import threading
 import uuid
 from socketserver import ThreadingMixIn
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
 
@@ -82,7 +82,7 @@ class FakeRegistry:
     # ── the registry ─────────────────────────────────────────────────────────────
 
     def _app(self, environ, start):
-        method, url = environ["REQUEST_METHOD"], urlsplit(environ.get("RAW_URI") or environ["PATH_INFO"])
+        method = environ["REQUEST_METHOD"]
         path = environ["PATH_INFO"]
         query = parse_qs(environ.get("QUERY_STRING", ""))
         header = environ.get("HTTP_AUTHORIZATION")

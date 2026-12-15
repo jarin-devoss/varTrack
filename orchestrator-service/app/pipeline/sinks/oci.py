@@ -134,7 +134,7 @@ class OciSink(BaseSink):
         client, registry, name, tag = self._where(env)
         recorded = self._recorded(env)
         tag_digest = client.head_manifest(tag)
-        files, _ = self._held(env, tag_digest=tag_digest, recorded=recorded)
+        files, _ = self._held(env, (tag_digest, recorded))
         for path, content in changes.items():
             if content is None:
                 files.pop(path, None)
@@ -257,17 +257,17 @@ class OciSink(BaseSink):
         place = "/".join(self._where(env)[1:3])
         if (place, digest) not in self._read:
             manifest, _, _ = client.get_manifest(digest)
-            layer, size = artifact.layer_of(manifest)
+            layer, _ = artifact.layer_of(manifest)
             self._read[(place, digest)] = artifact.read_layer(client.get_blob(layer))
         return dict(self._read[(place, digest)]), None
 
-    def _held(self, env: str, *, tag_digest: str | None = ..., recorded: str | None = None):
+    def _held(self, env: str, known: "tuple[str | None, str | None] | None" = None
+              ) -> tuple[dict[str, bytes], str | None]:
         """(the files the next artifact starts from, the digest they came from): what the tag holds, or, when someone
-        moved the tag, what varTrack pushed last, so that the next artifact is varTrack's own."""
+        moved the tag, what varTrack pushed last, so that the next artifact is varTrack's own. *known* is the tag's
+        digest and the recorded one, when the caller has read them."""
         client, _, _, tag = self._where(env)
-        if tag_digest is ...:
-            tag_digest = client.head_manifest(tag)
-            recorded = self._recorded(env)
+        tag_digest, recorded = known if known is not None else (client.head_manifest(tag), self._recorded(env))
         start = tag_digest
         if recorded and tag_digest != recorded:
             try:
