@@ -6,6 +6,8 @@ repo_name: jarin-devoss/varTrack
 edit_uri: edit/main/docs/
 
 docs_dir: docs
+hooks:
+  - scripts/docs_fences.py
 
 nav:
   - Get Started:
