@@ -177,6 +177,7 @@ class _Engine:
 
     name = ""
     port = 0
+    if_missing = ""                      # what ADD COLUMN says where the server has IF NOT EXISTS
 
     def __init__(self, settings: Any, database: str) -> None:
         self.settings = settings
