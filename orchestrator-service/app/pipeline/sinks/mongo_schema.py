@@ -8,9 +8,8 @@ which changes to its data run once.
       users:
         indexes:
           email_1: {keys: [{field: email, order: 1}], unique: true}
-        validator:
-          required: [email]
-          properties: {email: {bsonType: string}}
+        schema: db/users.cue            # a CUE schema of one document, in the schema repository
+        validation_action: warn         # or error, MongoDB's default
     migrations:
       "0001_backfill_phone":
         collection: users
@@ -18,6 +17,10 @@ which changes to its data run once.
         update: {$set: {phone: null}}
 
 The rule's destination_template names the **database** (else the datasource's ``database``).
+
+A collection's ``schema`` is the CUE schema of one of its documents, in the tenant's schema repository (the language that
+checks every file). ``vartrack-bundle mongo-validator`` turns it into the $jsonSchema MongoDB installs, and a sync counts
+the documents already there that the new validator would fail (it never blocks on the count).
 
 A sync reads what the database holds, then: creates the collections and indexes that are missing, changes a validator
 that differs, rebuilds a changed index only when the file marks it ``force: true``, runs the data migrations that
@@ -33,6 +36,7 @@ import fnmatch
 import hashlib
 import json
 import logging
+import subprocess
 import time
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
@@ -40,7 +44,7 @@ from datetime import datetime, timezone
 from functools import partial
 from typing import Any, Optional
 
-from app.pipeline import readings, transformer
+from app.pipeline import readings, schema_paths, transformer
 from app.pipeline.sinks.base import UNREADABLE, BaseSink
 from app.pipeline.sinks.key_formatter import resolve_destination
 from app.tasks.payload import extract_prune_config
@@ -56,6 +60,9 @@ _OPERATORS = _REPEATABLE | {"$inc"}
 _JAVASCRIPT = ("$where", "$function", "$accumulator")        # operators that run JavaScript on the server
 # Below Celery's soft limit, so the server stops a statement before the worker is stopped waiting for it.
 _MIGRATION_SECONDS = 240
+_COUNT_MILLISECONDS = 10_000                                 # a count of the documents a validator would fail
+_ACTIONS = ("warn", "error")
+_DEFAULT_ACTION = "error"                                    # MongoDB's own default
 
 
 class SchemaFileError(ValueError):
@@ -99,7 +106,8 @@ class Index:
 @dataclass(frozen=True)
 class Collection_:
     indexes: dict[str, Index]
-    validator: Optional[dict]            # None: the file says nothing about it, and it is left as it is
+    schema: Optional[str] = None         # None: the file says nothing about a validator, and it is left as it is
+    validation_action: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -181,20 +189,12 @@ def _index(value: Any, where: str) -> Index:
     )
 
 
-def _validator(value: Any, where: str) -> dict:
-    block = _mapping(value, where, ("required", "properties"))
-    required = block.get("required") or []
-    if not isinstance(required, list) or not all(isinstance(f, str) for f in required):
-        raise SchemaFileError(f"{where}.required must be a list of field names")
-    properties = _mapping(block.get("properties"), f"{where}.properties")
-    for name, rules in properties.items():
-        _mapping(rules, f"{where}.properties.{name}")
-    out: dict[str, Any] = {}
-    if required:                       # MongoDB refuses an empty "required"
-        out["required"] = list(required)
-    if properties:
-        out["properties"] = properties
-    return out
+def _schema_path(value: Any, where: str) -> str:
+    if not isinstance(value, str):
+        raise SchemaFileError(f"{where} must be a path to a CUE schema in the schema repository")
+    if value == schema_paths.NONE or (why := schema_paths.schema_problem(value)):
+        raise SchemaFileError(f"{where} {value!r} {why if value != schema_paths.NONE else 'must name a schema'}")
+    return value
 
 
 def _no_javascript(value: Any, where: str) -> None:
@@ -234,29 +234,42 @@ def parse(data: Any) -> tuple[dict[str, Collection_], list[Migration]]:
         name = _name(name, "collections")
         if name == HISTORY:
             raise SchemaFileError(f"{where}: {name} is not a collection a file may change")
-        block = _mapping(value, where, ("indexes", "validator"))
+        block = _mapping(value, where, ("indexes", "schema", "validation_action"))
         indexes = {}
         for index, spec in _mapping(block.get("indexes"), f"{where}.indexes").items():
             if str(index) == "_id_":
                 raise SchemaFileError(f"{where}.indexes: _id_ is MongoDB's own index")
             indexes[_name(index, f"{where}.indexes")] = _index(spec, f"{where}.indexes.{index}")
-        validator = _validator(block["validator"], f"{where}.validator") if "validator" in block else None
-        collections[name] = Collection_(indexes, validator)
+        schema = _schema_path(block["schema"], f"{where}.schema") if "schema" in block else None
+        action = block.get("validation_action")
+        if action is not None and action not in _ACTIONS:
+            raise SchemaFileError(f"{where}.validation_action must be warn or error")
+        if action is not None and schema is None:
+            raise SchemaFileError(f"{where}.validation_action needs a schema")
+        collections[name] = Collection_(indexes, schema, action)
     migrations = _mapping(top.get("migrations"), "migrations")
     return collections, [_migration(str(name), migrations[name]) for name in sorted(migrations, key=str)]
 
 
 # ── The database ──────────────────────────────────────────────────────────────
 
-def _mongo_validator(validator: dict) -> dict:
-    if not validator:
-        return {}
-    return {"$jsonSchema": {"bsonType": "object", **validator}}
+def _installed(validator: dict, schema: str) -> dict:
+    """What collMod gets: the converted $jsonSchema, titled with the path it came from, so that what the database
+    holds says which file it is."""
+    return {"$jsonSchema": {**validator, "title": schema}}
 
 
-def _file_validator(live: dict) -> dict:
-    schema = (live or {}).get("$jsonSchema") or {}
-    return {key: schema[key] for key in ("required", "properties") if schema.get(key)}
+def _path_of(live: Optional[dict]) -> str:
+    """The schema path an installed validator carries, "" for one varTrack did not install."""
+    title = ((live or {}).get("$jsonSchema") or {}).get("title")
+    return title if isinstance(title, str) else ""
+
+
+def _about(count: int) -> str:
+    """3_100_000 as 3.1M, 41_200 as 41,200."""
+    if count >= 1_000_000:
+        return f"{count / 1_000_000:.1f}M".replace(".0M", "M")
+    return f"{count:,}"
 
 
 def _live_index(info: dict) -> Index:
@@ -272,10 +285,19 @@ def _live_index(info: dict) -> Index:
 
 def _validators(db: Any, names: Collection[str]) -> dict[str, dict]:
     """{collection: its validator} for those of *names* that exist."""
+    return {name: found[0] for name, found in _collections(db, names).items()}
+
+
+def _collections(db: Any, names: Collection[str]) -> dict[str, tuple[dict, str]]:
+    """{collection: (its validator, its validationAction)} for those of *names* that exist."""
     if not names:
         return {}
     found = db.list_collections(filter={"name": {"$in": list(names)}})
-    return {info["name"]: (info.get("options") or {}).get("validator") or {} for info in found}
+    out = {}
+    for info in found:
+        options = info.get("options") or {}
+        out[info["name"]] = (options.get("validator") or {}, options.get("validationAction") or _DEFAULT_ACTION)
+    return out
 
 
 def _live_indexes(collection: Any) -> dict[str, dict]:
@@ -294,12 +316,12 @@ def _create(collection: Any, name: str, index: Index) -> None:
     collection.create_index(list(index.keys), **options)
 
 
-def _set_validator(db: Any, name: str, validator: dict) -> None:
-    db.command("collMod", name, validator=validator)
+def _set_validator(db: Any, name: str, validator: dict, action: str = _DEFAULT_ACTION) -> None:
+    db.command("collMod", name, validator=validator, validationAction=action)
 
 
-def _create_collection(db: Any, name: str, validator: dict) -> None:
-    db.create_collection(name, **({"validator": validator} if validator else {}))
+def _create_collection(db: Any, name: str, validator: dict, action: str = _DEFAULT_ACTION) -> None:
+    db.create_collection(name, **({"validator": validator, "validationAction": action} if validator else {}))
 
 
 def _recreate(collection: Any, name: str, info: dict) -> None:
@@ -344,6 +366,7 @@ class MongoSchemaSink(BaseSink):
         self._tenant_id = tenant_id
         self._client    = mongo_client(settings)
         self._can_transact: Optional[bool] = None
+        self._converted: dict[str, dict] = {}        # {schema path: the $jsonSchema it converts to}
         # What this sync did to a file's structure, to take back if a later file fails: {(env, file): ...}.
         self._undo: dict[tuple[str, str], list[_Step]] = {}
         self._ran:  dict[tuple[str, str], list[str]] = {}
@@ -353,6 +376,42 @@ class MongoSchemaSink(BaseSink):
         if secret_fields:
             raise SchemaFileError(f"{file_path}: a database schema file holds no @secret value "
                                   f"({', '.join(sorted(secret_fields))})")
+
+    def _validator_of(self, schema: str) -> dict:
+        """The validator the CUE schema at *schema* converts to, read from the schema repository as this process
+        holds it (the clone the file was just checked against)."""
+        if schema not in self._converted:
+            self._converted[schema] = self._convert(schema)
+        return _installed(self._converted[schema], schema)
+
+    def _convert(self, schema: str) -> dict:
+        from app.config import _bundle_binary
+        from app.schema_registry.manager import get_schema_manager
+
+        root = get_schema_manager().tenant_schema_root(self._tenant_id)
+        try:
+            file = schema_paths.join_inside(root, schema)
+        except ValueError as exc:
+            raise SchemaFileError(str(exc)) from exc
+        if not file.is_file():
+            raise SchemaFileError(f"{schema} is not in the schema repository of tenant {self._tenant_id}")
+        binary = _bundle_binary()
+        if not binary:
+            raise SchemaSyncError("vartrack-bundle is not installed: it turns a collection's schema into a validator")
+        try:
+            run = subprocess.run([binary, "mongo-validator", schema], capture_output=True, text=True, timeout=30,
+                                 cwd=str(root.resolve()))
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise SchemaSyncError(f"vartrack-bundle could not read {schema}: {exc}") from exc
+        if run.returncode != 0:
+            raise SchemaFileError(run.stderr.strip() or f"{schema} cannot be a MongoDB validator")
+        try:
+            converted = json.loads(run.stdout)
+        except json.JSONDecodeError as exc:
+            raise SchemaSyncError(f"vartrack-bundle printed invalid JSON for {schema}: {exc}") from exc
+        if not isinstance(converted, dict):
+            raise SchemaSyncError(f"vartrack-bundle printed no validator for {schema}")
+        return converted
 
     def _database(self, env: str):
         name = database_of(self._settings, self._rule, self._tenant_id, env)
@@ -366,27 +425,36 @@ class MongoSchemaSink(BaseSink):
         collections, migrations = parse(data)
         plan = _Plan()
         prune = extract_prune_config(self._rule)
-        validators = _validators(db, list(collections))
+        states = _collections(db, list(collections))
         for name, wanted in collections.items():
-            self._plan_collection(db, name, wanted, validators.get(name), prune, plan)
+            self._plan_collection(db, name, wanted, states.get(name), prune, plan)
         self._plan_migrations(db, migrations, file_path, plan)
         return plan
 
-    def _plan_collection(self, db: Any, name: str, wanted: Collection_, validator: Optional[dict], prune: Any,
-                         plan: _Plan) -> None:
+    def _plan_collection(self, db: Any, name: str, wanted: Collection_, live_state: Optional[tuple[dict, str]],
+                         prune: Any, plan: _Plan) -> None:
         collection = db[name]
-        exists = validator is not None
+        exists = live_state is not None
+        validator, action = live_state if live_state is not None else ({}, _DEFAULT_ACTION)
+        if wanted.schema is None:
+            new, new_action = {}, _DEFAULT_ACTION
+        else:
+            try:
+                new, new_action = self._validator_of(wanted.schema), wanted.validation_action or _DEFAULT_ACTION
+            except SchemaFileError as exc:
+                plan.problems.append(f"collection {name}: {exc}")
+                new, new_action = {}, _DEFAULT_ACTION
         if not exists:
-            new = _mongo_validator(wanted.validator or {})
             # A collection is never dropped; taking back means taking its validator off.
             undo = partial(_set_validator, db, name, {}) if new else None
-            plan.structure.append(_Step(f"create collection {name}", partial(_create_collection, db, name, new), undo))
-        elif wanted.validator is not None and validator != _mongo_validator(wanted.validator):
+            plan.structure.append(_Step(f"create collection {name}" + (f" from {wanted.schema}" if new else ""),
+                                        partial(_create_collection, db, name, new, new_action), undo))
+        elif wanted.schema is not None and (validator != new or action != new_action):
             plan.structure.append(_Step(
-                f"change the validator of {name}",
-                partial(_set_validator, db, name, _mongo_validator(wanted.validator)),
-                partial(_set_validator, db, name, validator or {})))
-        elif wanted.validator is not None:
+                f"change the validator of {name} from {wanted.schema}{self._failing(collection, new)}",
+                partial(_set_validator, db, name, new, new_action),
+                partial(_set_validator, db, name, validator or {}, action)))
+        elif wanted.schema is not None:
             plan.unchanged += 1
 
         live = _live_indexes(collection) if exists else {}
@@ -414,6 +482,23 @@ class MongoSchemaSink(BaseSink):
                                         partial(_recreate, collection, index, live[index])))
             else:
                 plan.reports.append(f"index {what} is in the database and not in the file")
+
+    @staticmethod
+    def _failing(collection: Any, validator: dict) -> str:
+        """": 1,204 of about 3.1M documents fail it", for a validator about to be installed on documents already
+        there. Never an error, and never more than a count: it only says what the change would meet."""
+        schema = validator.get("$jsonSchema")
+        if not schema:
+            return ""
+        try:
+            total = collection.estimated_document_count()
+            if not total:
+                return ""
+            failing = collection.count_documents({"$nor": [{"$jsonSchema": schema}]}, maxTimeMS=_COUNT_MILLISECONDS)
+        except Exception as exc:
+            logger.info("mongo schema: the documents that fail a validator were not counted: %s", exc)
+            return f": could not count in {_COUNT_MILLISECONDS // 1000} s"
+        return f": {failing:,} of about {_about(total)} documents fail it"
 
     @staticmethod
     def _rebuild(collection: Any, index: str, spec: Index, info: dict, what: str) -> _Step:
@@ -582,13 +667,18 @@ class MongoSchemaSink(BaseSink):
         except Exception as exc:
             return self._read_failed(exc, "MongoSchemaSink.read_values")
 
-    @staticmethod
-    def _live_file(db: Any, keys: Collection[str]) -> dict:
+    def _matches(self, validator: dict, schema: str) -> bool:
+        """Whether *validator* is what the schema at *schema* converts to now."""
+        try:
+            return self._validator_of(schema) == validator
+        except Exception:
+            return False
+
+    def _live_file(self, db: Any, keys: Collection[str]) -> dict:
         """The part of the database *keys* speak of, in the file's shape."""
         names = {parts[1] for parts in (k.split(".") for k in keys) if parts[0] == "collections" and len(parts) > 1}
-        validators = _validators(db, names)
         collections: dict[str, Any] = {}
-        for name, validator in validators.items():
+        for name, (validator, action) in _collections(db, names).items():
             indexes = {}
             for index, info in _live_indexes(db[name]).items():
                 spec = _live_index(info)
@@ -598,7 +688,13 @@ class MongoSchemaSink(BaseSink):
                     **({} if spec.expire_after_seconds is None
                        else {"expire_after_seconds": spec.expire_after_seconds}),
                 }
-            collections[name] = {"indexes": indexes, "validator": _file_validator(validator)}
+            collections[name] = {"indexes": indexes}
+            if path := _path_of(validator):
+                # What the database holds says which file it came from; a validator that is no longer what that file
+                # converts to (the schema changed, or someone ran collMod) reads as a different value.
+                collections[name]["schema"] = path if self._matches(validator, path) else \
+                    f"{path} (the validator installed differs from it)"
+                collections[name]["validation_action"] = action
         migrations = {r["_id"]: json.loads(r["spec"]) for r in db[HISTORY].find({}) if r.get("state") == "applied"}
         return {"collections": collections, "migrations": migrations}
 

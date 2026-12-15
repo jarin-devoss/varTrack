@@ -54,11 +54,7 @@ collections:
     indexes:
       email_1: {keys: [{field: email, order: 1}], unique: true}
       seen_1: {keys: [{field: seen_at, order: -1}], expire_after_seconds: 3600, sparse: true}
-    validator:
-      required: [email]
-      properties:
-        email: {bsonType: string}
-        tags: {bsonType: [array, "null"]}
+    schema: db/users.cue
   audit: {}
 migrations:
   "0001_backfill_phone":
@@ -70,6 +66,35 @@ migrations:
     filter: {}
     update: {$inc: {version: 1}}
 """
+
+
+USERS_CUE = """
+// one document of the users collection
+email!: string & =~"^[^@]+@[^@]+$"
+tags?:  [...string] | null
+age?:   int & >=0 & <=150
+role?:  "admin" | "member"
+created_at?: string @bson(date)
+address?: {
+	city!: string
+	zip?:  string
+}
+"""
+
+
+@pytest.fixture()
+def repository(monkeypatch, tmp_path):
+    """The schema repository the sink reads db/users.cue from, and vartrack-bundle to convert it."""
+    import shutil
+
+    from app.schema_registry import manager
+
+    if not shutil.which("vartrack-bundle") and not os.environ.get("VARTRACK_BUNDLE_BINARY"):
+        pytest.skip("vartrack-bundle is not installed")
+    (tmp_path / "db").mkdir()
+    (tmp_path / "db" / "users.cue").write_text(USERS_CUE, encoding="utf-8")
+    monkeypatch.setattr(manager, "get_schema_manager", lambda: type("M", (), {"tenant_schema_root": lambda *_: tmp_path})())
+    return tmp_path / "db" / "users.cue"
 
 
 @pytest.fixture(params=sorted(SERVERS))
@@ -101,7 +126,7 @@ def _sync(sink, data, commit="a" * 40):
                       env="production", repo="acme/shop", branch="main", commit_sha=commit, file_path=FILE)
 
 
-def test_create_then_nothing_then_reads_back_as_the_file(server):
+def test_create_then_nothing_then_reads_back_as_the_file(server, repository):
     _kind, url, name, db = server
     db["users"].insert_one({"email": "a@example.com"})
     sink = _sink(url, name)
@@ -124,7 +149,7 @@ def test_create_then_nothing_then_reads_back_as_the_file(server):
     sink.close()
 
 
-def test_a_dropped_index_is_drift_and_the_next_sync_puts_it_back(server):
+def test_a_dropped_index_is_drift_and_the_next_sync_puts_it_back(server, repository):
     _kind, url, name, db = server
     sink = _sink(url, name)
     data = _data()
@@ -138,14 +163,15 @@ def test_a_dropped_index_is_drift_and_the_next_sync_puts_it_back(server):
     sink.close()
 
 
-def test_a_changed_index_needs_force_and_a_changed_validator_does_not(server):
+def test_a_changed_index_needs_force_and_a_changed_validator_does_not(server, repository):
     _kind, url, name, db = server
     sink = _sink(url, name)
     data = _data()
     _sync(sink, data)
 
-    data["collections"]["users"]["validator"]["required"] = ["email", "phone"]
-    assert _sync(sink, data)["note"] == "change the validator of users"
+    repository.write_text(USERS_CUE + "phone!: string\n", encoding="utf-8")
+    sink._converted.clear()
+    assert _sync(sink, data)["note"] == "change the validator of users from db/users.cue"
 
     data["collections"]["users"]["indexes"]["email_1"]["unique"] = False
     with pytest.raises(SchemaSyncError, match="force: true"):
@@ -159,7 +185,7 @@ def test_a_changed_index_needs_force_and_a_changed_validator_does_not(server):
     sink.close()
 
 
-def test_prune_drops_what_the_file_does_not_name(server):
+def test_prune_drops_what_the_file_does_not_name(server, repository):
     _kind, url, name, db = server
     sink = _sink(url, name, prune=True)
     data = _data()
@@ -170,7 +196,7 @@ def test_prune_drops_what_the_file_does_not_name(server):
     sink.close()
 
 
-def test_an_index_that_cannot_be_built_takes_the_others_back(server):
+def test_an_index_that_cannot_be_built_takes_the_others_back(server, repository):
     _kind, url, name, db = server
     db["users"].insert_many([{"email": "same@example.com"}, {"email": "same@example.com"}])
     sink = _sink(url, name)
@@ -187,7 +213,7 @@ def test_an_index_that_cannot_be_built_takes_the_others_back(server):
     sink.close()
 
 
-def test_a_migration_that_fails_is_not_recorded_and_the_earlier_one_is(server):
+def test_a_migration_that_fails_is_not_recorded_and_the_earlier_one_is(server, repository):
     kind, url, name, db = server
     db["users"].insert_one({"email": "a@example.com", "version": "one"})     # $inc refuses a string
     sink = _sink(url, name)
@@ -204,7 +230,7 @@ def test_a_migration_that_fails_is_not_recorded_and_the_earlier_one_is(server):
     sink.close()
 
 
-def test_a_server_that_is_not_there_is_something_passing(server):
+def test_a_server_that_is_not_there_is_something_passing(server, repository):
     _kind, _url, name, _db = server
     sink = MongoSchemaSink(
         settings=Settings.of("mongo", update_strategy="STRATEGY_SCHEMA", endpoint="mongodb://127.0.0.1:1",
@@ -213,4 +239,43 @@ def test_a_server_that_is_not_there_is_something_passing(server):
     with pytest.raises(Exception) as failure:
         _sync(sink, _data())
     assert push_attempts.is_passing(failure.value) is True
+    sink.close()
+
+
+def test_the_documents_a_validator_would_fail_are_counted_and_the_action_decides_what_it_does(server, repository):
+    _kind, url, name, db = server
+    good = [{"email": "a@example.com", "age": 30, "role": "admin"}, {"email": "b@example.com"}]
+    bad = [{"name": "no email"}, {"email": "c@example.com", "age": "thirty"}, {"email": "c@example.com", "age": 200},
+           {"email": "d@example.com", "role": "owner"}, {"email": "e@example.com", "created_at": "2020-01-01"},
+           {"email": "f@example.com", "address": {"zip": "1"}}]
+    db["users"].insert_many(good + bad)
+    sink = _sink(url, name)
+    data = {"collections": {"users": {"schema": "db/users.cue", "validation_action": "warn"}}}
+    # The collection was there before the file: the validator is counted over the eight documents.
+    result = _sync(sink, data)
+    assert result["note"] == "change the validator of users from db/users.cue: 6 of about 8 documents fail it"
+    db["users"].insert_one({"name": "no email, and warn lets it in"})
+    data["collections"]["users"]["validation_action"] = "error"
+    assert _sync(sink, data)["note"].startswith("change the validator of users from db/users.cue: 7 of about 9")
+
+    with pytest.raises(real_pymongo.errors.WriteError):
+        db["users"].insert_one({"name": "no email"})
+    with pytest.raises(real_pymongo.errors.WriteError):
+        db["users"].insert_one({"email": "g@example.com", "age": "5"})
+    db["users"].insert_one({"email": "ok@example.com", "age": 5})
+    sink.close()
+
+
+def test_a_validator_changed_by_hand_is_drift_until_the_next_sync(server, repository):
+    _kind, url, name, db = server
+    sink = _sink(url, name)
+    data = {"collections": {"users": {"schema": "db/users.cue"}}}
+    _sync(sink, data)
+    flat = transformer._flatten(data)
+    assert sink.read_values(flat, "mongo", "production") == flat
+    db.command("collMod", "users", validator={"$jsonSchema": {"bsonType": "object", "title": "db/users.cue"}})
+    live = sink.read_values(flat, "mongo", "production")
+    assert live["collections.users.schema"] == "db/users.cue (the validator installed differs from it)"
+    assert "change the validator of users from db/users.cue" in _sync(sink, data)["note"]
+    assert sink.read_values(flat, "mongo", "production") == flat
     sink.close()
