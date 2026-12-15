@@ -11,25 +11,25 @@ Keep a database's structure in a repository, review changes to it in pull reques
 
 ## 1. Declare the datasource and the rule
 
-In `config.cue`, one datasource for each database server, and one rule for each:
+In `config.cue`, one datasource for each database server, and one rule for all its environments:
 
 ```cue
 datasources: [
-  {sql: {tag: "orders-staging", engine: "postgres", host: "staging-db.example.com", database: "orders", username: "vartrack", password: "secret"}},
-  {sql: {tag: "orders-prod", engine: "postgres", host: "db.example.com", database: "orders", username: "vartrack", password: "secret"}},
+  {sql: {tag: "orders", engine: "postgres", host: "db.example.com", database: "postgres", username: "vartrack", password: "secret"}},
 ]
 ```
 
 ```cue
 rules: [
-  {platform: "github", datasource: "sql-orders-staging", repositories: ["acme/orders"],
-   file_name: "db/schema.yaml", branch_map: {develop: "staging"}, schema_shape: "nested"},
-  {platform: "github", datasource: "sql-orders-prod", repositories: ["acme/orders"],
-   file_name: "db/schema.yaml", branch_map: {main: "production"}, schema_shape: "nested"},
+  {platform: "github", datasource: "sql-orders", repositories: ["acme/orders"],
+   file_name: "db/schema.yaml", branch_map: {develop: "staging", main: "production"},
+   destination_template: "orders_{env}", schema_shape: "nested"},
 ]
 ```
 
-**Name each branch in `branch_map`, one database for each rule.** A SQL datasource is one database, so a rule that maps two branches changes that database from both. `branch_map` is the only way to say which branch changes a database: `branch_as_env` and `file_path_map` are refused, because with either one a push to any branch would change it.
+`destination_template` names the **database** each environment changes: `develop` changes `orders_staging` and `main` changes `orders_production`, and both have to exist. Staging on another server is another datasource and another rule.
+
+**Name each branch in `branch_map`.** `branch_map` is the only way to say which branch changes a database: `branch_as_env` and `file_path_map` are refused, because with either one a push to any branch would change it.
 
 Give the database user rights only on the databases these rules may change.
 
@@ -52,7 +52,7 @@ A change is always a **new** migration. One that was applied cannot be edited: t
 A pull request never changes a database. Check the file in CI:
 
 ```bash
-vt validate --file db/schema.yaml --datasource sql-orders-prod
+vt validate --file db/schema.yaml --datasource sql-orders
 ```
 
 To see what a sync would run, use **Dry run** in the web UI, or `vt sync --revision <branch> --datasource … --env … --dry-run`.
