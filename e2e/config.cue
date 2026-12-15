@@ -250,7 +250,8 @@ bundle: {
 			}
 		},
 		{
-			// Suite 31: database schemas from Git. A sql datasource is one database.
+			// Suite 31: database schemas from Git. A sql datasource is a server; the rule's destination_template names the
+			// database of each environment (sql-pg), or the datasource's `database` is the one it changes (sql-mysql).
 			sql: {
 				tag:      "pg"
 				engine:   "postgres"
@@ -408,7 +409,8 @@ bundle: {
 			datasource: "sql-pg"
 			repositories: ["vartrack-demo/demo-configs"]
 			file_name: "e2e-db/postgres.yaml"
-			branch_map: {"e2e-db": "live"}
+			branch_map: {"e2e-db": "live", "e2e-db-next": "next"}
+			destination_template: "e2e_schema_{env}"
 			schema_shape:      "nested"
 			strict_validation: true
 			schema_map: [{match: "e2e-db/postgres.yaml", schema: "db/sql-schema.cue"}]
