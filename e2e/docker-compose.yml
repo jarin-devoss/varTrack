@@ -63,6 +63,22 @@ services:
       timeout: 3s
       retries: 30
 
+  # The registry the oci sink pushes to (suite 32). Throwaway: no volume, and a password like a registry that is not local.
+  registry:
+    image: registry:2
+    networks: [vartrack]
+    environment:
+      REGISTRY_AUTH: htpasswd
+      REGISTRY_AUTH_HTPASSWD_REALM: vartrack
+      REGISTRY_AUTH_HTPASSWD_PATH: /auth/htpasswd
+    volumes:
+      - ./registry/htpasswd:/auth/htpasswd:ro,z
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null --header 'Authorization: Basic dmFydHJhY2s6VmFyVHJhY2sxMjM=' http://localhost:5000/v2/"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
   mysql:
     image: mysql:8
     networks: [vartrack]
@@ -499,6 +515,10 @@ services:
       SQL_USER: vartrack
       SQL_PASSWORD: VarTrack123
       SQL_DATABASE: e2e_schema
+      # Suite 32 reads the registry the oci sink pushes to, as a cluster would.
+      REGISTRY_HOST: registry:5000
+      REGISTRY_USER: vartrack
+      REGISTRY_PASSWORD: VarTrack123
     volumes:
       - ./configs:/e2e/configs:ro,z    # app-settings.yaml, the file the seed pushes, and the cases of suite 24 (env-keyed/)
       - ./schemas:/e2e/schemas:ro,z    # bundle.json, the CUE schemas the suites push, and the rules each suite starts from (settings/)
@@ -514,6 +534,7 @@ services:
       linux-target:     {condition: service_healthy}
       postgres:         {condition: service_healthy}
       mysql:            {condition: service_healthy}
+      registry:         {condition: service_healthy}
       gateway:          {condition: service_healthy}
       orchestrator-worker:
         condition: service_started

@@ -3613,6 +3613,260 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
     return result
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Suite 32 — an OCI registry as the sink
+# ─────────────────────────────────────────────────────────────────────────────
+#
+# config.cue's oci-config datasource pushes to this stack's registry, which asks for a password. What a cluster would
+# see is checked there, as it would read it: the tag, the files in the artifact, the immutable tag of the commit, and
+# the digest, which is what Flux or Argo CD would apply and what a signature would name.
+
+OCI_BRANCHES = {"e2e-live": "e2e-oci-live", "e2e-next": "e2e-oci-next"}     # environment -> the branch that feeds it
+OCI_SOURCE = "e2e-oci/settings.yaml"
+OCI_SCHEMA = Path("/e2e/schemas/cue/oci-sink.cue")      # what the rule's schema_map checks the file by
+OCI_REPOSITORY = "vartrack/e2e-config"
+OCI_RUN = uuid.uuid4().hex[:8]                          # a stack that keeps its registry never finds an old artifact the same
+OCI_FILE = f"""# the checkout service
+replicas: 3
+debug: false
+hosts:
+  - a.internal
+  - b.internal
+image:
+  tag: "1.0"
+run: "{OCI_RUN}"
+""".encode()
+OCI_CHANGED = OCI_FILE.replace(b"replicas: 3", b"replicas: 5")
+OCI_SECRET = OCI_CHANGED + b'password: "@secret(secret/vartrack/configs#database.password)"\n'
+
+
+def _oci_path(env: str) -> str:
+    return f"checkout/{env}/settings.yaml"
+
+
+def _registry(method: str, path: str, **kw):
+    host = os.environ.get("REGISTRY_HOST", "registry:5000")
+    auth = (os.environ.get("REGISTRY_USER", ""), os.environ.get("REGISTRY_PASSWORD", ""))
+    return requests.request(method, f"http://{host}/v2/{OCI_REPOSITORY}/{path}", auth=auth, timeout=30, **kw)
+
+
+_OCI_ACCEPT = {"Accept": "application/vnd.oci.image.manifest.v1+json"}
+
+
+def _oci_digest(tag: str) -> str | None:
+    """The digest a tag points at, as `docker manifest inspect` or Flux's HEAD would read it."""
+    r = _registry("HEAD", f"manifests/{tag}", headers=_OCI_ACCEPT)
+    return r.headers.get("Docker-Content-Digest") if r.status_code == 200 else None
+
+
+def _oci_manifest(ref: str) -> dict:
+    r = _registry("GET", f"manifests/{ref}", headers=_OCI_ACCEPT)
+    r.raise_for_status()
+    return r.json()
+
+
+def _oci_pull(ref: str) -> dict[str, bytes] | None:
+    """The files of the artifact a tag (or digest) names, unpacked as Flux unpacks the layer; None when there is none."""
+    import gzip
+    import io
+    import tarfile
+
+    r = _registry("GET", f"manifests/{ref}", headers=_OCI_ACCEPT)
+    if r.status_code != 200:
+        return None
+    layer = r.json()["layers"][0]
+    blob = _registry("GET", f"blobs/{layer['digest']}")
+    blob.raise_for_status()
+    with tarfile.open(fileobj=io.BytesIO(gzip.decompress(blob.content))) as tar:
+        return {m.name: tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}
+
+
+def _oci_push_by_hand(tag: str, files: dict[str, bytes]) -> str:
+    """Point *tag* at an artifact made with the registry's own API, as someone with `oras push` would. Its digest."""
+    import gzip
+    import hashlib
+    import io
+    import tarfile
+
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w") as tar:
+        for name, content in sorted(files.items()):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, io.BytesIO(content))
+    layer = gzip.compress(raw.getvalue())
+
+    def sha(data: bytes) -> str:
+        return "sha256:" + hashlib.sha256(data).hexdigest()
+
+    def upload(data: bytes) -> str:
+        started = _registry("POST", "blobs/uploads/")
+        started.raise_for_status()
+        location = started.headers["Location"]
+        target = location if location.startswith("http") else f"http://{os.environ.get('REGISTRY_HOST', 'registry:5000')}{location}"
+        done = requests.put(target + ("&" if "?" in target else "?") + f"digest={sha(data)}", data=data, timeout=30,
+                            auth=(os.environ.get("REGISTRY_USER", ""), os.environ.get("REGISTRY_PASSWORD", "")),
+                            headers={"Content-Type": "application/octet-stream"})
+        done.raise_for_status()
+        return sha(data)
+
+    manifest = json.dumps({
+        "schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "config": {"mediaType": "application/vnd.oci.empty.v1+json", "digest": upload(b"{}"), "size": 2},
+        "layers": [{"mediaType": "application/vnd.oci.image.layer.v1.tar+gzip", "digest": upload(layer), "size": len(layer)}],
+        "annotations": {"by": "hand"},
+    }, sort_keys=True, separators=(",", ":")).encode()
+    put = _registry("PUT", f"manifests/{tag}", data=manifest, headers={"Content-Type": "application/vnd.oci.image.manifest.v1+json"})
+    put.raise_for_status()
+    return sha(manifest)
+
+
+def suite_32_oci_sink(orchestrator, gitea, gitea_url, oci_rules):
+    """An OCI sink pushes a rule's file as one artifact per environment: the bytes Git has, the moving tag and the
+    commit's immutable one, nothing pushed when nothing changed, never a secret. A tag moved by hand reads as drift,
+    naming both digests, and the next sync puts it back on the artifact varTrack pushed."""
+    result = SuiteResult(32, "An OCI registry is a sink: one artifact per environment, and never a secret",
+                         "16_oci_sink.json", oci_rules[0]["datasource"])
+    banner("Suite 32: an OCI registry as the sink")
+    datasource = oci_rules[0]["datasource"]
+    tenant = oci_rules[0].get("tenant_id", DEMO_TENANT)
+
+    def push(env: str, content: bytes) -> tuple[str, TaskOutcome | None]:
+        sha = gitea.push_file_on(CONFIG_REPO, OCI_SOURCE, content, f"e2e: oci sink, {env}", OCI_BRANCHES[env])
+        return sha, sync(env, sha)
+
+    def sync(env: str, sha: str) -> TaskOutcome | None:
+        task_id = trigger_push(orchestrator, datasource, OCI_BRANCHES[env], sha, gitea_url, [OCI_SOURCE])
+        result.add_check(f"{env}: push accepted", task_id is not None, str(task_id))
+        if not task_id:
+            return None
+        result.task_id = task_id
+        return wait_for_task(orchestrator, task_id)
+
+    try:
+        for env, branch in OCI_BRANCHES.items():
+            gitea.delete_branch(CONFIG_REPO, branch)
+            gitea.ensure_branch(CONFIG_REPO, branch)
+            _forget_let_go_target(datasource, env, tenant)
+        gitea.push_schema_file("oci/settings.cue", OCI_SCHEMA.read_bytes(), "e2e: oci sink schema")
+        result.schema_commit = gitea.push_bundle(oci_rules)
+        warmed = warm_schema(orchestrator, tenant)
+        result.add_check("Schema registry warmed at the pushed commit",
+                         warmed["schema_commit"] == result.schema_commit and warmed["rules_loaded"] > 0,
+                         f"rules={warmed['rules_loaded']} holds={warmed['schema_commit'][:12] or '(none)'} "
+                         f"pushed={result.schema_commit[:12]}")
+
+        # ── The first sync: the file as Git has it, under the moving tag and the commit's own ──
+        sha, first = push("e2e-live", OCI_FILE)
+        if first:
+            check_synced(result, first, "first: ")
+        pushed = _oci_digest("e2e-live")
+        result.add_check("first: the tag holds the file byte for byte, comments and types kept, in its folder",
+                         _oci_pull("e2e-live") == {_oci_path("e2e-live"): OCI_FILE}, str(_oci_pull("e2e-live"))[:200])
+        result.add_check("first: the commit's immutable tag names the same digest",
+                         pushed is not None and _oci_digest(f"e2e-live-{sha[:12]}") == pushed,
+                         f"{pushed} {_oci_digest(f'e2e-live-{sha[:12]}')}")
+        manifest = _oci_manifest("e2e-live") if pushed else {}
+        notes = manifest.get("annotations", {})
+        result.add_check("first: the manifest says what it came from",
+                         notes.get("org.opencontainers.image.revision") == f"{OCI_BRANCHES['e2e-live']}@sha1:{sha}"
+                         and notes.get("io.vartrack.rule") == f"gitea/{datasource}"
+                         and notes.get("io.vartrack.env") == "e2e-live" and notes.get("io.vartrack.tenant") == tenant,
+                         str(notes)[:240])
+        result.add_check("first: the layer is the standard tar+gzip that Flux and Argo CD both read",
+                         [layer.get("mediaType") for layer in manifest.get("layers", [])]
+                         == ["application/vnd.oci.image.layer.v1.tar+gzip"], str(manifest.get("layers"))[:200])
+
+        # ── The same commit again: nothing to push ──
+        r = redis_lib.Redis(host="redis", port=6379, db=0, socket_timeout=5, decode_responses=True)
+        try:
+            forget_applied(r, datasource)          # so the sink itself is asked, and finds the artifact as it is
+        finally:
+            r.close()
+        again = sync("e2e-live", sha)
+        result.add_check("unchanged: the task finished SUCCEEDED", bool(again) and again.state == "SUCCEEDED",
+                         again.said() if again else "no task")
+        result.add_check("unchanged: the tag still names the same digest", _oci_digest("e2e-live") == pushed,
+                         f"{_oci_digest('e2e-live')} {pushed}")
+
+        # ── A change moves the tag; the first commit's tag still pulls the old file ──
+        changed_sha, changed = push("e2e-live", OCI_CHANGED)
+        if changed:
+            check_synced(result, changed, "change: ")
+        moved = _oci_digest("e2e-live")
+        result.add_check("change: the moving tag names a new digest", moved is not None and moved != pushed,
+                         f"{pushed} -> {moved}")
+        result.add_check("change: the moving tag holds the new value",
+                         _oci_pull("e2e-live") == {_oci_path("e2e-live"): OCI_CHANGED}, "")
+        result.add_check("change: the first commit's immutable tag still pulls the old file, and its digest is the old one",
+                         _oci_digest(f"e2e-live-{sha[:12]}") == pushed
+                         and _oci_pull(f"e2e-live-{sha[:12]}") == {_oci_path("e2e-live"): OCI_FILE}, "")
+        result.add_check("change: the new commit has its own immutable tag",
+                         _oci_digest(f"e2e-live-{changed_sha[:12]}") == moved, "")
+
+        # ── A second environment has a tag of its own ──
+        _, other = push("e2e-next", OCI_FILE)
+        if other:
+            check_synced(result, other, "second environment: ")
+        result.add_check("second environment: its own tag, and the first is untouched",
+                         _oci_pull("e2e-next") == {_oci_path("e2e-next"): OCI_FILE} and _oci_digest("e2e-live") == moved, "")
+
+        # ── Someone moves the tag by hand ──
+        edited = _oci_push_by_hand("e2e-live", {_oci_path("e2e-live"): OCI_CHANGED.replace(b"replicas: 5", b"replicas: 9")})
+        session = ui_session(orchestrator, gitea_url)
+        time.sleep(3)       # longer than the stack's UI_COMPARE_TTL_SECONDS
+        state = _drift_of(session, orchestrator, datasource, "e2e-live")
+        result.add_check("hand move: the environment reads drifted", state == "drifted", state)
+        resp = session.get(f"{orchestrator}/v1/ui/rules/gitea/{datasource}/targets/e2e-live/keys", timeout=40)
+        keys = resp.json() if resp.ok else {}
+        entries = keys.get("keys", keys) if isinstance(keys, dict) else keys
+        replicas = next((e for e in entries if isinstance(e, dict) and e.get("key") == "replicas"), {})
+        result.add_check("hand move: the changed key says the tag was moved, with both digests",
+                         replicas.get("state") == "drifted" and "moved outside varTrack" in str(replicas.get("reason"))
+                         and edited in str(replicas.get("reason")) and moved in str(replicas.get("reason")),
+                         f"{resp.status_code} {replicas}"[:300])
+        # A push of the same commit would write nothing: a UI Sync is what puts the tag back.
+        restored = ui_sync(result, orchestrator, gitea_url, datasource, "e2e-live", "hand move: ")
+        result.add_check("hand move: syncing again puts the tag back on the artifact varTrack pushed, no new one",
+                         bool(restored) and restored.state == "SUCCEEDED" and _oci_digest("e2e-live") == moved,
+                         f"{restored.said() if restored else 'no task'} now={_oci_digest('e2e-live')} want={moved}")
+
+        # ── A secret is never pushed ──
+        held = _oci_digest("e2e-live")
+        _, secret = push("e2e-live", OCI_SECRET)
+        if secret:
+            check_rejected(result, secret, "has secrets in it", "secret: ")
+        result.add_check("secret: the tag did not move", _oci_digest("e2e-live") == held, "")
+        result.add_check("secret: the artifact still holds the file without it",
+                         _oci_pull("e2e-live") == {_oci_path("e2e-live"): OCI_CHANGED}, "")
+
+        # The refused push is left as the environment's last sync, and the browser tests run on this stack and expect
+        # nothing in it to need attention: end on the file without the secret.
+        _, fixed = push("e2e-live", OCI_CHANGED)
+        result.add_check("secret: the next push without it succeeds",
+                         bool(fixed) and fixed.state == "SUCCEEDED", fixed.said() if fixed else "no task")
+
+        result.finish("pass" if all(c["passed"] for c in result.checks) else "fail")
+    except Exception as exc:
+        result.error = traceback.format_exc()
+        err(f"Suite 32 raised exception: {exc}")
+        result.finish("fail")
+    finally:
+        try:
+            for branch in OCI_BRANCHES.values():
+                gitea.delete_branch(CONFIG_REPO, branch)
+            gitea.push_bundle([])
+            warm_schema(orchestrator, tenant)
+        except Exception:
+            pass
+        # Held, as suites 30 and 31 leave it: the browser tests push commits a poll pass would sync behind their backs.
+        hold_git_poll()
+
+    colour_code = colour.GREEN if result.status == "pass" else colour.RED
+    print(f"\n  {colour_code}→ Suite 32 {result.status.upper()} ({result.duration_ms:.0f} ms){colour.NC}")
+    return result
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="VarTrack E2E test runner")
     parser.add_argument("--settings-dir", default="/e2e/schemas/settings")
@@ -3635,7 +3889,7 @@ def main() -> None:
     gitea = GiteaClient(args.gitea, args.gitea_user, args.gitea_pass)
 
     hold_git_poll()          # until suite 30
-    banner("VarTrack E2E Test Runner — 31 Suites / 11 Sinks + CUE + Vault")
+    banner("VarTrack E2E Test Runner — 32 Suites / 12 Sinks + CUE + Vault")
     run_started = datetime.now(timezone.utc).isoformat()
     global_t0 = time.monotonic()
 
@@ -3657,6 +3911,7 @@ def main() -> None:
     cue_strict  = s.get("10_cue_strict_mongo.json", [{}])
     dual_mongo  = s.get("11_dual_mongo_secret.json", [{}, {}])
     git_sink    = s.get("15_git_sink.json",          [{}])
+    oci_sink    = s.get("16_oci_sink.json",          [{}])
 
     # Push CUE validation schema to Gitea schemas repo (used by suites 13-15).
     cue_schema_path = Path("/e2e/schemas/cue/app-settings.yaml.cue")
@@ -3749,6 +4004,9 @@ def main() -> None:
 
     # ── A database's schema is synced from Git (31) ───────────────────────────
     results.append(suite_31_database_schema(args.orchestrator, gitea, args.gitea))
+
+    # ── An OCI registry as the sink (32) ──────────────────────────────────────
+    results.append(suite_32_oci_sink(args.orchestrator, gitea, args.gitea, oci_sink))
 
     # ── Summary ───────────────────────────────────────────────────────────────
     total_ms   = (time.monotonic() - global_t0) * 1000
