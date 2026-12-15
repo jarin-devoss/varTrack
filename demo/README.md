@@ -1,9 +1,9 @@
 # The varTrack demo
 
 A varTrack you can push to. One command starts the whole product: a Git server (Gitea), MongoDB, ZooKeeper, Redis, S3,
-Vault, an SSH target, Postgres, the gateway, the orchestrator, the watcher and the web UI. A `demo-seed` container then seeds it once:
-a config repository with one file, `app-settings.yaml`, seven rules that read it (MongoDB twice, ZooKeeper, Redis twice, an SSH
-file and S3), and a first sync of six of them. The seventh is declared and **refused on purpose**: step 7 of the tour shows
+Vault, an OCI registry, an SSH target, Postgres, the gateway, the orchestrator, the watcher and the web UI. A `demo-seed` container then seeds it once:
+a config repository with one file, `app-settings.yaml`, eight rules that read it (MongoDB twice, ZooKeeper, Redis twice, an SSH
+file, S3 and an OCI registry), and a first sync of seven of them. The eighth is declared and **refused on purpose**: step 7 of the tour shows
 why, and fixes it. Two more rules keep a database's structure in Git, and wait for their files until step 9.
 
 It runs no test. The regression and the browser suite live in [`../e2e`](../e2e), which is a stack of its own: the two share no file.
@@ -51,7 +51,7 @@ Four accounts exist, all with the password `VarTrack123`:
 | `demo-viewer` | can read the config repository: sees the rules, can dry-run, cannot sync |
 | `demo-outsider` | can read none of it (the config repository is private): sees no rule |
 
-Nine rules are declared in `config.cue`, all reading `main` into an environment called `default`. Seven read
+Ten rules are declared in `config.cue`, all reading `main` into an environment called `default`. Eight read
 `app-settings.yaml`:
 
 | Rule | Writes to | Self-heal |
@@ -62,6 +62,7 @@ Nine rules are declared in `config.cue`, all reading `main` into an environment 
 | `gitea/redis-hash` | Redis database 2, the hash `demo:redis-hash:default:vartrack` | off |
 | `gitea/linux_server` | the SSH target: the file `/tmp/vartrack/default.env` | off |
 | `gitea/s3` | S3 (MinIO): the object `configs/default/config.json` in the bucket `vartrack` | off |
+| `gitea/oci-config` | an OCI registry: the artifact `registry:5000/vartrack/demo-config:default`, holding `config/app-settings.yaml` | off |
 | `gitea/redis-string` | Redis database 3, one string per key | **refused** until step 7 |
 
 The other two read a database's structure:
@@ -84,10 +85,13 @@ Ten short things to do. Each is something you do, then what you should see. The 
 ### 1. Sign in and look
 
 Open <http://localhost:8080> and sign in with Gitea as `demo-admin` (Gitea asks for consent the first time). The *Rules* page
-lists six rules, each with its `default` environment in sync with Git, `gitea/redis-string` with a red *Refused* and the
+lists seven rules, each with its `default` environment in sync with Git, `gitea/redis-string` with a red *Refused* and the
 reason (step 7 is about it), and two database rules that have nothing to sync until step 9. Open one: *Environments* shows
 the desired state in Git next to the current state in the store, and
 *Keys* lists every key.
+
+`gitea/oci-config` has no keys to list: its store is an artifact. Its sync note names the pushed digest (`pushed oci://registry:5000/vartrack/demo-config@sha256:...`), and the registry,
+which the demo publishes on localhost, lists the tag: <http://localhost:5000/v2/vartrack/demo-config/tags/list> shows `default` and `default-` followed by twelve characters of the commit.
 
 ### 2. Change Git, and watch it sync
 
@@ -175,7 +179,7 @@ The rules have `prune` on, so a key Git no longer holds is deleted from the stor
 Back on the *Rules* page, `gitea/redis-string` is *Refused*, and says why: it names no environment and no file to read. A rule has
 two halves. `config.cue` declares it (here: which Git platform, which store, which repository), and the tenant's `bundle.json`, in
 the `vartrack-demo/schemas` repository, says what it reads (which file, from which branch, into which environment). The seed wrote
-entries for six rules, and none for `gitea/redis-string`.
+entries for seven rules, and none for `gitea/redis-string`.
 
 Add its entry. In Gitea, open <http://localhost:3000/vartrack-demo/schemas/_edit/main/bundle.json>, add one more object like the
 others with `"datasource": "redis-string"`, and commit; or from a shell:

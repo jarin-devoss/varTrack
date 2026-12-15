@@ -77,5 +77,17 @@
     "branch_map": {
       "main": "default"
     }
+  },
+  {
+    "platform": "gitea",
+    "datasource": "oci-config",
+    "repo_url": "http://gitea:3000/vartrack-demo/demo-configs.git",
+    "file_name": "app-settings.yaml",
+    "branch_as_env": false,
+    "branch": "main",
+    "sync_mode": "SYNC_MODE_GIT_UPSERT_ALL",
+    "branch_map": {
+      "main": "default"
+    }
   }
 ]
