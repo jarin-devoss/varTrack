@@ -21,7 +21,7 @@ from app.ui import ledger
 
 logger = logging.getLogger(__name__)
 
-SINK_TYPES = ("mongo", "redis", "zookeeper", "s3", "configmap", "helm", "linux_server", "git", "sql")
+SINK_TYPES = ("mongo", "redis", "zookeeper", "s3", "configmap", "helm", "linux_server", "git", "sql", "oci")
 
 # A comparison is answered from the cache for this long; after that the cached
 # one is still answered at once while the sink is read again in the background
