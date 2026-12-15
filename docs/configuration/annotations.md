@@ -1,6 +1,6 @@
 # CUE Schema Annotations
 
-varTrack supports two custom annotations in CUE schema files: `@secret()` and `@logger()`. Both are declared on fields in your schema, not in your config files.
+varTrack supports three custom annotations in CUE schema files: `@secret()`, `@logger()` and `@bson()`. They are declared on fields in your schema, not in your config files.
 
 ---
 
@@ -209,3 +209,16 @@ bundle: {
 ```
 
 varTrack fetches the schema from Git, runs `cue vet` to validate the payload, then processes `@secret` and `@logger` annotations before writing to any sink.
+
+---
+
+## `@bson()`
+
+Names the MongoDB type of a field in a schema that becomes a collection's validator ([A collection's schema](../sinks/mongodb.md#a-collections-schema)). Plain CUE has no date or ObjectId, and a document written by a driver has them.
+
+```cue notest
+created_at?: string @bson(date)
+owner?:      string @bson(objectId)
+```
+
+The names are `date`, `objectId`, `decimal`, `long` and `timestamp`. It sets the field's `bsonType` and nothing else; the rest of the field's constraints still apply. It has no effect on a schema that checks a config file.

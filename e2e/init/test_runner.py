@@ -3383,7 +3383,7 @@ SCHEMA_ENV = "live"
 PG_DATABASES = {"live": "e2e_schema_live", "next": "e2e_schema_next"}      # the sql-pg rule's destination_template
 SCHEMA_FILES = {"sql-pg": "e2e-db/postgres.yaml", "sql-mysql": "e2e-db/mysql.yaml",
                 "mongo-schema": "e2e-db/mongo.yaml"}
-SCHEMA_CUE = ("db/sql-schema.cue", "db/mongo-schema.cue")
+SCHEMA_CUE = ("db/sql-schema.cue", "db/mongo-schema.cue", "db/users.cue")
 SCHEMA_DB = "e2e_schema_live"            # the Mongo rule's destination_template
 MIGRATION_HISTORY = "vartrack_schema_history"
 
@@ -3416,9 +3416,7 @@ MONGO_SCHEMA = """collections:
   users:
     indexes:
       email_1: {keys: [{field: email, order: 1}], unique: true}
-    validator:
-      required: [email]
-      properties: {email: {bsonType: string}}
+    schema: db/users.cue
 """
 
 
@@ -3573,10 +3571,13 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
                               "mysql, same again: ")
 
         # ── MongoDB: a dropped index is put back by the watcher ──
+        users = mongo[SCHEMA_DB]["users"]
+        users.insert_many([{"email": "ada@example.com"}, {"name": "has no email"}])   # there before the file
         _, made = push("mongo-schema", MONGO_SCHEMA, "mongo, first")
         if made:
             check_synced(result, made, "mongo, first: ")
-        users = mongo[SCHEMA_DB]["users"]
+            result.add_check("mongo, first: the plan counts the documents the validator fails",
+                             "1 of about 2 documents fail it" in note(made), note(made)[:200])
         result.add_check("mongo, first: the unique index is there",
                          users.index_information().get("email_1", {}).get("unique") is True,
                          str(sorted(users.index_information())))
@@ -3584,6 +3585,25 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
         healed = _wait_until(lambda: "email_1" in users.index_information(), 90)
         result.add_check("mongo, drift: the watcher put the dropped index back", healed,
                          str(sorted(users.index_information())))
+
+        # ── MongoDB: the validator is the CUE schema's, and a hand edit of it is put back ──
+        def validator() -> dict:
+            found = list(mongo[SCHEMA_DB].list_collections(filter={"name": "users"}))
+            return ((found[0].get("options") or {}).get("validator") or {}).get("$jsonSchema", {}) if found else {}
+
+        result.add_check("mongo, validator: it is db/users.cue converted, titled with its path",
+                         validator().get("title") == "db/users.cue" and validator().get("required") == ["email"],
+                         str(validator())[:200])
+        try:
+            users.insert_one({"name": "refused: no email"})
+            refused = False
+        except Exception:
+            refused = True
+        result.add_check("mongo, validator: a document the schema refuses is refused by the database", refused)
+        mongo[SCHEMA_DB].command("collMod", "users", validator={})
+        put_back = _wait_until(lambda: validator().get("title") == "db/users.cue", 90)
+        result.add_check("mongo, validator: a validator removed by hand is put back by the watcher", put_back,
+                         str(validator())[:200])
 
         # ── A local file never changes a database ──
         token = requests.post(f"{gitea_url}/api/v1/users/demo-admin/tokens", timeout=15,

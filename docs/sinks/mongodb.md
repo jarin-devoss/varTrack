@@ -166,9 +166,8 @@ collections:
   users:
     indexes:
       email_1: {keys: [{field: email, order: 1}], unique: true}
-    validator:
-      required: [email]
-      properties: {email: {bsonType: string}}
+    schema: db/users.cue
+    validation_action: warn
 migrations:
   "0001_backfill_phone":
     collection: users
@@ -179,7 +178,7 @@ migrations:
 | Part | Keys |
 |---|---|
 | an index | `keys` (a list of `{field, order}`, the order 1 or -1), `unique`, `sparse`, `expire_after_seconds`, `force` |
-| a validator | `required`, `properties`: they become the collection's `$jsonSchema` |
+| a validator | `schema`, the path of a CUE schema of one document in the schema repository, and `validation_action` (`warn` or `error`): [a collection's schema](#a-collections-schema) |
 | a migration | `collection`, `filter`, `update` (`$set`, `$unset`, `$inc`, `$rename`); named like `0001_backfill_phone` |
 
 Names of collections and indexes hold no dots. A `filter` or an `update` may not run JavaScript (`$where`, `$function`, `$accumulator`), and a date written in one is text, so it does not match a date field. A file that declares only empty sections is skipped like any empty file.
@@ -197,10 +196,8 @@ migrations?: [!~"^[0-9]{4}_[a-z0-9_]+$"]: error("a migration is named like 0001_
 
 #Collection: {
 	indexes?: [string]: #Index
-	validator?: {
-		required?: [...string]
-		properties?: [string]: bsonType: #BsonType | [...#BsonType]
-	}
+	schema?:            #SchemaPath
+	validation_action?: "warn" | "error"
 }
 
 #Index: {
@@ -217,7 +214,8 @@ migrations?: [!~"^[0-9]{4}_[a-z0-9_]+$"]: error("a migration is named like 0001_
 	update: close({$set?: {...}, $unset?: {...}, $inc?: {...}, $rename?: {...}})
 }
 
-#BsonType: "string" | "int" | "long" | "double" | "bool" | "date" | "objectId" | "array" | "object" | "null"
+// A path inside the schema repository: relative, no "..", no backslash, ends in .cue.
+#SchemaPath: string & =~"^[A-Za-z0-9_][A-Za-z0-9_./-]*\\.cue$" & !~"(^|/)\\.\\.(/|$)"
 ```
 
 ```yaml data
@@ -225,9 +223,8 @@ collections:
   users:
     indexes:
       email_1: {keys: [{field: email, order: 1}], unique: true}
-    validator:
-      required: [email]
-      properties: {email: {bsonType: string}}
+    schema: db/users.cue
+    validation_action: warn
 migrations:
   "0001_backfill_phone":
     collection: users
@@ -243,9 +240,89 @@ collections:
       email_1: {keys: [{field: email, order: 1}], uniqe: true}
 ```
 
+```yaml data fails
+# expect: validator
+collections:
+  users:
+    validator:
+      required: [email]
+```
+
+```yaml data fails
+# expect: schema
+collections:
+  users:
+    schema: ../secrets.cue
+```
+
+### A collection's schema
+
+A collection's validator is a CUE schema, the language that checks every other file: one document of the collection, in the schema repository beside the schemas of your config files.
+
+```cue schema nested
+// db/users.cue: one document of the users collection.
+email!:      string & =~"^[^@]+@[^@]+$"
+name?:       string
+age?:        int & >=0 & <=150
+role?:       "admin" | "member"
+tags?:       [...string]
+nickname?:   string | null
+created_at?: string @bson(date)
+address?: {
+	city!: string
+	zip?:  string
+}
+```
+
+```yaml data
+email: ada@example.com
+age: 36
+role: admin
+tags: [maths, engines]
+address: {city: London}
+```
+
+```yaml data fails
+# expect: role
+email: ada@example.com
+role: owner
+```
+
+`schema: db/users.cue` is a path inside the schema repository, read at the same clone the file was just checked against: relative, with no `..` and no backslash, and it may not leave the clone through a symbolic link. The schema's top level is one document, so you can try it by hand: `cue vet -c db/users.cue one-document.yaml`.
+
+varTrack turns the schema into the `$jsonSchema` MongoDB installs, and puts the schema's path in the validator's `title`, so the database says which file it came from. MongoDB's validator is its own dialect of JSON Schema (`bsonType`, and no `$ref`, `format` or `default`), so the conversion is a table:
+
+| CUE | `$jsonSchema` |
+|---|---|
+| `name:` and `name!:` | in `required` |
+| `name?:` | not required |
+| `string`, `bool`, `bytes`, `null` | `bsonType`: `string`, `bool`, `binData`, `null` |
+| `int` | `bsonType: ["int", "long"]` |
+| `float` | `bsonType: "double"` |
+| `number` | `bsonType: ["int", "long", "double", "decimal"]` |
+| `string | null` | `bsonType: ["string", "null"]` |
+| `"admin" | "member"` | `enum` |
+| `=~"…"`, `!~"…"` | `pattern`, `not: {pattern}` |
+| `>=`, `<=`, `>`, `<` | `minimum`, `maximum`, with `exclusiveMinimum` and `exclusiveMaximum` |
+| `strings.MinRunes(n)`, `strings.MaxRunes(n)` | `minLength`, `maxLength` |
+| `list.MinItems(n)`, `list.MaxItems(n)` | `minItems`, `maxItems` |
+| `[...T]` | `bsonType: "array"`, with `items` |
+| `{…}` | `bsonType: "object"`, with `properties` and `required` |
+| `@bson(date)`, `@bson(objectId)`, `@bson(decimal)`, `@bson(long)`, `@bson(timestamp)` | that `bsonType` |
+| a `//` comment above a field | `description` |
+
+`@bson()` is a field attribute, like [`@secret()` and `@logger()`](../configuration/annotations.md): plain CUE has no date or ObjectId, and a document written by a driver has them.
+
+- **A document is open**, as MongoDB documents are: the validator does not say `additionalProperties: false`, because every document has an `_id` and an application adds fields before the schema hears of them. To close one, say so in the schema: a field `[!~"^(_id|email|name)$"]: _|_` becomes `additionalProperties: false`.
+- **What has no row in the table fails the sync**, naming the field, and the validator already installed stays: `db/users.cue: field total (price * qty) cannot be a MongoDB validator`. That covers a reference to another field, a comprehension, an interpolation and a function the table does not list.
+- **`validation_action`** is MongoDB's `validationAction`: `error` (the default) refuses a document that fails, `warn` writes it and logs. Start with `warn` and move to `error` when the count below is 0.
+- **Drift:** the validator the database holds is compared with what the schema converts to. A change to `db/users.cue` alone is drift until the rule's next sync installs it, and `self_heal` installs it.
+
+**The count.** When a collection's validator is new or changed, the dry run and the sync count the documents already there that fail it, and say so in the plan: `change the validator of users from db/users.cue: 1,204 of about 3.1M documents fail it`. The count stops after 10 seconds (`could not count in 10 s`) and never blocks the sync.
+
 ### What a sync does
 
-1. Creates the collections and indexes that are missing, and changes a validator that differs. A collection the file gives no `validator` keeps the one it has.
+1. Creates the collections and indexes that are missing, and changes a validator that differs. A collection the file gives no `schema` keeps the validator it has.
 2. **Rebuilds a changed index only when the file says `force: true` on it**, because a rebuild can block writes on a large collection. Without it the sync fails, names the index and changes nothing. An index made by hand with `partialFilterExpression`, `collation` or `hidden`, which the file cannot say, counts as changed, and a rebuild drops that option.
 3. Runs the data migrations that have not run, in the order of their names, each with one `updateMany`, and records them in the `_vartrack_migrations` collection. One that was applied and then edited fails the file.
 4. With `prune`, drops the indexes the file does not name (`prune.protection` patterns keep some). Without it they are reported. **A collection is never dropped.**
