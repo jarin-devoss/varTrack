@@ -111,3 +111,55 @@ Flux can also reconcile as soon as a ConfigMap changes, for objects labelled `re
 Don't add that label by hand: varTrack replaces the ConfigMap's labels on each write, so it would be lost. To react at
 once, start the kustomize-controller with `--watch-configs-label-selector=owner!=helm`, which watches every ConfigMap
 and Secret but Helm's own.
+
+---
+
+## Feed Flux from an OCI artifact
+
+Flux can also take the files of a deployment from an OCI registry with an
+[`OCIRepository`](https://fluxcd.io/flux/components/source/ocirepositories/). varTrack's [OCI sink](../sinks/oci.md)
+pushes a rule's files there as one artifact per environment, so Flux needs no commit from varTrack and no ConfigMap:
+
+```text
+config file in Git  ->  varTrack  ->  artifact ghcr.io/acme/checkout-config:production  ->  Flux  ->  cluster
+```
+
+The varTrack side is the [OCI sink's configuration](../sinks/oci.md#configuration). A push to `main` makes the artifact
+`ghcr.io/acme/checkout-config:production`, holding `config/values.yaml`. The Flux side:
+
+```yaml
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: checkout-config
+  namespace: flux-system
+spec:
+  interval: 1m
+  url: oci://ghcr.io/acme/checkout-config
+  ref:
+    tag: production
+  layerSelector:
+    mediaType: application/vnd.oci.image.layer.v1.tar+gzip
+    operation: extract
+  secretRef:
+    name: registry-credentials   # only for a registry that needs a login
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: checkout
+  namespace: flux-system
+spec:
+  interval: 5m
+  sourceRef:
+    kind: OCIRepository
+    name: checkout-config
+  path: ./config
+  prune: true
+```
+
+- **`ref.tag: production`** follows the environment: Flux sees a new digest whenever varTrack pushes a changed file, and
+  nothing when it pushes none.
+- **To pin an apply**, use `ref.digest: sha256:...` (the digest a sync prints), or the immutable tag
+  `production-<12 characters of the commit>`.
+- **No secrets**: a file with a resolved `@secret` field is [refused](../sinks/oci.md#secrets).

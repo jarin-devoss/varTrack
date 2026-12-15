@@ -35,7 +35,7 @@ SEEDED="${DEMO_STATE:-/demo-state}/seeded"
 # The rules that get a first sync: every rule of config.cue but redis-string, which is left out of the tenant's bundle.json
 # on purpose: it is the refused rule that step 7 of the tour fixes. mongo and zookeeper heal themselves (self_heal in
 # config.cue); the others do not.
-DATASOURCES="mongo mongo-file zookeeper redis-hash linux_server s3"
+DATASOURCES="mongo mongo-file zookeeper redis-hash linux_server s3 oci-config"
 
 # A push to the config repository syncs it, through a Gitea webhook per rule (created in the last phase), to the gateway.
 GATEWAY=${GATEWAY_URL:-http://gateway:5657}
@@ -122,7 +122,7 @@ ready() {
     echo -e "  Gitea    → http://localhost:3000   ${GITEA_USER} / ${GITEA_PASS}  (the config repository is ${GITEA_ORG}/${CONFIG_REPO})"
     echo -e "  Accounts → demo-admin (everything), demo-writer (pushes, not to main), demo-viewer (reads, dry runs),"
     echo -e "             demo-outsider (sees nothing). Every password is VarTrack123."
-    echo -e "  Rules    → six sync; gitea/redis-string is refused on purpose (step 7 of the tour); two database rules"
+    echo -e "  Rules    → seven sync; gitea/redis-string is refused on purpose (step 7 of the tour); two database rules"
     echo -e "             wait for their files (step 9)."
     echo -e "  Next     → demo/README.md: the tour, and how to stop and reset it."
 }

@@ -54,11 +54,11 @@ It works alongside whatever deploys your services: varTrack only keeps their run
 
 <div class="grid cards" markdown>
 
--   :material-database-sync:{ .lg .middle } **9 sink types**
+-   :material-database-sync:{ .lg .middle } **10 sink types**
 
     ---
 
-    MongoDB, Redis, ZooKeeper, S3, Kubernetes ConfigMap, Helm, Linux server (SSH), a Git repository, SQL databases
+    MongoDB, Redis, ZooKeeper, S3, Kubernetes ConfigMap, Helm, Linux server (SSH), a Git repository, an OCI registry, SQL databases
 
     [:octicons-arrow-right-24: See all sinks](sinks/index.md)
 

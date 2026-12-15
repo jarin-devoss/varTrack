@@ -49,6 +49,7 @@ nav:
       - Helm: sinks/helm.md
       - Linux Server: sinks/linux-server.md
       - Git repository: sinks/git.md
+      - OCI registry: sinks/oci.md
       - SQL databases: sinks/sql.md
     - Examples:
       - examples/index.md

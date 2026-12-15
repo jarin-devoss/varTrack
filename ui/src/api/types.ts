@@ -10,7 +10,8 @@ export type SinkType =
   | 'helm'
   | 'linux_server'
   | 'git'
-  | 'sql';
+  | 'sql'
+  | 'oci';
 
 export type SyncMode = 'AUTO' | 'GIT_UPSERT_ALL' | 'GIT_SMART_REPAIR';
 

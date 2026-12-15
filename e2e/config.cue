@@ -239,6 +239,17 @@ bundle: {
 			}
 		},
 		{
+			// The oci sink (suite 32): pushes to this stack's registry, which asks for a password. Plain http is for this
+			// stack's registry only. The tag is the environment's name (tag_template's default).
+			oci: {
+				tag:        "config"
+				repository: "registry:5000/vartrack/e2e-config"
+				username:   "vartrack"
+				password:   "VarTrack123"
+				insecure:   true
+			}
+		},
+		{
 			// Suite 31: database schemas from Git. A sql datasource is one database.
 			sql: {
 				tag:      "pg"
@@ -380,6 +391,15 @@ bundle: {
 			repositories: ["vartrack-demo/demo-configs"]
 			file_name:            "e2e-git/settings.yaml"
 			branch_map: {"e2e-git-live": "e2e-live", "e2e-git-next": "e2e-next"}
+			destination_template: "checkout/{env}"
+		},
+		{
+			// Suite 32's rule: branches and environments of its own, like suite 28's.
+			platform:             "gitea"
+			datasource:           "oci-config"
+			repositories: ["vartrack-demo/demo-configs"]
+			file_name:            "e2e-oci/settings.yaml"
+			branch_map: {"e2e-oci-live": "e2e-live", "e2e-oci-next": "e2e-next"}
 			destination_template: "checkout/{env}"
 		},
 		// Suite 31's rules: a branch of their own, which no other suite pushes to.

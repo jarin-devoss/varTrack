@@ -240,7 +240,8 @@ def refusal(rule: dict, siblings: Iterable[dict] = ()) -> str:
     structure = schema_rules.problem(rule)
     values = _values_file_refusal(rule)
     git = _git_refusal(rule, siblings)
-    others = [f"{name}: {why}" for why in (mode, apply, shape, structure, values, git) if why]
+    oci = _oci_refusal(rule, siblings)
+    others = [f"{name}: {why}" for why in (mode, apply, shape, structure, values, git, oci) if why]
     return "; ".join(([placement] if placement else []) + others)
 
 
@@ -249,6 +250,13 @@ def _git_refusal(rule: dict, siblings: Iterable[dict]) -> str:
     from app.pipeline.git_rules import git_problem
 
     return git_problem(rule, siblings=siblings)
+
+
+def _oci_refusal(rule: dict, siblings: Iterable[dict]) -> str:
+    """The part of refusal() about a rule of an oci datasource (oci_rules)."""
+    from app.pipeline.oci_rules import oci_problem
+
+    return oci_problem(rule, siblings=siblings)
 
 
 def _values_file_refusal(rule: dict) -> str:

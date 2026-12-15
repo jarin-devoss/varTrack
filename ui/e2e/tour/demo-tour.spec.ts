@@ -25,8 +25,8 @@ const GIT_BASH = 'C:\\Program Files\\Git\\bin\\bash.exe';
 const BASH = process.env.VT_BASH ?? (process.platform === 'win32' && fs.existsSync(GIT_BASH) ? GIT_BASH : 'bash');
 
 const HASH = 'demo:redis-hash:default:vartrack';
-/** The rules that sync from the start; the seventh, gitea/redis-string, is refused until step 7. */
-const RULES = ['gitea/mongo', 'gitea/mongo-file', 'gitea/zookeeper', 'gitea/redis-hash', 'gitea/linux_server', 'gitea/s3'] as const;
+/** The rules that sync from the start; the eighth, gitea/redis-string, is refused until step 7. */
+const RULES = ['gitea/mongo', 'gitea/mongo-file', 'gitea/zookeeper', 'gitea/redis-hash', 'gitea/linux_server', 'gitea/s3', 'gitea/oci-config'] as const;
 const REFUSED = 'gitea/redis-string';
 /** The two rules that keep a database's structure: their files are pushed in step 9. */
 const DATABASE_RULES = ['gitea/sql-shop', 'gitea/mongo-schema'] as const;
@@ -91,7 +91,7 @@ type Check = (step: Step, ctx: Context) => Promise<void>;
 type Context = Parameters<Parameters<typeof test>[2]>[0];
 
 const CHECKS: Record<number, Check> = {
-  // 1. Sign in and look: six rules in sync, and the seventh refused, with its reason.
+  // 1. Sign in and look: seven rules in sync, and the eighth refused, with its reason.
   async 1(_step, { page, api }) {
     await page.goto('/rules');
     for (const rule of RULES) await expect(page.getByText(rule, { exact: true }).first()).toBeVisible();
