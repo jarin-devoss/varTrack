@@ -331,6 +331,14 @@ Let one file own a collection: with `prune`, an index another file declares on i
 
 A sync that fails takes back the indexes and validators it changed. A data migration that ran stays run and recorded. One may run for 240 seconds. `$set`, `$unset` and `$rename` leave the same result when run twice; a migration with `$inc` runs with its record in one transaction on a replica set. A standalone server has no transactions, so there it is recorded as `started` first: if the sync is interrupted, the next one fails and asks you to check the data.
 
+### A database that already has its collections
+
+A collection is state, so there is nothing to adopt: a collection and an index that are already there with the name and the spec the file gives are simply in place, and the sync counts them as unchanged. The first sync of a live database only creates what is missing.
+
+An index the database has under **another name than the file's** is named before anything is created, because MongoDB would refuse the create: `users already has these keys as email_unique: use that name in the file`. Rename the index in the file to the database's name (or drop it by hand and let the sync create it).
+
+A data migration on a live database runs once and is recorded, as on any other. One whose `filter` matches nothing still runs, and matches nothing.
+
 ### Dry run and drift
 
 A dry run lists what would be created, changed, run and dropped, and changes nothing. The keys of the file are compared with what the database holds, so a dropped index or a changed validator is out of sync. With `self_heal`, indexes and validators are put back. A data migration is never run again.
