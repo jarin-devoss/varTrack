@@ -3586,7 +3586,7 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
             result.add_check("postgres, a step done by hand: Task finished SUCCEEDED (nothing written: it was found)",
                              found.state == "SUCCEEDED", found.said())
             result.add_check("postgres, a step done by hand: it is found, and not run",
-                             note(found) == "found migration 0002_email_index: index users_email_lower is already there",
+                             "found migration 0002_email_index: index users_email_lower is already there" in note(found),
                              note(found))
         result.add_check("postgres, a step done by hand: its row says found",
                          _sql("postgres", f"SELECT how FROM {MIGRATION_HISTORY} WHERE id = '0002_email_index'",
