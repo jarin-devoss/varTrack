@@ -2773,20 +2773,19 @@
 </table>
 <hr />
 <h2 id="1-declare-the-datasource-and-the-rule">1. Declare the datasource and the rule<a class="headerlink" href="#1-declare-the-datasource-and-the-rule" title="Permanent link">&para;</a></h2>
-<p>In <code>config.cue</code>, one datasource for each database server, and one rule for each:</p>
+<p>In <code>config.cue</code>, one datasource for each database server, and one rule for all its environments:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>datasources: [
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>  {sql: {tag: &quot;orders-staging&quot;, engine: &quot;postgres&quot;, host: &quot;staging-db.example.com&quot;, database: &quot;orders&quot;, username: &quot;vartrack&quot;, password: &quot;secret&quot;}},
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>  {sql: {tag: &quot;orders-prod&quot;, engine: &quot;postgres&quot;, host: &quot;db.example.com&quot;, database: &quot;orders&quot;, username: &quot;vartrack&quot;, password: &quot;secret&quot;}},
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>]
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>  {sql: {tag: &quot;orders&quot;, engine: &quot;postgres&quot;, host: &quot;db.example.com&quot;, database: &quot;postgres&quot;, username: &quot;vartrack&quot;, password: &quot;secret&quot;}},
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>]
 </span></code></pre></div>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>rules: [
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>  {platform: &quot;github&quot;, datasource: &quot;sql-orders-staging&quot;, repositories: [&quot;acme/orders&quot;],
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>   file_name: &quot;db/schema.yaml&quot;, branch_map: {develop: &quot;staging&quot;}, schema_shape: &quot;nested&quot;},
-</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>  {platform: &quot;github&quot;, datasource: &quot;sql-orders-prod&quot;, repositories: [&quot;acme/orders&quot;],
-</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>   file_name: &quot;db/schema.yaml&quot;, branch_map: {main: &quot;production&quot;}, schema_shape: &quot;nested&quot;},
-</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>]
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>  {platform: &quot;github&quot;, datasource: &quot;sql-orders&quot;, repositories: [&quot;acme/orders&quot;],
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>   file_name: &quot;db/schema.yaml&quot;, branch_map: {develop: &quot;staging&quot;, main: &quot;production&quot;},
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>   destination_template: &quot;orders_{env}&quot;, schema_shape: &quot;nested&quot;},
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>]
 </span></code></pre></div>
-<p><strong>Name each branch in <code>branch_map</code>, one database for each rule.</strong> A SQL datasource is one database, so a rule that maps two branches changes that database from both. <code>branch_map</code> is the only way to say which branch changes a database: <code>branch_as_env</code> and <code>file_path_map</code> are refused, because with either one a push to any branch would change it.</p>
+<p><code>destination_template</code> names the <strong>database</strong> each environment changes: <code>develop</code> changes <code>orders_staging</code> and <code>main</code> changes <code>orders_production</code>, and both have to exist. Staging on another server is another datasource and another rule.</p>
+<p><strong>Name each branch in <code>branch_map</code>.</strong> <code>branch_map</code> is the only way to say which branch changes a database: <code>branch_as_env</code> and <code>file_path_map</code> are refused, because with either one a push to any branch would change it.</p>
 <p>Give the database user rights only on the databases these rules may change.</p>
 <h2 id="2-add-the-schema-that-checks-the-files">2. Add the schema that checks the files<a class="headerlink" href="#2-add-the-schema-that-checks-the-files" title="Permanent link">&para;</a></h2>
 <p>A file that no CUE schema checks is refused. Copy the one on the <a href="../../sinks/sql/#the-schema">SQL page</a> or the <a href="../../sinks/mongodb/#the-schema-file">MongoDB page</a> into the schema repository, named after your file (<code>schema.yaml.cue</code>), and tighten it as your team likes.</p>
@@ -2798,7 +2797,7 @@
 <p>A change is always a <strong>new</strong> migration. One that was applied cannot be edited: the sync fails and runs nothing.</p>
 <h2 id="4-review-it">4. Review it<a class="headerlink" href="#4-review-it" title="Permanent link">&para;</a></h2>
 <p>A pull request never changes a database. Check the file in CI:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>vt<span class="w"> </span>validate<span class="w"> </span>--file<span class="w"> </span>db/schema.yaml<span class="w"> </span>--datasource<span class="w"> </span>sql-orders-prod
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>vt<span class="w"> </span>validate<span class="w"> </span>--file<span class="w"> </span>db/schema.yaml<span class="w"> </span>--datasource<span class="w"> </span>sql-orders
 </span></code></pre></div>
 <p>To see what a sync would run, use <strong>Dry run</strong> in the web UI, or <code>vt sync --revision &lt;branch&gt; --datasource … --env … --dry-run</code>.</p>
 <h2 id="5-merge">5. Merge<a class="headerlink" href="#5-merge" title="Permanent link">&para;</a></h2>

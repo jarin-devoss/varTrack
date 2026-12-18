@@ -1714,8 +1714,74 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#a-collections-schema" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A collection's schema
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-a-sync-does" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a sync does
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#dry-run-and-drift" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Dry run and drift
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#per-environment-collections" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Per-environment collections
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#destination-template" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Destination template
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#drift-detection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Drift detection
+      
+    </span>
+  </a>
   
 </li>
       
@@ -2852,8 +2918,74 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#a-collections-schema" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A collection's schema
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-a-sync-does" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a sync does
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#dry-run-and-drift" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Dry run and drift
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#per-environment-collections" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Per-environment collections
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#destination-template" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Destination template
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#drift-detection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Drift detection
+      
+    </span>
+  </a>
   
 </li>
       
@@ -2999,14 +3131,13 @@ the regression uses to check prune and per-key drift.</p>
 </span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">  </span><span class="nt">users</span><span class="p">:</span>
 </span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="w">    </span><span class="nt">indexes</span><span class="p">:</span>
 </span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="w">      </span><span class="nt">email_1</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">keys</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[{</span><span class="nt">field</span><span class="p">:</span><span class="w"> </span><span class="nv">email</span><span class="p p-Indicator">,</span><span class="nt"> order</span><span class="p">:</span><span class="w"> </span><span class="nv">1</span><span class="p p-Indicator">}],</span><span class="nt"> unique</span><span class="p">:</span><span class="w"> </span><span class="nv">true</span><span class="p p-Indicator">}</span>
-</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="w">    </span><span class="nt">validator</span><span class="p">:</span>
-</span><span id="__span-9-6"><a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="w">      </span><span class="nt">required</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">email</span><span class="p p-Indicator">]</span>
-</span><span id="__span-9-7"><a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="w">      </span><span class="nt">properties</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">email</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">bsonType</span><span class="p">:</span><span class="w"> </span><span class="nv">string</span><span class="p p-Indicator">}}</span>
-</span><span id="__span-9-8"><a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a><span class="nt">migrations</span><span class="p">:</span>
-</span><span id="__span-9-9"><a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a><span class="w">  </span><span class="s">&quot;0001_backfill_phone&quot;</span><span class="p p-Indicator">:</span>
-</span><span id="__span-9-10"><a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a><span class="w">    </span><span class="nt">collection</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">users</span>
-</span><span id="__span-9-11"><a id="__codelineno-9-11" name="__codelineno-9-11" href="#__codelineno-9-11"></a><span class="w">    </span><span class="nt">filter</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">phone</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">$exists</span><span class="p">:</span><span class="w"> </span><span class="nv">false</span><span class="p p-Indicator">}}</span>
-</span><span id="__span-9-12"><a id="__codelineno-9-12" name="__codelineno-9-12" href="#__codelineno-9-12"></a><span class="w">    </span><span class="nt">update</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">$set</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">phone</span><span class="p">:</span><span class="w"> </span><span class="nv">null</span><span class="p p-Indicator">}}</span>
+</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="w">    </span><span class="nt">schema</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">db/users.cue</span>
+</span><span id="__span-9-6"><a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="w">    </span><span class="nt">validation_action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">warn</span>
+</span><span id="__span-9-7"><a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="nt">migrations</span><span class="p">:</span>
+</span><span id="__span-9-8"><a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a><span class="w">  </span><span class="s">&quot;0001_backfill_phone&quot;</span><span class="p p-Indicator">:</span>
+</span><span id="__span-9-9"><a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a><span class="w">    </span><span class="nt">collection</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">users</span>
+</span><span id="__span-9-10"><a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a><span class="w">    </span><span class="nt">filter</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">phone</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">$exists</span><span class="p">:</span><span class="w"> </span><span class="nv">false</span><span class="p p-Indicator">}}</span>
+</span><span id="__span-9-11"><a id="__codelineno-9-11" name="__codelineno-9-11" href="#__codelineno-9-11"></a><span class="w">    </span><span class="nt">update</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">$set</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">phone</span><span class="p">:</span><span class="w"> </span><span class="nv">null</span><span class="p p-Indicator">}}</span>
 </span></code></pre></div>
 <table>
 <thead>
@@ -3022,7 +3153,7 @@ the regression uses to check prune and per-key drift.</p>
 </tr>
 <tr>
 <td>a validator</td>
-<td><code>required</code>, <code>properties</code>: they become the collection's <code>$jsonSchema</code></td>
+<td><code>schema</code>, the path of a CUE schema of one document in the schema repository, and <code>validation_action</code> (<code>warn</code> or <code>error</code>): <a href="#a-collections-schema">a collection's schema</a></td>
 </tr>
 <tr>
 <td>a migration</td>
@@ -3033,97 +3164,209 @@ the regression uses to check prune and per-key drift.</p>
 <p>Names of collections and indexes hold no dots. A <code>filter</code> or an <code>update</code> may not run JavaScript (<code>$where</code>, <code>$function</code>, <code>$accumulator</code>), and a date written in one is text, so it does not match a date field. A file that declares only empty sections is skipped like any empty file.</p>
 <h3 id="the-schema-file">The schema file<a class="headerlink" href="#the-schema-file" title="Permanent link">&para;</a></h3>
 <p>Every file is checked by a CUE schema and has to pass it (<code>schema.yaml.cue</code> in the <a href="../../configuration/schema-registry/">schema repository</a> for <code>schema.yaml</code>):</p>
-<p>```cue schema nested
-collections?: [string]: #Collection
-collections?: [!~"^[a-z][a-z0-9_]*$"]: error("a collection is named in lower case")
-migrations?: [string]: #Migration
-migrations?: [!~"^[0-9]{4}<em>[a-z0-9</em>]+$"]: error("a migration is named like 0001_backfill_phone")</p>
-<h1 id="collection">Collection: {<a class="headerlink" href="#collection" title="Permanent link">&para;</a></h1>
-<div class="language-text highlight"><pre><span></span><code>indexes?: [string]: #Index
-validator?: {
-    required?: [...string]
-    properties?: [string]: bsonType: #BsonType | [...#BsonType]
-}
-</code></pre></div>
-<p>}</p>
-<h1 id="index">Index: {<a class="headerlink" href="#index" title="Permanent link">&para;</a></h1>
-<div class="language-text highlight"><pre><span></span><code>keys: [_, ...] &amp; [...{field: string &amp; !=&quot;&quot;, order: 1 | -1}]
-unique?:               bool
-sparse?:               bool
-expire_after_seconds?: int &amp; &gt;=60
-force?:                bool
-</code></pre></div>
-<p>}</p>
-<h1 id="migration">Migration: {<a class="headerlink" href="#migration" title="Permanent link">&para;</a></h1>
-<div class="language-text highlight"><pre><span></span><code>collection: string
-filter: {...}
-update: close({$set?: {...}, $unset?: {...}, $inc?: {...}, $rename?: {...}})
-</code></pre></div>
-<p>}</p>
-<h1 id="bsontype-string-int-long-double-bool-date-objectid-array-object-null">BsonType: "string" | "int" | "long" | "double" | "bool" | "date" | "objectId" | "array" | "object" | "null"<a class="headerlink" href="#bsontype-string-int-long-double-bool-date-objectid-array-object-null" title="Permanent link">&para;</a></h1>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>```yaml data
-</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>collections:
-</span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>  users:
-</span><span id="__span-10-4"><a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>    indexes:
-</span><span id="__span-10-5"><a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>      email_1: {keys: [{field: email, order: 1}], unique: true}
-</span><span id="__span-10-6"><a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>    validator:
-</span><span id="__span-10-7"><a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>      required: [email]
-</span><span id="__span-10-8"><a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a>      properties: {email: {bsonType: string}}
-</span><span id="__span-10-9"><a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a>migrations:
-</span><span id="__span-10-10"><a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a>  &quot;0001_backfill_phone&quot;:
-</span><span id="__span-10-11"><a id="__codelineno-10-11" name="__codelineno-10-11" href="#__codelineno-10-11"></a>    collection: users
-</span><span id="__span-10-12"><a id="__codelineno-10-12" name="__codelineno-10-12" href="#__codelineno-10-12"></a>    filter: {phone: {$exists: false}}
-</span><span id="__span-10-13"><a id="__codelineno-10-13" name="__codelineno-10-13" href="#__codelineno-10-13"></a>    update: {$set: {phone: null}}
+<div class="language-text highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>collections?: [string]: #Collection
+</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>collections?: [!~&quot;^[a-z][a-z0-9_]*$&quot;]: error(&quot;a collection is named in lower case&quot;)
+</span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>migrations?: [string]: #Migration
+</span><span id="__span-10-4"><a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>migrations?: [!~&quot;^[0-9]{4}_[a-z0-9_]+$&quot;]: error(&quot;a migration is named like 0001_backfill_phone&quot;)
+</span><span id="__span-10-5"><a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>[!~&quot;^(collections|migrations)$&quot;]: error(&quot;unknown key&quot;)
+</span><span id="__span-10-6"><a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>
+</span><span id="__span-10-7"><a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>#Collection: {
+</span><span id="__span-10-8"><a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a>    indexes?: [string]: #Index
+</span><span id="__span-10-9"><a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a>    schema?:            #SchemaPath
+</span><span id="__span-10-10"><a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a>    validation_action?: &quot;warn&quot; | &quot;error&quot;
+</span><span id="__span-10-11"><a id="__codelineno-10-11" name="__codelineno-10-11" href="#__codelineno-10-11"></a>}
+</span><span id="__span-10-12"><a id="__codelineno-10-12" name="__codelineno-10-12" href="#__codelineno-10-12"></a>
+</span><span id="__span-10-13"><a id="__codelineno-10-13" name="__codelineno-10-13" href="#__codelineno-10-13"></a>#Index: {
+</span><span id="__span-10-14"><a id="__codelineno-10-14" name="__codelineno-10-14" href="#__codelineno-10-14"></a>    keys: [_, ...] &amp; [...{field: string &amp; !=&quot;&quot;, order: 1 | -1}]
+</span><span id="__span-10-15"><a id="__codelineno-10-15" name="__codelineno-10-15" href="#__codelineno-10-15"></a>    unique?:               bool
+</span><span id="__span-10-16"><a id="__codelineno-10-16" name="__codelineno-10-16" href="#__codelineno-10-16"></a>    sparse?:               bool
+</span><span id="__span-10-17"><a id="__codelineno-10-17" name="__codelineno-10-17" href="#__codelineno-10-17"></a>    expire_after_seconds?: int &amp; &gt;=60
+</span><span id="__span-10-18"><a id="__codelineno-10-18" name="__codelineno-10-18" href="#__codelineno-10-18"></a>    force?:                bool
+</span><span id="__span-10-19"><a id="__codelineno-10-19" name="__codelineno-10-19" href="#__codelineno-10-19"></a>}
+</span><span id="__span-10-20"><a id="__codelineno-10-20" name="__codelineno-10-20" href="#__codelineno-10-20"></a>
+</span><span id="__span-10-21"><a id="__codelineno-10-21" name="__codelineno-10-21" href="#__codelineno-10-21"></a>#Migration: {
+</span><span id="__span-10-22"><a id="__codelineno-10-22" name="__codelineno-10-22" href="#__codelineno-10-22"></a>    collection: string
+</span><span id="__span-10-23"><a id="__codelineno-10-23" name="__codelineno-10-23" href="#__codelineno-10-23"></a>    filter: {...}
+</span><span id="__span-10-24"><a id="__codelineno-10-24" name="__codelineno-10-24" href="#__codelineno-10-24"></a>    update: close({$set?: {...}, $unset?: {...}, $inc?: {...}, $rename?: {...}})
+</span><span id="__span-10-25"><a id="__codelineno-10-25" name="__codelineno-10-25" href="#__codelineno-10-25"></a>}
+</span><span id="__span-10-26"><a id="__codelineno-10-26" name="__codelineno-10-26" href="#__codelineno-10-26"></a>
+</span><span id="__span-10-27"><a id="__codelineno-10-27" name="__codelineno-10-27" href="#__codelineno-10-27"></a>// A path inside the schema repository: relative, no &quot;..&quot;, no backslash, ends in .cue.
+</span><span id="__span-10-28"><a id="__codelineno-10-28" name="__codelineno-10-28" href="#__codelineno-10-28"></a>#SchemaPath: string &amp; =~&quot;^[A-Za-z0-9_][A-Za-z0-9_./-]*\\.cue$&quot; &amp; !~&quot;(^|/)\\.\\.(/|$)&quot;
 </span></code></pre></div>
-<p>```yaml data fails</p>
-<h1 id="expect-uniqe">expect: uniqe<a class="headerlink" href="#expect-uniqe" title="Permanent link">&para;</a></h1>
-<p>collections:
-  users:
-    indexes:
-      email_1: {keys: [{field: email, order: 1}], uniqe: true}
-<div class="language-text highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>### What a sync does
-</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>
-</span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>1. Creates the collections and indexes that are missing, and changes a validator that differs. A collection the file gives no `validator` keeps the one it has.
-</span><span id="__span-11-4"><a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a>2. **Rebuilds a changed index only when the file says `force: true` on it**, because a rebuild can block writes on a large collection. Without it the sync fails, names the index and changes nothing. An index made by hand with `partialFilterExpression`, `collation` or `hidden`, which the file cannot say, counts as changed, and a rebuild drops that option.
-</span><span id="__span-11-5"><a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a>3. Runs the data migrations that have not run, in the order of their names, each with one `updateMany`, and records them in the `_vartrack_migrations` collection. One that was applied and then edited fails the file.
-</span><span id="__span-11-6"><a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a>4. With `prune`, drops the indexes the file does not name (`prune.protection` patterns keep some). Without it they are reported. **A collection is never dropped.**
-</span><span id="__span-11-7"><a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a>
-</span><span id="__span-11-8"><a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a>Let one file own a collection: with `prune`, an index another file declares on it is an index this file does not.
-</span><span id="__span-11-9"><a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a>
-</span><span id="__span-11-10"><a id="__codelineno-11-10" name="__codelineno-11-10" href="#__codelineno-11-10"></a>A sync that fails takes back the indexes and validators it changed. A data migration that ran stays run and recorded. One may run for 240 seconds. `$set`, `$unset` and `$rename` leave the same result when run twice; a migration with `$inc` runs with its record in one transaction on a replica set. A standalone server has no transactions, so there it is recorded as `started` first: if the sync is interrupted, the next one fails and asks you to check the data.
-</span><span id="__span-11-11"><a id="__codelineno-11-11" name="__codelineno-11-11" href="#__codelineno-11-11"></a>
-</span><span id="__span-11-12"><a id="__codelineno-11-12" name="__codelineno-11-12" href="#__codelineno-11-12"></a>### Dry run and drift
-</span><span id="__span-11-13"><a id="__codelineno-11-13" name="__codelineno-11-13" href="#__codelineno-11-13"></a>
-</span><span id="__span-11-14"><a id="__codelineno-11-14" name="__codelineno-11-14" href="#__codelineno-11-14"></a>A dry run lists what would be created, changed, run and dropped, and changes nothing. The keys of the file are compared with what the database holds, so a dropped index or a changed validator is out of sync. With `self_heal`, indexes and validators are put back. A data migration is never run again.
-</span><span id="__span-11-15"><a id="__codelineno-11-15" name="__codelineno-11-15" href="#__codelineno-11-15"></a>
-</span><span id="__span-11-16"><a id="__codelineno-11-16" name="__codelineno-11-16" href="#__codelineno-11-16"></a>---
-</span><span id="__span-11-17"><a id="__codelineno-11-17" name="__codelineno-11-17" href="#__codelineno-11-17"></a>
-</span><span id="__span-11-18"><a id="__codelineno-11-18" name="__codelineno-11-18" href="#__codelineno-11-18"></a>## Per-environment collections
-</span><span id="__span-11-19"><a id="__codelineno-11-19" name="__codelineno-11-19" href="#__codelineno-11-19"></a>
-</span><span id="__span-11-20"><a id="__codelineno-11-20" name="__codelineno-11-20" href="#__codelineno-11-20"></a>Set `env_as_collection: true` to write each environment into its own collection instead of a fixed one:
-</span><span id="__span-11-21"><a id="__codelineno-11-21" name="__codelineno-11-21" href="#__codelineno-11-21"></a>
-</span><span id="__span-11-22"><a id="__codelineno-11-22" name="__codelineno-11-22" href="#__codelineno-11-22"></a>```cue
-</span><span id="__span-11-23"><a id="__codelineno-11-23" name="__codelineno-11-23" href="#__codelineno-11-23"></a>datasources: [{
-</span><span id="__span-11-24"><a id="__codelineno-11-24" name="__codelineno-11-24" href="#__codelineno-11-24"></a>  mongo: {
-</span><span id="__span-11-25"><a id="__codelineno-11-25" name="__codelineno-11-25" href="#__codelineno-11-25"></a>    database:          &quot;vartrack&quot;
-</span><span id="__span-11-26"><a id="__codelineno-11-26" name="__codelineno-11-26" href="#__codelineno-11-26"></a>    collection:        &quot;configs&quot;
-</span><span id="__span-11-27"><a id="__codelineno-11-27" name="__codelineno-11-27" href="#__codelineno-11-27"></a>    env_as_collection: true   // production → &quot;configs_production&quot;, pr-42 → &quot;configs_pr-42&quot;
-</span><span id="__span-11-28"><a id="__codelineno-11-28" name="__codelineno-11-28" href="#__codelineno-11-28"></a>  }
-</span><span id="__span-11-29"><a id="__codelineno-11-29" name="__codelineno-11-29" href="#__codelineno-11-29"></a>}]
-</span></code></pre></div></p>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="nt">collections</span><span class="p">:</span>
+</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="w">  </span><span class="nt">users</span><span class="p">:</span>
+</span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="w">    </span><span class="nt">indexes</span><span class="p">:</span>
+</span><span id="__span-11-4"><a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="w">      </span><span class="nt">email_1</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">keys</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[{</span><span class="nt">field</span><span class="p">:</span><span class="w"> </span><span class="nv">email</span><span class="p p-Indicator">,</span><span class="nt"> order</span><span class="p">:</span><span class="w"> </span><span class="nv">1</span><span class="p p-Indicator">}],</span><span class="nt"> unique</span><span class="p">:</span><span class="w"> </span><span class="nv">true</span><span class="p p-Indicator">}</span>
+</span><span id="__span-11-5"><a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a><span class="w">    </span><span class="nt">schema</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">db/users.cue</span>
+</span><span id="__span-11-6"><a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a><span class="w">    </span><span class="nt">validation_action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">warn</span>
+</span><span id="__span-11-7"><a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a><span class="nt">migrations</span><span class="p">:</span>
+</span><span id="__span-11-8"><a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a><span class="w">  </span><span class="s">&quot;0001_backfill_phone&quot;</span><span class="p p-Indicator">:</span>
+</span><span id="__span-11-9"><a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a><span class="w">    </span><span class="nt">collection</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">users</span>
+</span><span id="__span-11-10"><a id="__codelineno-11-10" name="__codelineno-11-10" href="#__codelineno-11-10"></a><span class="w">    </span><span class="nt">filter</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">phone</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">$exists</span><span class="p">:</span><span class="w"> </span><span class="nv">false</span><span class="p p-Indicator">}}</span>
+</span><span id="__span-11-11"><a id="__codelineno-11-11" name="__codelineno-11-11" href="#__codelineno-11-11"></a><span class="w">    </span><span class="nt">update</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">$set</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">phone</span><span class="p">:</span><span class="w"> </span><span class="nv">null</span><span class="p p-Indicator">}}</span>
+</span></code></pre></div>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="c1"># expect: uniqe</span>
+</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="nt">collections</span><span class="p">:</span>
+</span><span id="__span-12-3"><a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="w">  </span><span class="nt">users</span><span class="p">:</span>
+</span><span id="__span-12-4"><a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a><span class="w">    </span><span class="nt">indexes</span><span class="p">:</span>
+</span><span id="__span-12-5"><a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a><span class="w">      </span><span class="nt">email_1</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">keys</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[{</span><span class="nt">field</span><span class="p">:</span><span class="w"> </span><span class="nv">email</span><span class="p p-Indicator">,</span><span class="nt"> order</span><span class="p">:</span><span class="w"> </span><span class="nv">1</span><span class="p p-Indicator">}],</span><span class="nt"> uniqe</span><span class="p">:</span><span class="w"> </span><span class="nv">true</span><span class="p p-Indicator">}</span>
+</span></code></pre></div>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="c1"># expect: validator</span>
+</span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="nt">collections</span><span class="p">:</span>
+</span><span id="__span-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="w">  </span><span class="nt">users</span><span class="p">:</span>
+</span><span id="__span-13-4"><a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="w">    </span><span class="nt">validator</span><span class="p">:</span>
+</span><span id="__span-13-5"><a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a><span class="w">      </span><span class="nt">required</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">email</span><span class="p p-Indicator">]</span>
+</span></code></pre></div>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="c1"># expect: schema</span>
+</span><span id="__span-14-2"><a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="nt">collections</span><span class="p">:</span>
+</span><span id="__span-14-3"><a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="w">  </span><span class="nt">users</span><span class="p">:</span>
+</span><span id="__span-14-4"><a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a><span class="w">    </span><span class="nt">schema</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">../secrets.cue</span>
+</span></code></pre></div>
+<h3 id="a-collections-schema">A collection's schema<a class="headerlink" href="#a-collections-schema" title="Permanent link">&para;</a></h3>
+<p>A collection's validator is a CUE schema, the language that checks every other file: one document of the collection, in the schema repository beside the schemas of your config files.</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>// db/users.cue: one document of the users collection.
+</span><span id="__span-15-2"><a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>email!:      string &amp; =~&quot;^[^@]+@[^@]+$&quot;
+</span><span id="__span-15-3"><a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a>name?:       string
+</span><span id="__span-15-4"><a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a>age?:        int &amp; &gt;=0 &amp; &lt;=150
+</span><span id="__span-15-5"><a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a>role?:       &quot;admin&quot; | &quot;member&quot;
+</span><span id="__span-15-6"><a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a>tags?:       [...string]
+</span><span id="__span-15-7"><a id="__codelineno-15-7" name="__codelineno-15-7" href="#__codelineno-15-7"></a>nickname?:   string | null
+</span><span id="__span-15-8"><a id="__codelineno-15-8" name="__codelineno-15-8" href="#__codelineno-15-8"></a>created_at?: string @bson(date)
+</span><span id="__span-15-9"><a id="__codelineno-15-9" name="__codelineno-15-9" href="#__codelineno-15-9"></a>address?: {
+</span><span id="__span-15-10"><a id="__codelineno-15-10" name="__codelineno-15-10" href="#__codelineno-15-10"></a>    city!: string
+</span><span id="__span-15-11"><a id="__codelineno-15-11" name="__codelineno-15-11" href="#__codelineno-15-11"></a>    zip?:  string
+</span><span id="__span-15-12"><a id="__codelineno-15-12" name="__codelineno-15-12" href="#__codelineno-15-12"></a>}
+</span></code></pre></div>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="nt">email</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ada@example.com</span>
+</span><span id="__span-16-2"><a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="nt">age</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">36</span>
+</span><span id="__span-16-3"><a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a><span class="nt">role</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">admin</span>
+</span><span id="__span-16-4"><a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a><span class="nt">tags</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">maths</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">engines</span><span class="p p-Indicator">]</span>
+</span><span id="__span-16-5"><a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">city</span><span class="p">:</span><span class="w"> </span><span class="nv">London</span><span class="p p-Indicator">}</span>
+</span></code></pre></div>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="c1"># expect: role</span>
+</span><span id="__span-17-2"><a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="nt">email</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ada@example.com</span>
+</span><span id="__span-17-3"><a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a><span class="nt">role</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">owner</span>
+</span></code></pre></div>
+<p><code>schema: db/users.cue</code> is a path inside the schema repository, read at the same clone the file was just checked against: relative, with no <code>..</code> and no backslash, and it may not leave the clone through a symbolic link. The schema's top level is one document, so you can try it by hand: <code>cue vet -c db/users.cue one-document.yaml</code>.</p>
+<p>varTrack turns the schema into the <code>$jsonSchema</code> MongoDB installs, and puts the schema's path in the validator's <code>title</code>, so the database says which file it came from. MongoDB's validator is its own dialect of JSON Schema (<code>bsonType</code>, and no <code>$ref</code>, <code>format</code> or <code>default</code>), so the conversion is a table:</p>
+<table>
+<thead>
+<tr>
+<th>CUE</th>
+<th><code>$jsonSchema</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name:</code> and <code>name!:</code></td>
+<td>in <code>required</code></td>
+</tr>
+<tr>
+<td><code>name?:</code></td>
+<td>not required</td>
+</tr>
+<tr>
+<td><code>string</code>, <code>bool</code>, <code>bytes</code>, <code>null</code></td>
+<td><code>bsonType</code>: <code>string</code>, <code>bool</code>, <code>binData</code>, <code>null</code></td>
+</tr>
+<tr>
+<td><code>int</code></td>
+<td><code>bsonType: ["int", "long"]</code></td>
+</tr>
+<tr>
+<td><code>float</code></td>
+<td><code>bsonType: "double"</code></td>
+</tr>
+<tr>
+<td><code>number</code></td>
+<td><code>bsonType: ["int", "long", "double", "decimal"]</code></td>
+</tr>
+<tr>
+<td><code>string | null</code></td>
+<td><code>bsonType: ["string", "null"]</code></td>
+</tr>
+<tr>
+<td><code>"admin" | "member"</code></td>
+<td><code>enum</code></td>
+</tr>
+<tr>
+<td><code>=~"…"</code>, <code>!~"…"</code></td>
+<td><code>pattern</code>, <code>not: {pattern}</code></td>
+</tr>
+<tr>
+<td><code>&gt;=</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&lt;</code></td>
+<td><code>minimum</code>, <code>maximum</code>, with <code>exclusiveMinimum</code> and <code>exclusiveMaximum</code></td>
+</tr>
+<tr>
+<td><code>strings.MinRunes(n)</code>, <code>strings.MaxRunes(n)</code></td>
+<td><code>minLength</code>, <code>maxLength</code></td>
+</tr>
+<tr>
+<td><code>list.MinItems(n)</code>, <code>list.MaxItems(n)</code></td>
+<td><code>minItems</code>, <code>maxItems</code></td>
+</tr>
+<tr>
+<td><code>[...T]</code></td>
+<td><code>bsonType: "array"</code>, with <code>items</code></td>
+</tr>
+<tr>
+<td><code>{…}</code></td>
+<td><code>bsonType: "object"</code>, with <code>properties</code> and <code>required</code></td>
+</tr>
+<tr>
+<td><code>@bson(date)</code>, <code>@bson(objectId)</code>, <code>@bson(decimal)</code>, <code>@bson(long)</code>, <code>@bson(timestamp)</code></td>
+<td>that <code>bsonType</code></td>
+</tr>
+<tr>
+<td>a <code>//</code> comment above a field</td>
+<td><code>description</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>@bson()</code> is a field attribute, like <a href="../../configuration/annotations/"><code>@secret()</code> and <code>@logger()</code></a>: plain CUE has no date or ObjectId, and a document written by a driver has them.</p>
+<ul>
+<li><strong>A document is open</strong>, as MongoDB documents are: the validator does not say <code>additionalProperties: false</code>, because every document has an <code>_id</code> and an application adds fields before the schema hears of them. To close one, say so in the schema: a field <code>[!~"^(_id|email|name)$"]: _|_</code> becomes <code>additionalProperties: false</code>.</li>
+<li><strong>What has no row in the table fails the sync</strong>, naming the field, and the validator already installed stays: <code>db/users.cue: field total (price * qty) cannot be a MongoDB validator</code>. That covers a reference to another field, a comprehension, an interpolation and a function the table does not list.</li>
+<li><strong><code>validation_action</code></strong> is MongoDB's <code>validationAction</code>: <code>error</code> (the default) refuses a document that fails, <code>warn</code> writes it and logs. Start with <code>warn</code> and move to <code>error</code> when the count below is 0.</li>
+<li><strong>Drift:</strong> the validator the database holds is compared with what the schema converts to. A change to <code>db/users.cue</code> alone is drift until the rule's next sync installs it, and <code>self_heal</code> installs it.</li>
+</ul>
+<p><strong>The count.</strong> When a collection's validator is new or changed, the dry run and the sync count the documents already there that fail it, and say so in the plan: <code>change the validator of users from db/users.cue: 1,204 of about 3.1M documents fail it</code>. The count stops after 10 seconds (<code>could not count in 10 s</code>) and never blocks the sync.</p>
+<h3 id="what-a-sync-does">What a sync does<a class="headerlink" href="#what-a-sync-does" title="Permanent link">&para;</a></h3>
+<ol>
+<li>Creates the collections and indexes that are missing, and changes a validator that differs. A collection the file gives no <code>schema</code> keeps the validator it has.</li>
+<li><strong>Rebuilds a changed index only when the file says <code>force: true</code> on it</strong>, because a rebuild can block writes on a large collection. Without it the sync fails, names the index and changes nothing. An index made by hand with <code>partialFilterExpression</code>, <code>collation</code> or <code>hidden</code>, which the file cannot say, counts as changed, and a rebuild drops that option.</li>
+<li>Runs the data migrations that have not run, in the order of their names, each with one <code>updateMany</code>, and records them in the <code>_vartrack_migrations</code> collection. One that was applied and then edited fails the file.</li>
+<li>With <code>prune</code>, drops the indexes the file does not name (<code>prune.protection</code> patterns keep some). Without it they are reported. <strong>A collection is never dropped.</strong></li>
+</ol>
+<p>Let one file own a collection: with <code>prune</code>, an index another file declares on it is an index this file does not.</p>
+<p>A sync that fails takes back the indexes and validators it changed. A data migration that ran stays run and recorded. One may run for 240 seconds. <code>$set</code>, <code>$unset</code> and <code>$rename</code> leave the same result when run twice; a migration with <code>$inc</code> runs with its record in one transaction on a replica set. A standalone server has no transactions, so there it is recorded as <code>started</code> first: if the sync is interrupted, the next one fails and asks you to check the data.</p>
+<h3 id="dry-run-and-drift">Dry run and drift<a class="headerlink" href="#dry-run-and-drift" title="Permanent link">&para;</a></h3>
+<p>A dry run lists what would be created, changed, run and dropped, and changes nothing. The keys of the file are compared with what the database holds, so a dropped index or a changed validator is out of sync. With <code>self_heal</code>, indexes and validators are put back. A data migration is never run again.</p>
+<p>An index someone made in a collection the file names, and the file does not, is shown as an <em>unmanaged</em> row of the drift view, named <code>users.email_unique</code>, with the reason <code>index is in the database and not in the file</code>. It is shown and not counted as drift; <code>prune</code> drops it. <code>drift_ignore: ["users.tmp_*"]</code> shows the ones that match as <em>ignored</em>, as it does for a SQL database's tables.</p>
+<hr />
+<h2 id="per-environment-collections">Per-environment collections<a class="headerlink" href="#per-environment-collections" title="Permanent link">&para;</a></h2>
+<p>Set <code>env_as_collection: true</code> to write each environment into its own collection instead of a fixed one:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>datasources: [{
+</span><span id="__span-18-2"><a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>  mongo: {
+</span><span id="__span-18-3"><a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a>    database:          &quot;vartrack&quot;
+</span><span id="__span-18-4"><a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a>    collection:        &quot;configs&quot;
+</span><span id="__span-18-5"><a id="__codelineno-18-5" name="__codelineno-18-5" href="#__codelineno-18-5"></a>    env_as_collection: true   // production → &quot;configs_production&quot;, pr-42 → &quot;configs_pr-42&quot;
+</span><span id="__span-18-6"><a id="__codelineno-18-6" name="__codelineno-18-6" href="#__codelineno-18-6"></a>  }
+</span><span id="__span-18-7"><a id="__codelineno-18-7" name="__codelineno-18-7" href="#__codelineno-18-7"></a>}]
+</span></code></pre></div>
 <hr />
 <h2 id="destination-template">Destination template<a class="headerlink" href="#destination-template" title="Permanent link">&para;</a></h2>
 <p>The <code>destination_template</code> field controls which collection data is written to:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>rules: [{
-</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>  platform:             &quot;github&quot;
-</span><span id="__span-12-3"><a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>  datasource:           &quot;mongo&quot;
-</span><span id="__span-12-4"><a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>  file_name:           &quot;app-settings.yaml&quot;
-</span><span id="__span-12-5"><a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a>  destination_template: &quot;{env}-config&quot;
-</span><span id="__span-12-6"><a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a>  branch_map: {
-</span><span id="__span-12-7"><a id="__codelineno-12-7" name="__codelineno-12-7" href="#__codelineno-12-7"></a>    main:    &quot;production&quot;
-</span><span id="__span-12-8"><a id="__codelineno-12-8" name="__codelineno-12-8" href="#__codelineno-12-8"></a>    develop: &quot;staging&quot;
-</span><span id="__span-12-9"><a id="__codelineno-12-9" name="__codelineno-12-9" href="#__codelineno-12-9"></a>  }
-</span><span id="__span-12-10"><a id="__codelineno-12-10" name="__codelineno-12-10" href="#__codelineno-12-10"></a>}]
+<div class="language-text highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>rules: [{
+</span><span id="__span-19-2"><a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>  platform:             &quot;github&quot;
+</span><span id="__span-19-3"><a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a>  datasource:           &quot;mongo&quot;
+</span><span id="__span-19-4"><a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a>  file_name:           &quot;app-settings.yaml&quot;
+</span><span id="__span-19-5"><a id="__codelineno-19-5" name="__codelineno-19-5" href="#__codelineno-19-5"></a>  destination_template: &quot;{env}-config&quot;
+</span><span id="__span-19-6"><a id="__codelineno-19-6" name="__codelineno-19-6" href="#__codelineno-19-6"></a>  branch_map: {
+</span><span id="__span-19-7"><a id="__codelineno-19-7" name="__codelineno-19-7" href="#__codelineno-19-7"></a>    main:    &quot;production&quot;
+</span><span id="__span-19-8"><a id="__codelineno-19-8" name="__codelineno-19-8" href="#__codelineno-19-8"></a>    develop: &quot;staging&quot;
+</span><span id="__span-19-9"><a id="__codelineno-19-9" name="__codelineno-19-9" href="#__codelineno-19-9"></a>  }
+</span><span id="__span-19-10"><a id="__codelineno-19-10" name="__codelineno-19-10" href="#__codelineno-19-10"></a>}]
 </span></code></pre></div>
 <table>
 <thead>
@@ -3151,13 +3394,13 @@ update: close({$set?: {...}, $unset?: {...}, $inc?: {...}, $rename?: {...}})
 <h2 id="drift-detection">Drift detection<a class="headerlink" href="#drift-detection" title="Permanent link">&para;</a></h2>
 <p>The watcher asks the orchestrator each poll; the orchestrator reads the keys varTrack wrote — the <code>key → value</code> documents, or the keys inside <code>data</code> and compares them with what it last synced from Git — a changed or missing key is drift (<a href="../../concepts/drift-detection/">Drift Detection</a>).</p>
 <p>Enable self-heal to restore automatically:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>rules: [{
-</span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>  platform:   &quot;github&quot;
-</span><span id="__span-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a>  datasource: &quot;mongo&quot;
-</span><span id="__span-13-4"><a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a>  file_name: &quot;app-settings.yaml&quot;
-</span><span id="__span-13-5"><a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a>  branch_map: {main: &quot;production&quot;}
-</span><span id="__span-13-6"><a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a>  self_heal:  true
-</span><span id="__span-13-7"><a id="__codelineno-13-7" name="__codelineno-13-7" href="#__codelineno-13-7"></a>}]
+<div class="language-text highlight"><pre><span></span><code><span id="__span-20-1"><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a>rules: [{
+</span><span id="__span-20-2"><a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a>  platform:   &quot;github&quot;
+</span><span id="__span-20-3"><a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a>  datasource: &quot;mongo&quot;
+</span><span id="__span-20-4"><a id="__codelineno-20-4" name="__codelineno-20-4" href="#__codelineno-20-4"></a>  file_name: &quot;app-settings.yaml&quot;
+</span><span id="__span-20-5"><a id="__codelineno-20-5" name="__codelineno-20-5" href="#__codelineno-20-5"></a>  branch_map: {main: &quot;production&quot;}
+</span><span id="__span-20-6"><a id="__codelineno-20-6" name="__codelineno-20-6" href="#__codelineno-20-6"></a>  self_heal:  true
+</span><span id="__span-20-7"><a id="__codelineno-20-7" name="__codelineno-20-7" href="#__codelineno-20-7"></a>}]
 </span></code></pre></div>
 
 
