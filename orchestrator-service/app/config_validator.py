@@ -254,7 +254,7 @@ def _prune_without_effect(rule: dict, datasource: str, where: str, result: Resul
 
     cls = sink_class(datasource)
     if cls is None or not extract_prune_config(rule).enabled or schema_rules.is_schema_rule(rule, datasource):
-        return                          # on a database's structure prune drops indexes
+        return                          # on a database's structure prune drops indexes, or definitions
     settings = for_rule(rule, datasource)
     if not cls.prunes_keys(settings, rule) and not cls.prunes_files(settings, rule):
         result.warnings.append(f"{where}: prune has no effect on {datasource} — it replaces the whole "

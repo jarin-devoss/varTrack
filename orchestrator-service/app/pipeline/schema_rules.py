@@ -64,8 +64,6 @@ def problem(rule: dict) -> str:
         return "adopt applies to a sql rule only: it takes over a database that is already live"
     if not is_schema_rule(rule):
         return ""
-    from app.tasks.payload import extract_prune_config
-
     found = []
     environments_of = {str(env) for env in (rule.get("branch_map") or {}).values()}
     for env in sorted(rule.get("adopt") or {}):
@@ -82,9 +80,4 @@ def problem(rule: dict) -> str:
                      f"and name each branch in branch_map")
     if rule.get("variables_map"):
         found.append("a schema file is applied as it is written: remove variables_map")
-    if kind_of(str(rule.get("datasource") or "")) == "sql":
-        if extract_prune_config(rule).enabled:
-            found.append("prune does not apply to a sql rule: a table is dropped only by a migration")
-        if rule.get("self_heal"):
-            found.append("self_heal does not apply to a sql rule: drift is reported, and a migration is never run again")
     return "; ".join(found)
