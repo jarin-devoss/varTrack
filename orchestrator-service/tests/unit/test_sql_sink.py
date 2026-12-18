@@ -706,6 +706,15 @@ def test_a_step_already_done_by_hand_is_found_and_not_run(database, engine):
     assert _sync(_sink(engine), PHONE_INDEX)["note"] == ""          # and it stays recorded
 
 
+def test_what_a_found_step_names_is_the_database_now_and_not_a_change_by_hand(database):
+    _sync(_sink(), {"migrations": {"0001_a": {"sql": "SELECT 1"}}})
+    database.shape["indexes"]["users_phone"] = _index()                  # made by hand, then written into the file
+    result = _sync(_sink(), {"migrations": {"0001_a": {"sql": "SELECT 1"},
+                                            "0002_phone_index": PHONE_INDEX["migrations"]["0001_a"]}})
+    assert result["note"].startswith("found migration 0002_phone_index")
+    assert _sink().unmanaged("production") == []
+
+
 @pytest.mark.parametrize("engine", ENGINES)
 def test_a_step_half_done_fails_the_file_and_records_nothing(database, engine):
     database.shape["columns"]["users.first_name"] = _column("text")

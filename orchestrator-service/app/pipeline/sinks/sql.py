@@ -845,6 +845,7 @@ class SqlSink(BaseSink):
         db.connect()
         applied: list[str] = []
         handled: list[str] = []                 # applied, or found
+        kept_found = False                      # a step found done is what the database is now, as one run is
         notes: list[str] = []
         plan: Optional[_Plan] = None
         started = time.monotonic()
@@ -868,6 +869,7 @@ class SqlSink(BaseSink):
                     found = self._judge(db, migration)
                     if found is not None:
                         db.record(partial_row(migration, commit_sha, started, rule, file_path, "found")())
+                        kept_found = True
                         notes.append(f"found migration {migration.id}: {found}")
                     else:
                         db.apply(migration, partial_row(migration, commit_sha, started, rule, file_path),
@@ -877,7 +879,7 @@ class SqlSink(BaseSink):
                         logger.info("sql: migration %s applied", migration.id)
                     handled.append(migration.id)
                 # Kept after a sync that changed something, so that one that changes nothing keeps reporting.
-                if self._fingerprints and (applied or self._unkept(db.records())):
+                if self._fingerprints and (applied or kept_found or self._unkept(db.records())):
                     db.keep_fingerprint(db.shape(), commit_sha, rule)
         except (SqlSyncError, SqlBusy, SqlUnreachable):
             raise
