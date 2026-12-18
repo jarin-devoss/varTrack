@@ -291,3 +291,14 @@ def test_an_index_made_by_hand_is_named_and_the_next_sync_keeps_it_without_prune
     db["users"].create_index([("nickname", 1)], name="nickname_1")
     assert sink.unmanaged("production", keys) == [("users.nickname_1", "index is in the database and not in the file")]
     sink.close()
+
+
+def test_an_index_with_the_files_keys_under_another_name_is_refused_with_the_name_to_use(server, repository):
+    _kind, url, name, db = server
+    db.create_collection("users")
+    db["users"].create_index([("email", 1)], name="email_unique", unique=True)
+    sink = _sink(url, name)
+    with pytest.raises(Exception, match="users already has these keys as email_unique: use that name in the file"):
+        _sync(sink, _data())
+    assert list(db["users"].index_information()) == ["_id_", "email_unique"]
+    sink.close()
