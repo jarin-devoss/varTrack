@@ -3427,6 +3427,16 @@ PG_AFTER_HAND = PG_FOUND + """  "0003_nothing":
     sql: SELECT 1
 """
 
+# A view is state: made when the file says it, and made again when the file's text of it changes.
+PG_VIEW = PG_AFTER_HAND + """definitions:
+  active_emails:
+    view: SELECT id, email FROM users WHERE email <> ''
+"""
+PG_VIEW_CHANGED = PG_AFTER_HAND + """definitions:
+  active_emails:
+    view: SELECT id, email, phone FROM users WHERE email <> ''
+"""
+
 ADOPTED_SHAPE = "93384d4ff73ddb3a7adc94ed421e0869b9368f83130224e6669b2e07acc08e96"      # as config.cue's adopt has it
 
 MYSQL_INIT = """migrations:
@@ -3589,6 +3599,24 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
             check_synced(result, named, "postgres, a column added by hand: ")
             result.add_check("postgres, a column added by hand: the sync names it",
                              "changed outside varTrack since the last sync: users.nickname" in note(named), note(named))
+
+        # A view is a definition: made, recorded as defined, and made again when its text changes.
+        view = push_to(SCHEMA_BRANCH_NEXT, PG_VIEW, "postgres, a view")
+        if view:
+            result.add_check("postgres, a view: it is made", "created view active_emails" in note(view), note(view))
+        result.add_check("postgres, a view: it is there, and its row says defined",
+                         _sql("postgres", "SELECT count(*) FROM pg_views WHERE viewname = 'active_emails'",
+                              PG_DATABASES["next"]) == [(1,)]
+                         and _sql("postgres", f"SELECT how, seen_sha256 IS NOT NULL FROM {MIGRATION_HISTORY} "
+                                              f"WHERE id = 'definition:active_emails'",
+                                  PG_DATABASES["next"]) == [("defined", True)], "")
+        wider = push_to(SCHEMA_BRANCH_NEXT, PG_VIEW_CHANGED, "postgres, a view changed in Git")
+        if wider:
+            result.add_check("postgres, a view changed in Git: it is made again",
+                             "replaced view active_emails" in note(wider), note(wider))
+        result.add_check("postgres, a view changed in Git: the database has the new text",
+                         _sql("postgres", "SELECT definition FROM pg_views WHERE viewname = 'active_emails'",
+                              PG_DATABASES["next"])[0][0].find("phone") >= 0, "")
 
         # A live database nothing has told the rule about is refused, and says its shape; the same database, named in
         # adopt, is taken over.

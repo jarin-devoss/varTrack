@@ -1,7 +1,9 @@
 // Suite 31's SQL files: numbered migrations, and nothing that drops or empties without saying so.
 migrations: [string]: #Migration
 migrations: [!~"^[0-9]{4}_[a-z0-9_]+$"]: _|_
-[!~"^migrations$"]: _|_
+definitions: [string]: #Definition
+definitions: [!~"^[a-z][a-z0-9_]*$"]: _|_
+[!~"^(migrations|definitions)$"]: _|_
 
 #Migration: {
 	sql:         string & !=""
@@ -30,3 +32,18 @@ migrations: [!~"^[0-9]{4}_[a-z0-9_]+$"]: _|_
 
 #Table:  =~"^([a-z_][a-z0-9_]*\\.)?[a-z_][a-z0-9_]*$"     // users, or billing.invoices
 #Column: =~"^([a-z_][a-z0-9_]*\\.){1,2}[a-z_][a-z0-9_]*$" // users.phone, or billing.invoices.total
+
+// A view or a function, kept as state: made again whenever the text changes. uses names what must be made first.
+#Definition: #View | #Function
+
+#View: {
+	view:  string & !="" & !~"(?i)^\\s*create\\b" // the query: varTrack writes the CREATE OR REPLACE VIEW
+	uses?: [...#Name]
+}
+
+#Function: {
+	function: =~"(?i)^\\s*create\\s+or\\s+replace\\s+function\\s" // Postgres only
+	uses?:    [...#Name]
+}
+
+#Name: =~"^[a-z][a-z0-9_]*$"
