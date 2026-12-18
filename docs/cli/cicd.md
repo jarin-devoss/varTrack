@@ -161,6 +161,8 @@ Add a dry-run step to every PR to see exactly what would be written:
 
 Nothing is written. The task's `message` says how many keys each file would write and how its schema validation went — `dry run — would write configs/app.yaml: 19 keys, validation ok` — and the step fails when the task fails.
 
+**A database file** is checked the same way against the real database, and nothing is created in it: `vt sync --file db/schema.yaml --datasource sql-orders --env production --dry-run` (or `--datasource mongo-orders`). Run it once for each environment. Without `--dry-run`, a database file is refused: it comes from Git. See [SQL](../sinks/sql.md#dry-run) and [MongoDB](../sinks/mongodb.md#dry-run-and-drift).
+
 ---
 
 ## Using environment variables

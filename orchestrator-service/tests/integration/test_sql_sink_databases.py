@@ -624,3 +624,14 @@ def test_a_function_definition_is_refused_on_mysql(server):
     with pytest.raises(SqlSyncError, match="a function definition is for Postgres"):
         _sync(server.sink(), TABLES, definitions={"order_total": {"function": FUNCTION.format(n=2)}})
     assert "vartrack_schema_history" not in server.tables()
+
+
+def test_a_dry_run_of_a_file_creates_nothing_in_the_database(server):
+    sink = server.sink()
+    data = {"migrations": {"0001_init": USERS}, "definitions": {"active_users": ACTIVE}}
+    try:
+        report = sink.plan(data, "production", FILE)
+    finally:
+        sink.close()
+    assert report["plan"] == ["apply migration 0001_init", "create view active_users"] and report["problems"] == []
+    assert server.tables() == set()                                        # not even the history table
