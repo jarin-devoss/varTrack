@@ -74,7 +74,7 @@ The first sync of a database that already holds tables is refused, and changes n
 3. In `config.cue`, in a pull request an operator reviews, add `adopt` to the rule, naming the environment, the last migration the database already has, and that shape:
 
    ```cue
-   adopt: {production: {through: "0002_create_orders", shape: "4f1c9a…"}}
+   adopt: {production: {through: "0002_create_orders", shape: "4f1c9a6e2b7d03a18c5e9f4b6d2a7c1e0b3f58a9d4c6e7120a3b5c8d9e1f2a4b"}}
    ```
 
 4. The next sync records the migrations up to `through` as adopted, and runs the ones after it. From then on the database is an ordinary one, and `adopt` can be removed.
