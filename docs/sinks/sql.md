@@ -299,7 +299,7 @@ The shape is always pinned: there is no way to say "any shape". With `schema_fin
 
 ## Dry run
 
-A dry run lists the migrations that would run and what would stop them, and changes nothing. Use **Dry run** in the web UI, or:
+A dry run lists the migrations that would run and what would stop them, and changes nothing. It also says which migrations would be adopted (`adopt migrations 0001_init to 0002_orders`), which would be recorded as found (`record migration 0004_phone_index as found`), and when a database is refused for holding tables and no history. Use **Dry run** in the web UI, or:
 
 ```bash
 vt sync --revision main --datasource sql-orders --env production --dry-run
