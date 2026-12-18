@@ -46,6 +46,25 @@ message PruneConfig {
   repeated string protection = 3 [(google.api.field_behavior) = OPTIONAL];
 }
 
+// AdoptConfig takes over a live database for one environment of a SQL schema rule: the database already has the
+// migrations up to `through`, and is the one whose shape is `shape`. Both are checked when the sync takes the lock.
+message AdoptConfig {
+  // The last migration the database already has, as the file names it (0002_create_orders). The migrations up to
+  // it are recorded as adopted, and the ones after it run.
+  string through = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (buf.validate.field).string.pattern = "^[0-9]{4}_[a-z0-9_]+$"
+  ];
+
+  // The sha256 of the database's shape (its tables, columns, indexes and constraints), as 64 lower-case hex digits.
+  // The refusal of a database that holds tables and no varTrack history prints it. A database that differs by one
+  // column is not the one that was reviewed, and is not taken over.
+  string shape = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (buf.validate.field).string.pattern = "^[0-9a-f]{64}$"
+  ];
+}
+
 // SchemaMapping sends the files whose path matches `match` to one CUE schema.
 message SchemaMapping {
   // A glob over the file's path in its repository, with forward slashes: `*`
@@ -460,6 +479,15 @@ message Rule {
   string xml_root_tag = 47 [
     (google.api.field_behavior) = OPTIONAL,
     (vartrack.v1.config) = {settable_in: BUNDLE_JSON}
+  ];
+
+  // SQL schema rules: the databases a rule takes over instead of building, by environment, like file_path_map.
+  // A database that holds tables and no varTrack history is refused until its environment is named here, with the
+  // last migration it has and its shape. Once the database has a history, an entry does nothing and can be removed.
+  // Only config.cue sets it: a repository cannot take a database over.
+  map<string, AdoptConfig> adopt = 54 [
+    (google.api.field_behavior) = OPTIONAL,
+    (vartrack.v1.config) = {settable_in: CONFIG_CUE}
   ];
 
   // ── Metadata (output only) ───────────────────────────────────────────────────

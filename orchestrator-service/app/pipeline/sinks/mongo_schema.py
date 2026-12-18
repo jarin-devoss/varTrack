@@ -461,6 +461,13 @@ class MongoSchemaSink(BaseSink):
         for index, spec in wanted.indexes.items():
             what = f"{name}.{index}"
             if index not in live:
+                same = [other for other, info in sorted(live.items())
+                        if other not in wanted.indexes and _live_index(info).keys == spec.keys]
+                if same:
+                    # MongoDB would refuse the create ("Index already exists with a different name"), after the rest
+                    # of the file was planned: say it now, with the name to use.
+                    plan.problems.append(f"{name} already has these keys as {same[0]}: use that name in the file")
+                    continue
                 plan.structure.append(_Step(f"create index {what}", partial(_create, collection, index, spec),
                                             partial(collection.drop_index, index)))
                 continue

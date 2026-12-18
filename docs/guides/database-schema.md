@@ -65,6 +65,24 @@ The push syncs the rule. The *Rules* page shows the result, and a failed migrati
 
 ---
 
+## Take over a database that is already live
+
+The first sync of a database that already holds tables is refused, and changes nothing. That is the point: varTrack does not run `CREATE TABLE users` on a database that has a `users` table, and it does not guess which migrations the database already has.
+
+1. Write the migrations for the structure the database has, in a file, as if you were building it. Say what each one **leaves**: `leaves: {tables: [users], columns: [users.id, users.email]}`. The sink checks that against the live database, so a migration that does not describe it is found before anything is recorded.
+2. Merge the file. The sync is refused and says how many tables the database holds, and the **shape** to pin: `shape: "4f1c9a…"`.
+3. In `config.cue`, in a pull request an operator reviews, add `adopt` to the rule, naming the environment, the last migration the database already has, and that shape:
+
+   ```cue
+   adopt: {production: {through: "0002_create_orders", shape: "4f1c9a6e2b7d03a18c5e9f4b6d2a7c1e0b3f58a9d4c6e7120a3b5c8d9e1f2a4b"}}
+   ```
+
+4. The next sync records the migrations up to `through` as adopted, and runs the ones after it. From then on the database is an ordinary one, and `adopt` can be removed.
+
+The shape pins one database. If someone changes a column between the review and the sync, the sync is refused and says what the shape is now. See [Taking over a live database](../sinks/sql.md#taking-over-a-live-database).
+
+---
+
 ## Change the schema one release ahead
 
 varTrack does not make your application wait for its schema rule. The application must not need the new schema before it has been applied, and the old version of it must still work after. To rename a column, spread it over three releases:
@@ -73,7 +91,7 @@ varTrack does not make your application wait for its schema rule. The applicatio
 |---|---|---|
 | 1 (expand) | add the new column | writes both, reads the old one |
 | 2 | copy the old values to the new column | reads the new one |
-| 3 (contract) | drop the old column, with `destructive: true` | writes the new one only |
+| 3 (contract) | drop the old column, with `destructive: true` and `removes: {columns: [users.old_name]}` | writes the new one only |
 
 On a large table, copy in several migrations: one migration has to finish within `statement_timeout`.
 

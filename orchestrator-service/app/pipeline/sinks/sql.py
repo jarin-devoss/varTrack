@@ -28,9 +28,9 @@ import logging
 import re
 import ssl
 import time
-from collections.abc import Collection, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from app.pipeline.sinks import sql_shape, sql_text
@@ -97,6 +97,12 @@ class Migration:
     id: str
     sql: str
     transaction: bool = True
+    leaves: tuple[tuple[str, str], ...] = ()       # (kind, name) the step leaves behind
+    removes: tuple[tuple[str, str], ...] = ()      # (kind, name) a destructive step takes away
+
+    def said(self) -> list[tuple[str, str, bool]]:
+        """(kind, name, whether it is there when the step is done)."""
+        return [(k, n, True) for k, n in self.leaves] + [(k, n, False) for k, n in self.removes]
 
     @property
     def sha256(self) -> str:
@@ -109,6 +115,32 @@ def _bool(value: Any, where: str) -> bool:
     if isinstance(value, str) and value.lower() in ("true", "false"):
         return value.lower() == "true"
     raise SchemaFileError(f"{where} must be true or false")
+
+
+_OBJECT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*){0,2}$")
+
+
+def _objects(value: Any, where: str) -> tuple[tuple[str, str], ...]:
+    """The (kind, name) pairs of a leaves or removes block."""
+    if value is None:
+        return ()
+    if not isinstance(value, dict):
+        raise SchemaFileError(f"{where} must be a section naming {', '.join(sql_shape.OBJECT_KINDS)}")
+    unknown = sorted(str(k) for k in value if k not in sql_shape.OBJECT_KINDS)
+    if unknown:
+        raise SchemaFileError(f"{where}: unknown key {', '.join(unknown)} (known: {', '.join(sql_shape.OBJECT_KINDS)})")
+    out: list[tuple[str, str]] = []
+    for kind in sql_shape.OBJECT_KINDS:
+        names = value.get(kind) or []
+        if not isinstance(names, list):
+            raise SchemaFileError(f"{where}.{kind} must be a list of names")
+        for name in names:
+            if not isinstance(name, str) or not _OBJECT.match(name):
+                raise SchemaFileError(f"{where}.{kind}: {name!r} is not a name")
+            if kind in ("columns", "constraints") and "." not in name:
+                raise SchemaFileError(f"{where}.{kind}: {name} is written table.{sql_shape.word(kind)}")
+            out.append((kind, name))
+    return tuple(out)
 
 
 def parse(data: Any) -> list[Migration]:
@@ -129,15 +161,18 @@ def parse(data: Any) -> list[Migration]:
             raise SchemaFileError(f"{where}: a migration is named like 0001_add_users")
         if not isinstance(block, dict):
             raise SchemaFileError(f"{where} must be a section with sql")
-        unknown = sorted(str(k) for k in block if k not in ("sql", "transaction", "destructive"))
+        unknown = sorted(str(k) for k in block if k not in ("sql", "transaction", "destructive", "leaves", "removes"))
         if unknown:
-            raise SchemaFileError(f"{where}: unknown key {', '.join(unknown)} (known: sql, transaction, destructive)")
+            raise SchemaFileError(f"{where}: unknown key {', '.join(unknown)} "
+                                  f"(known: sql, transaction, destructive, leaves, removes)")
         sql = block.get("sql")
         if not isinstance(sql, str) or not sql.strip():
             raise SchemaFileError(f"{where}.sql is required")
         # destructive is the reviewer's word that the SQL may drop something; the file's CUE schema enforces it.
         _bool(block.get("destructive", False), f"{where}.destructive")
-        out.append(Migration(str(name), sql, _bool(block.get("transaction", True), f"{where}.transaction")))
+        out.append(Migration(str(name), sql, _bool(block.get("transaction", True), f"{where}.transaction"),
+                             _objects(block.get("leaves"), f"{where}.leaves"),
+                             _objects(block.get("removes"), f"{where}.removes")))
     return out
 
 
@@ -168,6 +203,13 @@ class _Plan:
     problems: list[str]
     reports: list[str]
     unchanged: int
+    adopt: list[Migration] = field(default_factory=list)       # what the rule says a live database already has
+    found: dict[str, str] = field(default_factory=dict)        # {step: what is already there}, for the dry run
+    first_run: bool = False                                    # no migration is recorded yet
+
+
+class _CheckFailed(Exception):
+    """What a step names that it leaves or removes is not as it says."""
 
 
 # ── The two engines ───────────────────────────────────────────────────────────
@@ -243,14 +285,14 @@ class _Engine:
         return {r[0]: {"sha256": r[1], "sql": r[2], "file": r[3]} for r in found}
 
     def record(self, row: tuple) -> None:
-        """id, sha256, sql_text, commit_sha, duration_ms, rule, file."""
-        self.execute(f"INSERT INTO {self.qualified()} (id, sha256, sql_text, commit_sha, duration_ms, rule, file) "
-                     f"VALUES (%s, %s, %s, %s, %s, %s, %s)", row)
+        """id, sha256, sql_text, commit_sha, duration_ms, rule, file, how."""
+        self.execute(f"INSERT INTO {self.qualified()} (id, sha256, sql_text, commit_sha, duration_ms, rule, file, how) "
+                     f"VALUES (%s, %s, %s, %s, %s, %s, %s, %s)", row)
 
     def keep_fingerprint(self, shape: dict, commit: str, rule: str) -> None:
         """The shape as canonical JSON, in the row's sql_text; sha256 is the hash of that text."""
         self.execute(f"DELETE FROM {self.qualified()} WHERE id = %s", (_FINGERPRINT,))
-        self.record((_FINGERPRINT, sql_shape.digest(shape), sql_shape.canonical(shape), commit, 0, rule, ""))
+        self.record((_FINGERPRINT, sql_shape.digest(shape), sql_shape.canonical(shape), commit, 0, rule, "", "ran"))
 
     def shape(self) -> dict:
         """The base tables, columns, indexes and constraints, without the history table's."""
@@ -276,6 +318,10 @@ class _Engine:
                     else:
                         shape["constraints"][f"{row[0]}.{row[1]}"] = {"table": str(row[0]), "def": str(row[2])}
         return shape
+
+    def views(self) -> set[str]:
+        """The names of the views (and of Postgres's materialized views), as the shape names a table."""
+        return {str(r[0]) for r in self.rows(*self.view_query())}
 
     def upgrade_history(self) -> None:
         """Give a history table an older release made the columns this one reads and writes."""
@@ -314,12 +360,20 @@ class _Engine:
         default). Indexes: (table, name, definition, valid). Constraints: (table, name, definition)."""
         raise NotImplementedError
 
+    def view_query(self) -> tuple[str, tuple]:
+        raise NotImplementedError
+
+    def already_there(self, exc: BaseException) -> bool:
+        """Whether *exc* is the server saying the table it was asked to create exists."""
+        return False
+
     @contextmanager
     def locked(self) -> Iterator[None]:
         raise NotImplementedError
 
-    def apply(self, migration: Migration, row: Any) -> None:
-        """Run *migration* and record row()."""
+    def apply(self, migration: Migration, row: Any, check: Optional[Callable[[], None]] = None) -> None:
+        """Run *migration*, then check() what it left, then record row(): a step that fails its check is not recorded
+        (on Postgres in a transaction, it is not there at all)."""
         raise NotImplementedError
 
     def failure(self, exc: Exception, elapsed: float) -> tuple[type[Exception], str]:
@@ -412,13 +466,27 @@ class _Postgres(_Engine):
             except Exception:
                 self.close()
 
-    def apply(self, migration: Migration, row: Any) -> None:
+    def view_query(self) -> tuple[str, tuple]:
+        return ("/* vartrack: views */ SELECT CASE WHEN n.nspname = %s THEN t.relname "
+                "ELSE n.nspname || '.' || t.relname END FROM pg_class t JOIN pg_namespace n ON n.oid = t.relnamespace "
+                "WHERE t.relkind IN ('v', 'm') AND n.nspname NOT IN ('pg_catalog', 'information_schema') "
+                "AND n.nspname !~ '^pg_' AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = "
+                "'pg_class'::regclass AND d.objid = t.oid AND d.deptype = 'e')", (self.schema,))
+
+    def already_there(self, exc: BaseException) -> bool:
+        return getattr(exc, "sqlstate", None) == "42P07"
+
+    def apply(self, migration: Migration, row: Any, check: Optional[Callable[[], None]] = None) -> None:
         if migration.transaction:
             with self.conn.transaction():
                 self.execute(migration.sql)
+                if check:
+                    check()
                 self.record(row())
         else:
             self.execute(migration.sql)
+            if check:
+                check()
             self.record(row())
 
     def failure(self, exc: Exception, elapsed: float) -> tuple[type[Exception], str]:
@@ -521,12 +589,21 @@ class _MySql(_Engine):
             except Exception:
                 self.close()
 
-    def apply(self, migration: Migration, row: Any) -> None:
+    def view_query(self) -> tuple[str, tuple]:
+        return "/* vartrack: views */ SELECT table_name FROM information_schema.views WHERE table_schema = %s", \
+            (self.database,)
+
+    def already_there(self, exc: BaseException) -> bool:
+        return bool(exc.args) and exc.args[0] == 1050
+
+    def apply(self, migration: Migration, row: Any, check: Optional[Callable[[], None]] = None) -> None:
         # One statement. A change of data commits with its row; a schema statement commits by itself, before it.
         self.running = self.conn.thread_id()         # kept: the connection may be gone when it is needed
         self.conn.begin()
         try:
             self.execute(migration.sql)
+            if check:
+                check()
             self.record(row())
             self.conn.commit()
         except Exception:
@@ -601,11 +678,17 @@ class SqlSink(BaseSink):
 
     # ── What a sync would do ─────────────────────────────────────────────────
 
-    def _build(self, db: _Engine, migrations: list[Migration], file_path: str) -> _Plan:
+    def _build(self, db: _Engine, migrations: list[Migration], file_path: str, env: str) -> _Plan:
+        had_history = db.has_history()
         records = db.records()
         plan = _Plan([], [], [], 0)
+        taken = {name for name in records if name != _FINGERPRINT}
+        plan.first_run = not taken
+        adopted = self._adoption(db, migrations, env, had_history, taken, plan)
         for migration in migrations:
             record = records.get(migration.id)
+            if migration in adopted:
+                continue
             if record is None:
                 why = problem_of(migration, db.name)
                 if why:
@@ -621,10 +704,107 @@ class SqlSink(BaseSink):
         for name, record in sorted(records.items()):
             if record["file"] == file_path and name not in here:
                 plan.reports.append(f"migration {name} was removed from Git, and stays applied")
+        self._foresee(db, plan)
         by_hand = self._changed_by_hand(db, records)
         if by_hand:
             plan.reports.append(_CHANGED_BY_HAND + sql_shape.summary(by_hand))
         return plan
+
+    def _adoption(self, db: _Engine, migrations: list[Migration], env: str, had_history: bool, taken: set[str],
+                  plan: _Plan) -> list[Migration]:
+        """The migrations a live database already has, from the rule's adopt for *env*; [] when there is nothing to
+        adopt. A database that holds tables and no varTrack history is refused until the rule names them."""
+        wanted = (self._rule.get("adopt") or {}).get(env)
+        if taken:
+            if wanted:
+                plan.reports.append("adopt is done: it can be removed from the rule")
+            return []
+        if not wanted and (had_history or not self._fingerprints):
+            return []
+        shape = db.shape()
+        if not wanted:
+            count = len(shape["tables"])
+            if count:
+                plan.problems.append(
+                    f"the database {db.database} already holds {count} table{'s' if count != 1 else ''} and no "
+                    f"varTrack history: to take it over, add to the rule in config.cue adopt: {{{env}: "
+                    f'{{through: "<the last migration it already has>", shape: "{sql_shape.digest(shape)}"}}}}')
+            return []
+        live = sql_shape.digest(shape)
+        if live != wanted.get("shape"):
+            plan.problems.append(f"the database {db.database} changed since adopt was written: its shape is now {live}")
+            return []
+        ids = [m.id for m in migrations]
+        if wanted.get("through") not in ids:
+            plan.problems.append(f"adopt names {wanted.get('through')} for {env}, which is not a migration of the file")
+            return []
+        adopted = migrations[:ids.index(wanted["through"]) + 1]
+        views = db.views() if any(k == "views" for m in adopted for k, _n, _w in m.said()) else set()
+        for migration in adopted:
+            for kind, name, there in migration.said():
+                if (sql_shape.find(shape, views, kind, name) is not None) != there:
+                    plan.problems.append(f"migration {migration.id} is adopted, and {sql_shape.word(kind)} {name} is "
+                                         f"{'not there' if there else 'still there'}")
+        plan.adopt = adopted
+        return adopted
+
+    def _foresee(self, db: _Engine, plan: _Plan) -> None:
+        """For the dry run and the refusal: what each step that names what it leaves finds in the database now. Only
+        the first step can be known; what an earlier one changes is not."""
+        for migration in plan.pending:
+            if not migration.said():
+                continue
+            try:
+                found = self._judge(db, migration)
+            except _CheckFailed as exc:
+                plan.problems.append(f"migration {migration.id} is {exc}")
+                return
+            if found is None:
+                return
+            plan.found[migration.id] = found
+
+    def _judge(self, db: _Engine, migration: Migration) -> Optional[str]:
+        """None when the step has to run; what is already there when it was done (by hand, or by another tool)."""
+        items = migration.said()
+        if not items:
+            return None
+        shape = db.shape()
+        views = db.views() if any(kind == "views" for kind, _n, _w in items) else set()
+        states = []
+        for kind, name, there in items:
+            entry = sql_shape.find(shape, views, kind, name)
+            if kind == "indexes" and entry is not None and entry.get("valid") is False:
+                raise _CheckFailed(f"half done: index {name} is there and not valid: drop it by hand, then sync again")
+            states.append((kind, name, there, (entry is not None) == there))
+        if not any(done for *_x, done in states):
+            return None
+        if all(done for *_x, done in states):
+            return ", ".join(f"{sql_shape.word(kind)} {name} is already {'there' if there else 'gone'}"
+                             for kind, name, there, _done in states)
+        said = ", ".join(f"{sql_shape.word(kind)} {name} is {'there' if is_there else 'not there'}"
+                         for kind, name, there, done in states for is_there in [there == done])
+        raise _CheckFailed(f"half done: {said}: finish it by hand, or split it")
+
+    def _checker(self, db: _Engine, migration: Migration) -> Optional[Callable[[], None]]:
+        """What the step must have left when it ran, checked before it is recorded."""
+        items = migration.said()
+        if not items:
+            return None
+
+        def check() -> None:
+            shape = db.shape()
+            views = db.views() if any(kind == "views" for kind, _n, _w in items) else set()
+            for kind, name, there in items:
+                entry = sql_shape.find(shape, views, kind, name)
+                word = sql_shape.word(kind)
+                if there and entry is None:
+                    raise _CheckFailed(f"{word} {name} is not there after it ran")
+                if not there and entry is not None:
+                    raise _CheckFailed(f"{word} {name} is still there after it ran")
+                if there and kind == "indexes" and entry is not None and entry.get("valid") is False:
+                    raise _CheckFailed(f"index {name} is not valid after it ran")
+
+        return check
 
     def _changed_by_hand(self, db: _Engine, records: dict[str, dict]) -> list[tuple[str, str]]:
         """What is in the database and was not left by the last sync, one (name, why) for each object."""
@@ -640,9 +820,19 @@ class SqlSink(BaseSink):
         migrations = parse(data)
         db = self._for(env)
         db.connect()
-        plan = self._build(db, migrations, file_path)
-        return {"plan": [f"apply migration {m.id}" for m in plan.pending], "problems": plan.problems,
-                "reports": plan.reports, "unchanged": plan.unchanged}
+        plan = self._build(db, migrations, file_path, env)
+        lines = []
+        if plan.adopt:
+            lines.append(self._adopt_line("adopt", plan.adopt))
+        lines += [f"record migration {m.id} as found" if m.id in plan.found else f"apply migration {m.id}"
+                  for m in plan.pending]
+        return {"plan": lines, "problems": plan.problems, "reports": plan.reports, "unchanged": plan.unchanged}
+
+    @staticmethod
+    def _adopt_line(verb: str, migrations: list[Migration]) -> str:
+        if len(migrations) == 1:
+            return f"{verb} migration {migrations[0].id}"
+        return f"{verb} migrations {migrations[0].id} to {migrations[-1].id}"
 
     # ── Sync ─────────────────────────────────────────────────────────────────
 
@@ -654,6 +844,9 @@ class SqlSink(BaseSink):
         db = self._for(env)
         db.connect()
         applied: list[str] = []
+        handled: list[str] = []                 # applied, or found
+        kept_found = False                      # a step found done is what the database is now, as one run is
+        notes: list[str] = []
         plan: Optional[_Plan] = None
         started = time.monotonic()
         kind: Optional[type[Exception]] = None
@@ -661,29 +854,47 @@ class SqlSink(BaseSink):
         try:
             db.session()
             with db.locked():
-                db.create_history()
-                plan = self._build(db, migrations, file_path)
+                plan = self._build(db, migrations, file_path, env)
                 if plan.problems:
                     raise SqlSyncError("; ".join(plan.problems))
+                db.create_history()
+                for migration in plan.adopt:
+                    db.record(partial_row(migration, commit_sha, time.monotonic(), rule, file_path, "adopted")())
+                if plan.adopt:
+                    notes.append(self._adopt_line("adopted", plan.adopt))
+                    logger.info("sql: %s adopted", self._adopt_line("", plan.adopt).strip())
                 for migration in plan.pending:
                     started = time.monotonic()
                     db.session()
-                    db.apply(migration, partial_row(migration, commit_sha, started, rule, file_path))
-                    applied.append(migration.id)
-                    logger.info("sql: migration %s applied", migration.id)
+                    found = self._judge(db, migration)
+                    if found is not None:
+                        db.record(partial_row(migration, commit_sha, started, rule, file_path, "found")())
+                        kept_found = True
+                        notes.append(f"found migration {migration.id}: {found}")
+                    else:
+                        db.apply(migration, partial_row(migration, commit_sha, started, rule, file_path),
+                                 self._checker(db, migration))
+                        applied.append(migration.id)
+                        notes.append(f"applied migration {migration.id}")
+                        logger.info("sql: migration %s applied", migration.id)
+                    handled.append(migration.id)
                 # Kept after a sync that changed something, so that one that changes nothing keeps reporting.
-                if self._fingerprints and (applied or self._unkept(db.records())):
+                if self._fingerprints and (applied or kept_found or self._unkept(db.records())):
                     db.keep_fingerprint(db.shape(), commit_sha, rule)
         except (SqlSyncError, SqlBusy, SqlUnreachable):
             raise
+        except _CheckFailed as exc:
+            kind, why = SqlSyncError, str(exc)
         except Exception as exc:
             kind, why = db.failure(exc, time.monotonic() - started)
+            if plan is not None and plan.first_run and not handled and not plan.adopt and db.already_there(exc):
+                why += ": this database already has it: if it is live, take it over with adopt"
         if kind is not None:
-            raise kind(self._stopped(why, plan, applied))
+            raise kind(self._stopped(why, plan, handled))
 
         assert plan is not None          # no failure, so the sync got as far as reading the history
-        said = [f"applied migration {name}" for name in applied] + plan.reports
-        return {"written": len(applied), "unchanged": plan.unchanged, "strategy": STRATEGY, "note": "; ".join(said)}
+        return {"written": len(applied), "unchanged": plan.unchanged, "strategy": STRATEGY,
+                "note": "; ".join(notes + plan.reports)}
 
     @staticmethod
     def _unkept(records: dict[str, dict]) -> bool:
@@ -730,10 +941,11 @@ class SqlSink(BaseSink):
             db.close()
 
 
-def partial_row(migration: Migration, commit: str, started: float, rule: str, file_path: str):
-    """The history row of *migration*, made after it ran so that it says how long that took."""
+def partial_row(migration: Migration, commit: str, started: float, rule: str, file_path: str, how: str = "ran"):
+    """The history row of *migration*, made after it ran so that it says how long that took. A row for a step that was
+    adopted or found took no time."""
     def row() -> tuple:
-        return (migration.id, migration.sha256, migration.sql, commit,
-                int((time.monotonic() - started) * 1000), rule, file_path)
+        took = 0 if how != "ran" else int((time.monotonic() - started) * 1000)
+        return (migration.id, migration.sha256, migration.sql, commit, took, rule, file_path, how)
 
     return row

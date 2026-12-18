@@ -9,6 +9,7 @@ import ssl
 import sys
 from contextlib import contextmanager
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import yaml
@@ -52,8 +53,8 @@ class FakeDatabase:
         self.said: list[str] = []                   # every statement, and BEGIN / COMMIT / ROLLBACK
         self.fail: dict[str, Exception] = {}        # {part of a statement: what it raises}
         self.shape = sql_shape.empty()              # what the tables are: the shape a sync keeps
-        self.shape["tables"]["users"] = {}
-        self.shape["columns"]["users.id"] = {"type": "int", "null": False, "default": None}
+        self.views: set[str] = set()
+        self.effects: dict[str, Any] = {}           # {part of a statement: what it does to the shape}
         self.history_columns = {"id", "sha256", "sql_text", "commit_sha", "applied_at", "duration_ms", "rule", "file",
                                 "how", "seen_sha256"}
         self.lock_free = True
@@ -111,6 +112,8 @@ class FakeCursor:
             self._answer([(1 if db.lock_free else 0,)])
         elif "RELEASE_LOCK" in query:
             self._answer([(1,)])
+        elif "vartrack: views" in query:
+            self._answer([(name,) for name in sorted(db.views)])
         elif "vartrack: " in query:
             self._answer(db.shape_rows(query.split("vartrack: ")[1].split(" */")[0]))
         elif query.startswith("SELECT column_name FROM information_schema.columns"):
@@ -130,6 +133,9 @@ class FakeCursor:
             db.history.pop(args[0], None)
         else:
             db.ran.append(query.strip())
+            for part, effect in db.effects.items():
+                if part in query:
+                    effect(db)
 
 
 class FakeConnection:
@@ -363,7 +369,9 @@ def test_the_drift_names_each_object_and_says_what_happened_to_it(database, engi
 
 
 def test_a_table_added_or_dropped_by_hand_is_one_pair_and_not_one_for_each_column(database):
-    _sync(_sink())
+    database.effects["CREATE TABLE users"] = lambda db: (db.shape["tables"].update(users={}),
+                                                         db.shape["columns"].update({"users.id": _column()}))
+    _sync(_sink(), {"migrations": {"0001_a": {"sql": "CREATE TABLE users (id int)"}}})
     database.shape["tables"]["audit"] = {}
     database.shape["columns"]["audit.id"] = _column()
     database.shape["columns"]["audit.at"] = _column("timestamp")
@@ -663,3 +671,235 @@ def test_drift_and_the_dry_run_ask_the_environments_own_database(server):
     assert sorted(server) == ["orders_production", "orders_staging"]
     assert sink.read_values(["migrations.0001_init.sql"], "sql", "production") == {}
     assert "migrations.0001_init.sql" in sink.read_values(["migrations.0001_init.sql"], "sql", "staging")
+
+
+# ── What a migration leaves, and what it removes ─────────────────────────────
+
+def _index(table="users", valid=True):
+    return {"table": table, "def": "CREATE INDEX ...", "valid": valid}
+
+
+def _makes_the_index(valid=True, name="users_phone"):
+    return lambda db: db.shape["indexes"].update({name: _index(valid=valid)})
+
+
+PHONE_INDEX = {"migrations": {"0001_a": {"sql": "CREATE INDEX users_phone ON users (phone)",
+                                         "leaves": {"indexes": ["users_phone"]}}}}
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_step_that_leaves_what_it_says_is_recorded_as_run(database, engine):
+    database.effects["CREATE INDEX"] = _makes_the_index()
+    result = _sync(_sink(engine), PHONE_INDEX)
+    assert result["written"] == 1 and result["note"] == "applied migration 0001_a"
+    assert database.history["0001_a"][7] == "ran"
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_step_already_done_by_hand_is_found_and_not_run(database, engine):
+    database.shape["indexes"]["users_phone"] = _index()
+    result = _sync(_sink(engine), PHONE_INDEX)
+    assert database.ran == [] and result["written"] == 0
+    assert result["note"] == "found migration 0001_a: index users_phone is already there"
+    row = database.history["0001_a"]
+    assert row[7] == "found" and row[4] == 0 and row[2] == PHONE_INDEX["migrations"]["0001_a"]["sql"]
+    assert _sync(_sink(engine), PHONE_INDEX)["note"] == ""          # and it stays recorded
+
+
+def test_what_a_found_step_names_is_the_database_now_and_not_a_change_by_hand(database):
+    _sync(_sink(), {"migrations": {"0001_a": {"sql": "SELECT 1"}}})
+    database.shape["indexes"]["users_phone"] = _index()                  # made by hand, then written into the file
+    result = _sync(_sink(), {"migrations": {"0001_a": {"sql": "SELECT 1"},
+                                            "0002_phone_index": PHONE_INDEX["migrations"]["0001_a"]}})
+    assert result["note"].startswith("found migration 0002_phone_index")
+    assert _sink().unmanaged("production") == []
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_step_half_done_fails_the_file_and_records_nothing(database, engine):
+    database.shape["columns"]["users.first_name"] = _column("text")
+    engine_sink = _ruled(engine, schema_fingerprint=False)
+    data = {"migrations": {"0001_a": {"sql": "ALTER TABLE users ADD COLUMN first_name text, ADD COLUMN last_name text",
+                                      "leaves": {"columns": ["users.first_name", "users.last_name"]}}}}
+    with pytest.raises(SqlSyncError) as failure:
+        _sync(engine_sink, data)
+    assert str(failure.value) == ("migration 0001_a is half done: column users.first_name is there, "
+                                  "column users.last_name is not there: finish it by hand, or split it")
+    assert database.ran == [] and "0001_a" not in (database.history or {})
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_step_that_leaves_nothing_fails_and_is_not_recorded(database, engine):
+    with pytest.raises(SqlSyncError) as failure:
+        _sync(_sink(engine), PHONE_INDEX)
+    assert str(failure.value).startswith("applied 0 of 1, failed at 0001_a: index users_phone is not there after it ran")
+    assert "0001_a" not in database.history
+    if engine == "postgres":
+        assert "ROLLBACK" in database.said                          # the step is not there at all
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_an_index_that_is_not_valid_is_not_a_step_done(database, engine):
+    database.effects["CREATE INDEX"] = _makes_the_index(valid=False)
+    with pytest.raises(SqlSyncError, match="index users_phone is not valid after it ran"):
+        _sync(_sink(engine), PHONE_INDEX)
+    database.shape["indexes"]["users_phone"] = _index(valid=False)
+    database.effects.clear()
+    with pytest.raises(SqlSyncError, match="half done: index users_phone is there and not valid"):
+        _sync(_sink(engine), PHONE_INDEX)
+
+
+DROP = {"migrations": {"0001_a": {"sql": "DROP TABLE legacy", "destructive": True,
+                                  "removes": {"tables": ["legacy"], "columns": ["legacy.id"]}}}}
+
+
+def _has_legacy(database):
+    database.shape["tables"]["legacy"] = {}
+    database.shape["columns"]["legacy.id"] = _column()
+
+
+def _drops_legacy(db):
+    db.shape["tables"].pop("legacy")
+    db.shape["columns"].pop("legacy.id")
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_step_that_removes_what_it_says_is_run_and_one_that_has_nothing_to_remove_is_found(database, engine):
+    _has_legacy(database)
+    database.effects["DROP TABLE"] = _drops_legacy
+    assert _sync(_ruled(engine, schema_fingerprint=False), DROP)["note"] == "applied migration 0001_a"
+    database.history.clear()
+    result = _sync(_ruled(engine, schema_fingerprint=False), DROP)
+    assert result["written"] == 0
+    assert result["note"] == "found migration 0001_a: table legacy is already gone, column legacy.id is already gone"
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_step_that_leaves_what_it_removes_fails(database, engine):
+    _has_legacy(database)
+    with pytest.raises(SqlSyncError, match="table legacy is still there after it ran"):
+        _sync(_ruled(engine, schema_fingerprint=False), DROP)
+    assert "0001_a" not in database.history
+
+
+@pytest.mark.parametrize("data, why", [
+    ({"migrations": {"0001_a": {"sql": "x", "leaves": {"functions": ["f"]}}}}, "unknown key functions"),
+    ({"migrations": {"0001_a": {"sql": "x", "leaves": {"columns": ["phone"]}}}}, "columns: phone is written table.column"),
+    ({"migrations": {"0001_a": {"sql": "x", "removes": {"tables": ["Users;"]}}}}, "is not a name"),
+    ({"migrations": {"0001_a": {"sql": "x", "leaves": ["users_phone"]}}}, "must be a section"),
+    ({"migrations": {"0001_a": {"sql": "x", "leaves": {"indexes": "users_phone"}}}}, "must be a list of names"),
+])
+def test_a_leaves_or_removes_block_that_is_not_a_list_of_names_is_refused(data, why):
+    with pytest.raises(SchemaFileError, match=why):
+        parse(data)
+
+
+def test_the_dry_run_says_which_steps_are_found_and_which_run(database):
+    database.shape["indexes"]["users_phone"] = _index()
+    data = {"migrations": {**PHONE_INDEX["migrations"], "0002_b": {"sql": "SELECT 2"}}}
+    plan = _sink().plan(data, "production", FILE)
+    assert plan["plan"] == ["record migration 0001_a as found", "apply migration 0002_b"] and plan["problems"] == []
+    database.shape["columns"]["users.first_name"] = _column()
+    half = {"migrations": {"0001_a": {"sql": "x", "leaves": {"columns": ["users.first_name", "users.last_name"]}}}}
+    assert "migration 0001_a is half done" in _sink().plan(half, "production", FILE)["problems"][0]
+    assert database.ran == [] and database.history is None
+
+
+# ── Taking over a live database ──────────────────────────────────────────────
+
+LIVE = {"migrations": {
+    "0001_init": {"sql": "CREATE TABLE users (id int)", "leaves": {"tables": ["users"], "columns": ["users.id"]}},
+    "0002_orders": {"sql": "CREATE TABLE orders (id int)", "leaves": {"tables": ["orders"]}},
+    "0003_phone": {"sql": "ALTER TABLE users ADD COLUMN phone int", "leaves": {"columns": ["users.phone"]}},
+}}
+
+
+def _live(database):
+    database.shape["tables"].update(users={}, orders={})
+    database.shape["columns"].update({"users.id": _column(), "orders.id": _column()})
+
+
+def _ruled(engine="postgres", adopt=None, **settings):
+    rule = {"platform": "gh", "datasource": "sql"}
+    if adopt is not None:
+        rule["adopt"] = adopt
+    return SqlSink(settings=_settings(engine, **settings), rule_config=rule)
+
+
+def _adopt(database, through="0002_orders"):
+    return {"production": {"through": through, "shape": sql_shape.digest(database.shape)}}
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_database_with_tables_and_no_history_is_refused_with_the_shape_to_adopt(database, engine):
+    _live(database)
+    with pytest.raises(SqlSyncError) as failure:
+        _sync(_ruled(engine), LIVE)
+    shape = sql_shape.digest(database.shape)
+    assert str(failure.value) == (
+        f"the database shop already holds 2 tables and no varTrack history: to take it over, add to the rule in "
+        f'config.cue adopt: {{production: {{through: "<the last migration it already has>", shape: "{shape}"}}}}')
+    assert database.history is None and database.ran == []              # nothing was changed, not even a table
+    assert _ruled(engine).plan(LIVE, "production", FILE)["problems"] == [str(failure.value)]
+
+
+def test_an_empty_database_and_a_database_the_fingerprint_does_not_claim_are_not_refused(database):
+    _sync(_sink(), {"migrations": {"0001_a": {"sql": "SELECT 1"}}})
+    database.history = None
+    _live(database)
+    assert _sync(_ruled(schema_fingerprint=False), {"migrations": {"0001_a": {"sql": "SELECT 1"}}})["written"] == 1
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_the_migrations_up_to_through_are_recorded_as_adopted_and_the_rest_run(database, engine):
+    _live(database)
+    database.effects["ADD COLUMN phone"] = lambda db: db.shape["columns"].update({"users.phone": _column()})
+    sink = _ruled(engine, _adopt(database))
+    assert sink.plan(LIVE, "production", FILE)["plan"] == ["adopt migrations 0001_init to 0002_orders",
+                                                           "apply migration 0003_phone"]
+    result = _sync(sink, LIVE)
+    assert result["written"] == 1 and result["note"] == ("adopted migrations 0001_init to 0002_orders; "
+                                                         "applied migration 0003_phone")
+    assert [(k, v[7], v[4]) for k, v in database.history.items() if k != "_fingerprint"] == [
+        ("0001_init", "adopted", 0), ("0002_orders", "adopted", 0), ("0003_phone", "ran", database.history["0003_phone"][4])]
+    assert database.ran == ["ALTER TABLE users ADD COLUMN phone int"]
+    assert _sink(engine).unmanaged("production") == []
+
+
+def test_adopt_does_nothing_once_there_is_history(database):
+    _live(database)
+    database.effects["ADD COLUMN phone"] = lambda db: db.shape["columns"].update({"users.phone": _column()})
+    sink = _ruled(adopt=_adopt(database))
+    _sync(sink, LIVE)
+    again = _ruled(adopt=_adopt(database))
+    assert again.plan(LIVE, "production", FILE)["reports"] == ["adopt is done: it can be removed from the rule"]
+    assert _sync(again, LIVE)["note"] == "adopt is done: it can be removed from the rule"
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_database_that_changed_since_adopt_was_written_is_refused_with_its_shape_now(database, engine):
+    _live(database)
+    adopt = _adopt(database)
+    database.shape["columns"]["users.by_hand"] = _column()
+    with pytest.raises(SqlSyncError, match="the database shop changed since adopt was written: its shape is now "
+                                           + sql_shape.digest(database.shape)):
+        _sync(_ruled(engine, adopt), LIVE)
+    assert database.history is None and database.ran == []
+
+
+def test_through_must_be_a_migration_of_the_file_and_what_it_leaves_must_be_there(database):
+    _live(database)
+    with pytest.raises(SqlSyncError, match="adopt names 0009_x for production, which is not a migration of the file"):
+        _sync(_ruled(adopt=_adopt(database, "0009_x")), LIVE)
+    del database.shape["tables"]["orders"]
+    with pytest.raises(SqlSyncError, match="migration 0002_orders is adopted, and table orders is not there"):
+        _sync(_ruled(adopt=_adopt(database)), LIVE)
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_first_migration_that_finds_its_table_says_the_database_is_live_when_nothing_claims_it(database, engine):
+    code = {"sqlstate": "42P07"} if engine == "postgres" else {}
+    error = DriverError("relation users already exists", **code) if engine == "postgres" else DriverError(1050, "x")
+    database.fail["CREATE TABLE users"] = error
+    with pytest.raises(SqlSyncError, match="this database already has it: if it is live, take it over with adopt"):
+        _sync(_ruled(engine, schema_fingerprint=False), LIVE)

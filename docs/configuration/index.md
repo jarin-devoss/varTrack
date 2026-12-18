@@ -83,6 +83,7 @@ what, so a lower layer cannot change them. In `bundle.json` they are dropped wit
 in `vartrack.json` they are ignored and logged.
 
 <!-- rule-options:admin-only -->
+- [`adopt`](rule-options.md#adopt)
 - [`exclude_repositories`](rule-options.md#exclude_repositories)
 - [`force`](rule-options.md#force)
 - [`overrides`](rule-options.md#overrides)

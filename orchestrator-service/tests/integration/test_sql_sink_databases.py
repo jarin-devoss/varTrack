@@ -70,9 +70,9 @@ class Server:
         return {"engine": self.engine, "host": self.login["host"], "port": self.login["port"],
                 "database": self.name, "username": self.login["user"], "password": self.login["password"], **more}
 
-    def sink(self, **more) -> SqlSink:
+    def sink(self, rule: dict | None = None, **more) -> SqlSink:
         return SqlSink(settings=Settings.of("sql", **self.settings(**more)),
-                       rule_config={"platform": "gh", "datasource": "sql"})
+                       rule_config={"platform": "gh", "datasource": "sql", **(rule or {})})
 
     def running(self, part: str) -> int:
         """How many sessions of the test's database are running a statement holding *part*."""
@@ -323,7 +323,7 @@ def test_a_worker_killed_in_the_middle_of_a_migration_leaves_it_to_run_once(serv
         from app.pipeline.sinks.sql import SqlSink
 
         data = {{"migrations": {migrations!r}}}
-        sink = SqlSink(settings=Settings.of("sql", **{json.loads(json.dumps(server.settings()))!r}))
+        sink = SqlSink(settings=Settings.of("sql", **{json.loads(json.dumps(server.settings(schema_fingerprint=False)))!r}))
         sink.write(flat_data=transformer._flatten(data), data=data, sync_mode=None, datasource="sql",
                    env="production", repo="acme/shop", branch="main", commit_sha="a" * 40, file_path={FILE!r})
     """)
@@ -342,11 +342,11 @@ def test_a_worker_killed_in_the_middle_of_a_migration_leaves_it_to_run_once(serv
     deadline = time.monotonic() + 30
     while True:
         try:
-            _sync(server.sink(lock_timeout=1), migrations)
+            _sync(server.sink(lock_timeout=1, schema_fingerprint=False), migrations)
             break
         except SqlBusy:
             assert time.monotonic() < deadline
-    assert _sync(server.sink(), migrations)["written"] == 0
+    assert _sync(server.sink(schema_fingerprint=False), migrations)["written"] == 0
     assert server.query("SELECT count(*) FROM marks")[0][0] == 1
     assert server.query("SELECT count(*) FROM vartrack_schema_history WHERE id = '0001_mark'")[0][0] == 1
 
@@ -389,3 +389,106 @@ def test_one_rule_changes_a_database_for_each_environment(server):
         for name in names.values():
             force = " WITH (FORCE)" if server.engine == "postgres" else ""
             server.query(f"DROP DATABASE {name}{force}", on=server.admin)
+
+
+# ── What a step leaves, and a database that is already live ──────────────────
+
+OLD = {"0001_init": {**USERS, "leaves": {"tables": ["users"], "columns": ["users.id", "users.email"]}},
+       "0002_orders": {"sql": "CREATE TABLE orders (id int PRIMARY KEY, user_id int)",
+                       "leaves": {"tables": ["orders"]}},
+       "0003_phone": {**PHONE, "leaves": {"columns": ["users.phone"]}}}
+
+
+def _built_by_hand(server) -> None:
+    server.query(USERS["sql"])
+    server.query("CREATE TABLE orders (id int PRIMARY KEY, user_id int)")
+
+
+def _rows(server) -> dict:
+    return {r[0]: r[1] for r in server.query("SELECT id, how FROM vartrack_schema_history WHERE id <> '_fingerprint'")}
+
+
+def test_a_database_built_by_hand_is_refused_with_its_shape_and_then_taken_over(server):
+    _built_by_hand(server)
+    with pytest.raises(SqlSyncError, match="already holds 2 tables and no varTrack history") as refused:
+        _sync(server.sink(), OLD)
+    assert "vartrack_schema_history" not in server.tables()                  # nothing was changed
+    import re
+    shape = re.search(r'shape: "([0-9a-f]{64})"', str(refused.value)).group(1)
+    adopt = {"adopt": {"production": {"through": "0002_orders", "shape": shape}}}
+
+    result = _sync(server.sink(adopt), OLD)
+    assert result["written"] == 1
+    assert result["note"] == "adopted migrations 0001_init to 0002_orders; applied migration 0003_phone"
+    assert _rows(server) == {"0001_init": "adopted", "0002_orders": "adopted", "0003_phone": "ran"}
+    assert "phone" in {r[0] for r in server.query(
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'users'")}
+    sink = server.sink(adopt)
+    assert sink.unmanaged("production") == []
+    assert sink.plan({"migrations": OLD}, "production", FILE)["reports"] == [
+        "adopt is done: it can be removed from the rule"]
+    sink.close()
+    assert _sync(server.sink(), OLD)["note"] == ""                           # and the rule no longer needs it
+
+
+def test_a_database_that_changed_after_adopt_was_written_is_refused(server):
+    _built_by_hand(server)
+    with pytest.raises(SqlSyncError) as refused:
+        _sync(server.sink(), OLD)
+    import re
+    shape = re.search(r'shape: "([0-9a-f]{64})"', str(refused.value)).group(1)
+    server.query("ALTER TABLE orders ADD COLUMN by_hand int")
+    with pytest.raises(SqlSyncError, match="changed since adopt was written: its shape is now [0-9a-f]{64}"):
+        _sync(server.sink({"adopt": {"production": {"through": "0002_orders", "shape": shape}}}), OLD)
+    assert "vartrack_schema_history" not in server.tables()
+
+
+def test_a_step_done_by_hand_is_found_and_one_half_done_stops_the_file(server):
+    _sync(server.sink(), {"0001_init": {**USERS, "leaves": {"tables": ["users"]}}})
+    server.query("ALTER TABLE users ADD COLUMN first_name varchar(20)")
+    split = {"sql": "ALTER TABLE users ADD COLUMN first_name varchar(20)",
+             "leaves": {"columns": ["users.first_name"]}}
+    result = _sync(server.sink(schema_fingerprint=False), {"0001_init": USERS, "0002_first": split})
+    assert result["note"] == "found migration 0002_first: column users.first_name is already there"
+    assert _rows(server)["0002_first"] == "found"
+
+    both = {"sql": "ALTER TABLE users ADD COLUMN a int", "leaves": {"columns": ["users.first_name", "users.a"]}}
+    with pytest.raises(SqlSyncError, match="migration 0003_both is half done: column users.first_name is there, "
+                                           "column users.a is not there"):
+        _sync(server.sink(schema_fingerprint=False), {"0001_init": USERS, "0002_first": split, "0003_both": both})
+
+
+def test_a_step_that_leaves_nothing_is_not_recorded_and_on_postgres_not_run_at_all(server):
+    _sync(server.sink(), {"0001_init": USERS})
+    lying = {"sql": "ALTER TABLE users ADD COLUMN phone varchar(32)", "leaves": {"columns": ["users.nickname"]}}
+    with pytest.raises(SqlSyncError, match="column users.nickname is not there after it ran"):
+        _sync(server.sink(), {"0001_init": USERS, "0002_lying": lying})
+    assert "0002_lying" not in _rows(server)
+    phone = server.query("SELECT count(*) FROM information_schema.columns WHERE table_name = 'users' "
+                         "AND column_name = 'phone'")[0][0]
+    assert phone == (0 if server.engine == "postgres" else 1)           # MySQL commits a schema statement by itself
+
+
+def test_a_step_that_removes_is_checked_before_and_after(server):
+    _sync(server.sink(), {"0001_init": USERS, "0002_orders": {"sql": "CREATE TABLE legacy (id int)"}})
+    drop = {"sql": "DROP TABLE legacy", "destructive": True, "removes": {"tables": ["legacy"]}}
+    result = _sync(server.sink(), {"0001_init": USERS, "0002_orders": {"sql": "CREATE TABLE legacy (id int)"},
+                                   "0003_drop": drop})
+    assert result["note"] == "applied migration 0003_drop"
+    assert "legacy" not in server.tables()
+
+
+def test_an_index_that_is_not_valid_is_half_done_and_a_valid_one_is_found(server):
+    if server.engine != "postgres":
+        pytest.skip("an invalid index is a Postgres thing")
+    _sync(server.sink(), {"0001_init": USERS})
+    server.query("INSERT INTO users (id, email) VALUES (1, 'a@x'), (2, 'a@x')")
+    with pytest.raises(Exception):
+        server.query("CREATE UNIQUE INDEX CONCURRENTLY users_email_once ON users (email)")
+    once = {"sql": "CREATE UNIQUE INDEX CONCURRENTLY users_email_once ON users (email)", "transaction": False,
+            "leaves": {"indexes": ["users_email_once"]}}
+    with pytest.raises(SqlSyncError, match="half done: index users_email_once is there and not valid"):
+        _sync(server.sink(schema_fingerprint=False), {"0001_init": USERS, "0002_once": once})
+    server.query("DROP INDEX users_email_once")
+    server.query("DELETE FROM users WHERE id = 2")
+    assert _sync(server.sink(), {"0001_init": USERS, "0002_once": once})["note"] == "applied migration 0002_once"

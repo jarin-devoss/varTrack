@@ -57,12 +57,21 @@ def strict_of(rule_config: Optional[dict]) -> bool:
 
 def problem(rule: dict) -> str:
     """Why a database-structure *rule* (as its layers build it) is refused, or ""."""
+    from app.pipeline.sinks.settings import kind_of
+
+    sql = is_schema_rule(rule) and kind_of(str(rule.get("datasource") or "")) == "sql"
+    if rule.get("adopt") and not sql:
+        return "adopt applies to a sql rule only: it takes over a database that is already live"
     if not is_schema_rule(rule):
         return ""
-    from app.pipeline.sinks.settings import kind_of
     from app.tasks.payload import extract_prune_config
 
     found = []
+    environments_of = {str(env) for env in (rule.get("branch_map") or {}).values()}
+    for env in sorted(rule.get("adopt") or {}):
+        if env not in environments_of:
+            found.append(f"adopt names {env}, which is not an environment of the rule (branch_map names "
+                         f"{', '.join(sorted(environments_of)) or 'none'})")
     environments = [key for key in ("pr_as_env", "tag_as_env") if rule.get(key)]
     if environments:
         found.append(f"a pull request or a tag never changes a database: remove {' and '.join(environments)}")

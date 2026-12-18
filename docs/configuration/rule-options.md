@@ -49,6 +49,7 @@ Every option a rule can have, and where it may be set. A rule is built from up t
 | [`s3_object_tags`](#s3_object_tags) | object (string → string) | yes | yes | — | the upper layer replaces it |
 | [`s3_tag_keys`](#s3_tag_keys) | list | yes | yes | — | the upper layer replaces it |
 | [`xml_root_tag`](#xml_root_tag) | string | yes | yes | — | the upper layer replaces it |
+| [`adopt`](#adopt) | object | yes | — | — | only `config.cue` sets it |
 
 ## `platform`
 
@@ -458,3 +459,13 @@ The root element XML needs when a file is written as XML and its tree has more t
 | Type | string |
 | Set in | `config.cue`, `bundle.json` |
 | Across layers | the upper layer replaces it |
+
+## `adopt`
+
+SQL schema rules: the databases a rule takes over instead of building, by environment, like file_path_map. A database that holds tables and no varTrack history is refused until its environment is named here, with the last migration it has and its shape. Once the database has a history, an entry does nothing and can be removed. Only config.cue sets it: a repository cannot take a database over.
+
+| | |
+|---|---|
+| Type | object |
+| Set in | `config.cue` |
+| Across layers | only `config.cue` sets it |
