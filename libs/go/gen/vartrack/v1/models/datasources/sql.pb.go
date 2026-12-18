@@ -26,7 +26,8 @@ const (
 )
 
 // A SQL database whose structure is kept in Git as numbered migrations: a rule's file holds them, and a sync runs the
-// ones the database has not run yet. One datasource is one database.
+// ones the database has not run yet. A datasource is the server, and the database it connects to first: the rule's
+// destination_template names the database an environment changes, and without one that is `database`.
 type SqlConfig struct {
 	state         protoimpl.MessageState
 	sizeCache     protoimpl.SizeCache
@@ -37,7 +38,8 @@ type SqlConfig struct {
 	Engine string  `protobuf:"bytes,2,opt,name=engine,proto3" json:"engine,omitempty"`
 	Host   string  `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
 	// Default 5432 for postgres, 3306 for mysql.
-	Port     int32  `protobuf:"varint,4,opt,name=port,proto3" json:"port,omitempty"`
+	Port int32 `protobuf:"varint,4,opt,name=port,proto3" json:"port,omitempty"`
+	// The database the sink connects to first, and the one a rule without destination_template changes.
 	Database string `protobuf:"bytes,5,opt,name=database,proto3" json:"database,omitempty"`
 	Username string `protobuf:"bytes,6,opt,name=username,proto3" json:"username,omitempty"`
 	// A credential: a plain string, {value}, {file} or {ref}, like every other password in the bundle.

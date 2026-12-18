@@ -8,7 +8,7 @@ The sink changes a database's structure. It does not store config values. Start 
 
 ## Configuration
 
-One datasource is one database.
+A datasource is a **server**, and the database it connects to first. The rule's `destination_template` names the **database** a sync of an environment changes, as it names the database on MongoDB; without one, a sync changes the datasource's `database`. varTrack never creates or drops a database: it has to exist.
 
 ```cue
 datasources: [{
@@ -31,15 +31,20 @@ rules: [{
   datasource: "sql-orders"
   repositories: ["acme/orders"]
   file_name:  "db/schema.yaml"
-  branch_map: {main: "production"}
+  branch_map: {develop: "staging", main: "production"}
+  destination_template: "orders_{env}"        // the database; without it, the datasource's `database`
   schema_shape: "nested"
 }]
 ```
 
+One rule serves every environment: `develop` changes `orders_staging` and `main` changes `orders_production`, on the same server. Each database has its own history table, its own lock and its own fingerprint, so a migration can be in staging and not yet in production. Staging on another server is another datasource and another rule, as for every sink.
+
+`{env}` is the environment's name with every character but a letter, a digit and `_` written as `_` (`release/1.0` is `release_1_0`), and `{tenant}` the tenant's. A name that is not a plain identifier (letters, digits and `_`, at most 63) is refused before anything connects.
+
 | Setting | Default | What it is |
 |---|---|---|
 | `engine` | required | `postgres` or `mysql` |
-| `host`, `database`, `username` | required | |
+| `host`, `database`, `username` | required | `database` is the one the sink connects to first, and the one a rule without `destination_template` changes |
 | `port` | 5432 or 3306 | |
 | `password` | none | A string, `{value}`, `{file}` or `{ref}`. Never logged |
 | `ssl` | `false` | Connect over TLS, and check the server's certificate and name |
@@ -155,7 +160,7 @@ The check is a pattern over the text, not a SQL parser: it catches the common st
 
 **A migration that fails stops the file.** The ones before it stay applied and recorded, and the result says where it stopped: `applied 2 of 4, failed at 0003_phone_index: …`. Nothing is rolled back and no later sync undoes it. The file is not retried until a new commit or **Sync**; a lost connection or a lock held by something else is retried.
 
-The **history table** holds `id`, `sha256`, `sql_text`, `commit_sha`, `applied_at`, `duration_ms`, `rule` and `file`. Its row `_fingerprint` is the sink's own.
+The **history table** holds `id`, `sha256`, `sql_text`, `commit_sha`, `applied_at`, `duration_ms`, `rule`, `file`, `how` and `seen_sha256`. `how` says how the row came to be (`ran` for a migration varTrack ran); `seen_sha256` is not used yet. A history table made by an older version gets the two columns at its next sync, inside the lock, and its old rows read as `ran`. Its row `_fingerprint` is the sink's own.
 
 ### A statement that ran and was not recorded
 
@@ -181,7 +186,20 @@ vt sync --revision main --datasource sql-orders --env production --dry-run
 
 The history table is compared with the file: a migration in Git that the database has not run shows as out of sync.
 
-A change made to a table **by hand** is not in the history. After each sync that applies something, the sink keeps a fingerprint of the tables, columns and indexes, and reports `the tables were changed outside varTrack since the last sync` when they no longer match it. It only reports: `self_heal` is refused for this sink. The report stays until a new migration is applied, or until you delete the `_fingerprint` row and **Sync**.
+A change made to a table **by hand** is not in the history. After each sync that applies something, the sink keeps the **shape** of the database in the `_fingerprint` row: its base tables, their columns (type, `NULL`, default), their indexes and their constraints. Views are not in it, nor are the tables an extension made. A sync that finds the database different from that shape names **each object**:
+
+| Name | Reason |
+|---|---|
+| `users.nickname` | `column added outside varTrack` |
+| `users.email` | `column changed outside varTrack: varchar(255) → text` |
+| `orders_created` | `index dropped outside varTrack` |
+| `users_phone` | `index is not valid` (a `CREATE INDEX CONCURRENTLY` that failed leaves one) |
+| `orders.orders_user` | `constraint dropped outside varTrack` |
+| `audit` | `table added outside varTrack` |
+
+A report holds the first 50 objects and then says `and N more`. The web UI shows each as an *unmanaged* row of the rule's drift view, and `drift_ignore` matches these names: `drift_ignore: ["users.tmp_*"]` shows a table your application makes itself as *ignored*. A table that was added or dropped is one row, not one for each of its columns.
+
+It only reports: `self_heal` is refused for this sink. The report stays until a new migration is applied, or until you delete the `_fingerprint` row and **Sync**. The first sync after an upgrade from a version that kept only a hash stores the shape and reports nothing, since the old hash cannot be compared with it.
 
 Set `schema_fingerprint: false` for a database whose tables something else also manages.
 
@@ -189,4 +207,4 @@ Set `schema_fingerprint: false` for a database whose tables something else also 
 
 ## What a rule may not set
 
-A wrong config value is put right by the next sync. A dropped column is not, so the rule is refused, with the reason, when it sets `branch_as_env`, `file_path_map`, `pr_as_env`, `tag_as_env`, `variables_map`, `prune`, `self_heal` or `destination_template`. A `@secret()` value in the file fails it: a migration is recorded, and compared, by its text. A repository's `vartrack.json` cannot change [which branch changes which database](../configuration/per-repo-overrides.md#rules-that-change-a-database).
+A wrong config value is put right by the next sync. A dropped column is not, so the rule is refused, with the reason, when it sets `branch_as_env`, `file_path_map`, `pr_as_env`, `tag_as_env`, `variables_map`, `prune` or `self_heal`. A `@secret()` value in the file fails it: a migration is recorded, and compared, by its text. A repository's `vartrack.json` cannot change [which branch changes which database](../configuration/per-repo-overrides.md#rules-that-change-a-database).

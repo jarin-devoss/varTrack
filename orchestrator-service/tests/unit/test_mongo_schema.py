@@ -23,15 +23,16 @@ from app.ui import views
 
 FILE = "db/schema.yaml"
 
+# What vartrack-bundle prints for db/users.cue: the sink asks for it once, by path.
+USERS = {"bsonType": "object", "required": ["email"], "properties": {"email": {"bsonType": "string"}}}
+
 SCHEMA = """
 collections:
   users:
     indexes:
       email_1: {keys: [{field: email, order: 1}], unique: true}
       seen_1: {keys: [{field: seen_at, order: -1}], expire_after_seconds: 3600}
-    validator:
-      required: [email]
-      properties: {email: {bsonType: string}}
+    schema: db/users.cue
 migrations:
   "0001_backfill_phone":
     collection: users
@@ -45,6 +46,18 @@ class FakeCollection:
         self.db, self.name = db, name
         self.indexes: dict = {}
         self.docs: dict = {}
+        self.total = 0                                   # documents that were there before the file
+        self.failing = 0                                 # of which this many fail a validator
+        self.counted: list = []
+
+    def estimated_document_count(self):
+        return self.total
+
+    def count_documents(self, query, maxTimeMS):
+        self.counted.append((query, maxTimeMS))
+        if isinstance(self.failing, Exception):
+            raise self.failing
+        return self.failing
 
     def index_information(self):
         return {"_id_": {"key": [("_id", 1)], "v": 2}, **self.indexes}
@@ -80,6 +93,7 @@ class FakeDB:
     def __init__(self):
         self.collections: dict = {}
         self.validators: dict = {}                      # a collection exists when it is here
+        self.actions: dict = {}                         # {collection: validationAction}
         self.log: list = []
         self.fail: dict = {}                            # {(operation, name): exception}
 
@@ -90,20 +104,23 @@ class FakeDB:
     def __getitem__(self, name):
         return self.collections.setdefault(name, FakeCollection(self, name))
 
-    def create_collection(self, name, validator=None):
+    def create_collection(self, name, validator=None, validationAction=None):
         self.check("create_collection", name)
         self.log.append(("create_collection", name))
         self.validators[name] = validator or {}
+        if validationAction:
+            self.actions[name] = validationAction
 
-    def command(self, what, name, validator):
+    def command(self, what, name, validator, validationAction):
         assert what == "collMod"
         self.check("collMod", name)
-        self.log.append(("collMod", name, validator))
+        self.log.append(("collMod", name, validator, validationAction))
         self.validators[name] = validator
+        self.actions[name] = validationAction
 
     def list_collections(self, filter):
         wanted = filter["name"]["$in"]
-        return [{"name": n, "options": {"validator": v} if v else {}}
+        return [{"name": n, "options": ({"validator": v, "validationAction": self.actions.get(n, "error")} if v else {})}
                 for n, v in self.validators.items() if n in wanted]
 
 
@@ -143,6 +160,7 @@ def _sink(client=None, *, prune=None, template="shop_{env}"):
     sink = MongoSchemaSink(settings=Settings.of("mongo", update_strategy="STRATEGY_SCHEMA", database="fallback"),
                            rule_config=rule)
     sink._client = client or FakeClient()
+    sink._converted["db/users.cue"] = dict(USERS)
     return sink
 
 
@@ -166,14 +184,13 @@ def test_the_first_sync_creates_the_collection_its_indexes_and_runs_the_migratio
     sink = _sink()
     result = _sync(sink)
     db = _db(sink)
-    assert db.validators["users"] == {"$jsonSchema": {"bsonType": "object", "required": ["email"],
-                                                      "properties": {"email": {"bsonType": "string"}}}}
+    assert db.validators["users"] == {"$jsonSchema": {**USERS, "title": "db/users.cue"}}
     assert db["users"].indexes["email_1"] == {"key": [("email", 1)], "v": 2, "unique": True}
     assert db["users"].indexes["seen_1"] == {"key": [("seen_at", -1)], "v": 2, "expireAfterSeconds": 3600}
     record = db[HISTORY].docs["0001_backfill_phone"]
     assert (record["state"], record["file"], record["commit"], record["modified"]) == ("applied", FILE, "a" * 40, 2)
     assert result["written"] == 4                                    # the collection, two indexes, the migration
-    assert "create collection users" in result["note"] and "run migration 0001_backfill_phone" in result["note"]
+    assert "create collection users from db/users.cue" in result["note"] and "run migration 0001_backfill_phone" in result["note"]
 
 
 def test_the_same_commit_again_changes_nothing():
@@ -202,14 +219,67 @@ def test_mongos_own_databases_are_refused():
 
 # ── Changes ───────────────────────────────────────────────────────────────────
 
-def test_a_changed_validator_is_applied_with_collmod():
+def test_a_changed_schema_is_applied_with_collmod():
     sink = _sink()
     _sync(sink)
-    data = _data()
-    data["collections"]["users"]["validator"]["required"] = ["email", "phone"]
-    result = _sync(sink, data)
+    sink._converted["db/users.cue"] = {**USERS, "required": ["email", "phone"]}
+    result = _sync(sink)
     assert _db(sink).validators["users"]["$jsonSchema"]["required"] == ["email", "phone"]
-    assert result["note"] == "change the validator of users"
+    assert result["note"] == "change the validator of users from db/users.cue"
+
+
+def test_the_validation_action_is_set_and_changed():
+    sink = _sink()
+    data = _data()
+    data["collections"]["users"]["validation_action"] = "warn"
+    _sync(sink, data)
+    assert _db(sink).actions["users"] == "warn"
+    data["collections"]["users"]["validation_action"] = "error"
+    result = _sync(sink, data)
+    assert _db(sink).actions["users"] == "error"
+    assert result["note"] == "change the validator of users from db/users.cue"
+
+
+def test_a_validator_that_is_installed_says_how_many_documents_it_would_fail():
+    sink = _sink()
+    _sync(sink)
+    users = _db(sink)["users"]
+    users.total, users.failing = 3_100_000, 1_204
+    sink._converted["db/users.cue"] = {**USERS, "required": ["email", "phone"]}
+    result = _sync(sink)
+    assert result["note"] == "change the validator of users from db/users.cue: 1,204 of about 3.1M documents fail it"
+    query, milliseconds = users.counted[-1]
+    assert query == {"$nor": [{"$jsonSchema": {**USERS, "required": ["email", "phone"], "title": "db/users.cue"}}]}
+    assert milliseconds == 10_000
+
+
+def test_a_count_that_takes_too_long_is_said_and_does_not_stop_the_sync():
+    sink = _sink()
+    _sync(sink)
+    users = _db(sink)["users"]
+    users.total, users.failing = 500, TimeoutError("maxTimeMS")
+    sink._converted["db/users.cue"] = {**USERS, "required": ["email", "phone"]}
+    result = _sync(sink)
+    assert "change the validator of users from db/users.cue: could not count in 10 s" in result["note"]
+    assert _db(sink).validators["users"]["$jsonSchema"]["required"] == ["email", "phone"]
+
+
+def test_a_collection_with_no_documents_has_nothing_to_count():
+    sink = _sink()
+    _sync(sink)
+    sink._converted["db/users.cue"] = {**USERS, "required": ["email", "phone"]}
+    assert _sync(sink)["note"] == "change the validator of users from db/users.cue"
+
+
+def test_a_schema_that_cannot_be_a_validator_fails_the_file_and_leaves_the_old_validator():
+    sink = _sink()
+    _sync(sink)
+    del sink._converted["db/users.cue"]
+    sink._convert = lambda path: (_ for _ in ()).throw(
+        SchemaFileError("db/users.cue: field total (price * qty) cannot be a MongoDB validator"))
+    with pytest.raises(SchemaSyncError, match=r"collection users: db/users.cue: field total \(price \* qty\) cannot be"):
+        _sync(sink)
+    assert _db(sink).validators["users"]["$jsonSchema"]["required"] == ["email"]
 
 
 def test_a_changed_index_fails_the_file_and_nothing_runs():
@@ -402,12 +472,30 @@ def test_a_dropped_index_and_a_changed_validator_read_as_drift():
     _sync(sink, data)
     db = _db(sink)
     del db["users"].indexes["email_1"]
-    db.validators["users"] = {"$jsonSchema": {"bsonType": "object", "required": ["name"]}}
+    sink._converted["db/users.cue"] = {**USERS, "required": ["name"]}
     flat = transformer._flatten(data)
     live = sink.read_values(flat, "mongo", "production")
     assert "collections.users.indexes.email_1.unique" not in live
-    assert live["collections.users.validator.required.0"] == "name"
+    assert live["collections.users.schema"] == "db/users.cue (the validator installed differs from it)"
     assert live["collections.users.indexes.seen_1.keys.0.field"] == "seen_at"
+
+
+def test_an_index_made_by_hand_in_a_collection_the_file_names_is_unmanaged():
+    sink = _sink()
+    data = _data()
+    _sync(sink, data)
+    keys = list(transformer._flatten(data))
+    assert sink.unmanaged("production", keys) == []
+    _db(sink)["users"].indexes["email_unique"] = dict(_db(sink)["users"].indexes["email_1"])
+    assert sink.unmanaged("production", keys) == [
+        ("users.email_unique", "index is in the database and not in the file")]
+
+
+def test_a_collection_the_file_does_not_name_is_not_looked_at():
+    sink = _sink()
+    _sync(sink)
+    assert sink.unmanaged("production", ["migrations.0001_a.spec"]) == []
+    assert sink.unmanaged("production") == []
 
 
 def test_force_is_not_compared_with_the_database():
@@ -424,7 +512,7 @@ def test_a_database_that_cannot_be_read_is_an_error_to_the_drift_check():
     sink.strict_reads = True
     _db(sink).list_collections = lambda filter: (_ for _ in ()).throw(OSError("down"))
     with pytest.raises(OSError):
-        sink.read_values(["collections.users.validator.required.0"], "mongo", "production")
+        sink.read_values(["collections.users.schema"], "mongo", "production")
 
 
 # ── The dry run ───────────────────────────────────────────────────────────────
@@ -432,7 +520,7 @@ def test_a_database_that_cannot_be_read_is_an_error_to_the_drift_check():
 def test_the_plan_says_what_a_sync_would_do_and_changes_nothing():
     sink = _sink()
     planned = sink.plan(_data(), "production", FILE)
-    assert planned["plan"] == ["create collection users", "create index users.email_1", "create index users.seen_1",
+    assert planned["plan"] == ["create collection users from db/users.cue", "create index users.email_1", "create index users.seen_1",
                                "run migration 0001_backfill_phone on users"]
     assert planned["problems"] == [] and _db(sink).log == [] and _db(sink)[HISTORY].docs == {}
 
@@ -449,6 +537,17 @@ def test_the_plan_says_what_a_sync_would_do_and_changes_nothing():
      "unknown key uniqe"),
     ({"collections": {"a.b": {}}}, "is not a name"),
     ({"collections": {"system.users": {}}}, "is not a name"),
+    ({"collections": {"users": {"validator": {"required": ["email"]}}}}, "unknown key validator"),
+    ({"collections": {"users": {"schema": "../secrets.cue"}}}, r"has a \"\.\.\" segment"),
+    ({"collections": {"users": {"schema": "db/../../x.cue"}}}, r"has a \"\.\.\" segment"),
+    ({"collections": {"users": {"schema": "/etc/x.cue"}}}, "absolute path"),
+    ({"collections": {"users": {"schema": "db/users.json"}}}, "does not end in"),
+    ({"collections": {"users": {"schema": "db\\users.cue"}}}, "backslash"),
+    ({"collections": {"users": {"schema": "none"}}}, "must name a schema"),
+    ({"collections": {"users": {"schema": 5}}}, "must be a path to a CUE schema"),
+    ({"collections": {"users": {"schema": "db/users.cue", "validation_action": "warning"}}},
+     "validation_action must be warn or error"),
+    ({"collections": {"users": {"validation_action": "warn"}}}, "validation_action needs a schema"),
     ({"collections": {HISTORY: {}}}, "not a collection a file may change"),
     ({"migrations": {"0001_a": {"collection": HISTORY, "filter": {}, "update": {"$set": {"a": 1}}}}},
      "not a collection a file may change"),
@@ -519,3 +618,52 @@ def test_the_dry_run_report_lists_the_steps_and_why_a_sync_would_fail(monkeypatc
     assert report["added"][0] == "create collection orders"
     assert report["added"][1].startswith("would fail: index users.email_1 differs")
     assert (report["changedCount"], report["unchanged"]) == (0, 3)
+
+
+# ── The schema, read from the schema repository and converted ────────────────────────────────────────────────────
+
+def _repository(monkeypatch, tmp_path, text="email!: string\nage?: int & >=0\n"):
+    import shutil
+
+    from app.schema_registry import manager
+
+    if not shutil.which("vartrack-bundle") and not __import__("os").environ.get("VARTRACK_BUNDLE_BINARY"):
+        pytest.skip("vartrack-bundle is not installed")
+    (tmp_path / "db").mkdir()
+    (tmp_path / "db" / "users.cue").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(manager, "get_schema_manager", lambda: SimpleNamespace(tenant_schema_root=lambda _t: tmp_path))
+
+
+def test_the_sink_converts_the_schema_it_names(monkeypatch, tmp_path):
+    _repository(monkeypatch, tmp_path)
+    sink = _sink()
+    sink._converted.clear()
+    _sync(sink)
+    assert _db(sink).validators["users"] == {"$jsonSchema": {
+        "bsonType": "object", "required": ["email"], "title": "db/users.cue",
+        "properties": {"email": {"bsonType": "string"}, "age": {"bsonType": ["int", "long"], "minimum": 0}}}}
+
+
+def test_a_schema_with_no_equivalent_names_the_field(monkeypatch, tmp_path):
+    _repository(monkeypatch, tmp_path, "price: int\nqty: int\ntotal!: price * qty\n")
+    sink = _sink()
+    sink._converted.clear()
+    with pytest.raises(SchemaSyncError, match=r"collection users: db/users.cue: field total"):
+        _sync(sink)
+
+
+@pytest.mark.parametrize("path", ["../x.cue", "db/../../x.cue"])
+def test_a_schema_outside_the_repository_is_not_read(monkeypatch, tmp_path, path):
+    _repository(monkeypatch, tmp_path)
+    (tmp_path.parent / "x.cue").write_text("a!: string\n", encoding="utf-8")
+    sink = _sink()
+    sink._converted.clear()
+    with pytest.raises(SchemaFileError):
+        sink._convert(path)
+
+
+def test_a_schema_that_is_not_in_the_repository_is_said(monkeypatch, tmp_path):
+    _repository(monkeypatch, tmp_path)
+    sink = _sink()
+    with pytest.raises(SchemaFileError, match="db/missing.cue is not in the schema repository"):
+        sink._convert("db/missing.cue")

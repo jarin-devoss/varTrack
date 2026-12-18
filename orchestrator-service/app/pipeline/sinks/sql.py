@@ -17,7 +17,9 @@ anything runs. Nothing is undone: a migration that fails stops the file, and the
 Postgres runs a migration and records it in one transaction, unless it says ``transaction: false``. MySQL commits
 each schema statement on its own, so a MySQL migration holds one statement.
 
-One datasource is one database.
+A datasource is a server and the database it connects to first. The rule's destination_template names the **database**
+a sync of an environment changes (``orders_{env}``); without one, a sync changes the datasource's ``database``. Each
+database has its own history table, lock and fingerprint. varTrack never creates a database.
 """
 from __future__ import annotations
 
@@ -31,8 +33,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from app.pipeline.sinks import sql_text
+from app.pipeline.sinks import sql_shape, sql_text
 from app.pipeline.sinks.base import UNREADABLE, BaseSink
+from app.pipeline.sinks.key_formatter import resolve_destination
 
 logger = logging.getLogger(__name__)
 
@@ -48,11 +51,33 @@ _ENDS_A_TRANSACTION = ("begin", "start", "commit", "rollback", "abort")
 _BUSY_SQLSTATES = ("55P03", "40P01", "40001")
 _BUSY_ERRNOS = (1205, 1213)
 _LOST_ERRNOS = (2003, 2006, 2013)
-_CHANGED_BY_HAND = "the tables were changed outside varTrack since the last sync"
+_CHANGED_BY_HAND = "changed outside varTrack since the last sync: "
+_HISTORY_COLUMNS = (            # added to a history table an older release made; Old rows read as how = 'ran'
+    ("how", "varchar(16) NOT NULL DEFAULT 'ran'"),
+    ("seen_sha256", "char(64) NULL"),
+)
 
 
 class SchemaFileError(ValueError):
     """The file is not a SQL schema file."""
+
+
+def database_of(settings: Any, rule_config: dict, tenant_id: str, env: str) -> str:
+    """The database a sync of *env* changes: destination_template, else the datasource's database. Raises ValueError
+    for a name that is not a plain identifier."""
+    template = str(rule_config.get("destination_template") or "")
+    if not template:
+        return str(settings.get("database") or "")
+    # An environment is a branch's name (release/1.0): what is not a letter, a digit or _ becomes _.
+    safe = {"tenant": re.sub(r"[^A-Za-z0-9_]", "_", tenant_id), "env": re.sub(r"[^A-Za-z0-9_]", "_", env)}
+    try:
+        name = resolve_destination(template, **safe)
+    except (KeyError, IndexError, ValueError):
+        raise ValueError(f"destination_template {template!r} may use {{env}} and {{tenant}} only") from None
+    if not _IDENTIFIER.match(name):
+        raise ValueError(f"destination_template {template!r} gives {name!r} for {env!r}, which is not a database name "
+                         f"(letters, digits and _, at most 63)")
+    return name
 
 
 class SqlSyncError(RuntimeError):
@@ -152,13 +177,14 @@ class _Engine:
 
     name = ""
     port = 0
+    if_missing = ""                      # what ADD COLUMN says where the server has IF NOT EXISTS
 
-    def __init__(self, settings: Any) -> None:
+    def __init__(self, settings: Any, database: str) -> None:
         self.settings = settings
         self.table = str(settings.get("history_table") or "vartrack_schema_history")
         if not _IDENTIFIER.match(self.table):
             raise ValueError(f"sql datasource {settings.name}: history_table must be a plain table name")
-        self.database = str(settings.get("database") or "")
+        self.database = database
         self.statement_seconds = settings.seconds("statement_timeout") or _STATEMENT_SECONDS
         self.lock_seconds = settings.seconds("lock_timeout") or _LOCK_SECONDS
         self.connect_seconds = max(1, int(settings.get("connect_timeout_ms") or 10_000) // 1000)
@@ -190,7 +216,7 @@ class _Engine:
         # Raised out of the except block: the driver's exception is not kept, so a traceback in the log cannot
         # print what it holds.
         if failure:
-            raise SqlUnreachable(f"cannot connect to {self.settings.get('host')}: {failure}")
+            raise SqlUnreachable(f"cannot connect to database {self.database} on {self.settings.get('host')}: {failure}")
 
     def close(self) -> None:
         if self.conn is not None:
@@ -221,17 +247,45 @@ class _Engine:
         self.execute(f"INSERT INTO {self.qualified()} (id, sha256, sql_text, commit_sha, duration_ms, rule, file) "
                      f"VALUES (%s, %s, %s, %s, %s, %s, %s)", row)
 
-    def keep_fingerprint(self, value: str, commit: str, rule: str) -> None:
+    def keep_fingerprint(self, shape: dict, commit: str, rule: str) -> None:
+        """The shape as canonical JSON, in the row's sql_text; sha256 is the hash of that text."""
         self.execute(f"DELETE FROM {self.qualified()} WHERE id = %s", (_FINGERPRINT,))
-        self.record((_FINGERPRINT, value, "", commit, 0, rule, ""))
+        self.record((_FINGERPRINT, sql_shape.digest(shape), sql_shape.canonical(shape), commit, 0, rule, ""))
 
-    def fingerprint(self) -> str:
-        """A digest of the tables, their columns and their indexes, without the history table's."""
-        digest = hashlib.sha256()
-        for query in self.shape_queries():
-            for row in self.rows(query, (self.table,)):
-                digest.update(repr(tuple(str(v) for v in row)).encode("utf-8"))
-        return digest.hexdigest()
+    def shape(self) -> dict:
+        """The base tables, columns, indexes and constraints, without the history table's."""
+        shape = sql_shape.empty()
+        for kind in sql_shape.KINDS:
+            for query, args in self.shape_queries(kind):
+                try:
+                    found = self.rows(query, args)
+                except Exception:
+                    if "vartrack: checks" not in query:
+                        raise
+                    found = []                  # a server too old for CHECK constraints
+                for row in found:
+                    if kind == "tables":
+                        shape["tables"][str(row[0])] = {}
+                    elif kind == "columns":
+                        default = None if row[4] is None else str(row[4])
+                        shape["columns"][f"{row[0]}.{row[1]}"] = {"type": str(row[2]), "null": bool(row[3]),
+                                                                  "default": default}
+                    elif kind == "indexes":
+                        shape["indexes"][str(row[1])] = {"table": str(row[0]), "def": str(row[2]),
+                                                         "valid": bool(row[3])}
+                    else:
+                        shape["constraints"][f"{row[0]}.{row[1]}"] = {"table": str(row[0]), "def": str(row[2])}
+        return shape
+
+    def upgrade_history(self) -> None:
+        """Give a history table an older release made the columns this one reads and writes."""
+        have = {str(r[0]).lower() for r in self.rows(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = %s AND table_name = %s",
+            (self.scope(), self.table))}
+        missing = [(name, kind) for name, kind in _HISTORY_COLUMNS if name not in have]
+        if missing:
+            adds = ", ".join(f"ADD COLUMN {self.if_missing}{name} {kind}" for name, kind in missing)
+            self.execute(f"ALTER TABLE {self.qualified()} {adds}")
 
     # ── per engine ──
 
@@ -251,7 +305,13 @@ class _Engine:
     def create_history(self) -> None:
         raise NotImplementedError
 
-    def shape_queries(self) -> tuple[str, ...]:
+    def scope(self) -> str:
+        """What information_schema calls the place of the history table."""
+        raise NotImplementedError
+
+    def shape_queries(self, kind: str) -> list[tuple[str, tuple]]:
+        """(query, args) of the rows of one kind of object. Tables: (table). Columns: (table, name, type, nullable,
+        default). Indexes: (table, name, definition, valid). Constraints: (table, name, definition)."""
         raise NotImplementedError
 
     @contextmanager
@@ -268,6 +328,7 @@ class _Engine:
 
 class _Postgres(_Engine):
     name, port = "postgres", 5432
+    if_missing = "IF NOT EXISTS "
     schema = ""
 
     def open(self) -> Any:
@@ -302,17 +363,42 @@ class _Postgres(_Engine):
         self.execute(f"CREATE TABLE IF NOT EXISTS {self.qualified()} (id varchar(255) PRIMARY KEY, "
                      "sha256 char(64) NOT NULL, sql_text text NOT NULL, commit_sha varchar(64) NOT NULL, "
                      "applied_at timestamptz NOT NULL DEFAULT now(), duration_ms bigint NOT NULL, "
-                     "rule varchar(255) NOT NULL, file varchar(1024) NOT NULL)")
+                     "rule varchar(255) NOT NULL, file varchar(1024) NOT NULL, "
+                     "how varchar(16) NOT NULL DEFAULT 'ran', seen_sha256 char(64) NULL)")
+        self.upgrade_history()
 
-    def shape_queries(self) -> tuple[str, ...]:
-        hidden = "NOT IN ('pg_catalog', 'information_schema')"
-        return (
-            "SELECT table_schema, table_name, column_name, data_type, is_nullable, column_default, "
-            f"character_maximum_length FROM information_schema.columns WHERE table_schema {hidden} "
-            "AND table_name <> %s ORDER BY 1, 2, 3",
-            f"SELECT schemaname, tablename, indexname, indexdef FROM pg_indexes WHERE schemaname {hidden} "
-            "AND tablename <> %s ORDER BY 1, 2, 3",
-        )
+    def scope(self) -> str:
+        return self.schema
+
+    def shape_queries(self, kind: str) -> list[tuple[str, tuple]]:
+        # A name in another schema than the history table's carries its schema.
+        table = "CASE WHEN n.nspname = %s THEN t.relname ELSE n.nspname || '.' || t.relname END"
+        where = ("n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname !~ '^pg_' "
+                 "AND t.relkind IN ('r', 'p') AND t.relname <> %s AND NOT EXISTS (SELECT 1 FROM pg_depend d "
+                 "WHERE d.classid = 'pg_class'::regclass AND d.objid = t.oid AND d.deptype = 'e')")
+        schema = (self.schema, self.schema)
+        if kind == "tables":
+            return [(f"/* vartrack: tables */ SELECT {table} FROM pg_class t "
+                     f"JOIN pg_namespace n ON n.oid = t.relnamespace WHERE {where}", (self.schema, self.table))]
+        if kind == "columns":
+            return [(f"/* vartrack: columns */ SELECT {table}, a.attname, format_type(a.atttypid, a.atttypmod), "
+                     f"NOT a.attnotnull, pg_get_expr(d.adbin, d.adrelid) FROM pg_attribute a "
+                     f"JOIN pg_class t ON t.oid = a.attrelid JOIN pg_namespace n ON n.oid = t.relnamespace "
+                     f"LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum "
+                     f"WHERE a.attnum > 0 AND NOT a.attisdropped AND {where}", (self.schema, self.table))]
+        if kind == "indexes":
+            # The index behind a primary or unique key is that constraint's: it is said once, as the constraint.
+            return [(f"/* vartrack: indexes */ SELECT {table}, "
+                     f"CASE WHEN n.nspname = %s THEN i.relname ELSE n.nspname || '.' || i.relname END, "
+                     f"pg_get_indexdef(x.indexrelid), x.indisvalid FROM pg_index x "
+                     f"JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_class t ON t.oid = x.indrelid "
+                     f"JOIN pg_namespace n ON n.oid = t.relnamespace WHERE {where} AND NOT EXISTS "
+                     f"(SELECT 1 FROM pg_constraint c WHERE c.conindid = x.indexrelid AND c.contype IN ('p', 'u', 'x'))",
+                     (*schema, self.table))]
+        return [(f"/* vartrack: constraints */ SELECT {table}, con.conname, pg_get_constraintdef(con.oid) "
+                 f"FROM pg_constraint con JOIN pg_class t ON t.oid = con.conrelid "
+                 f"JOIN pg_namespace n ON n.oid = t.relnamespace "
+                 f"WHERE con.contype IN ('p', 'u', 'f', 'c', 'x') AND {where}", (self.schema, self.table))]
 
     @contextmanager
     def locked(self) -> Iterator[None]:
@@ -345,6 +431,7 @@ class _Postgres(_Engine):
 
 class _MySql(_Engine):
     name, port = "mysql", 3306
+    if_missing = ""
     running: Optional[int] = None        # the server's id of the session a migration runs in
 
     def open(self) -> Any:
@@ -374,20 +461,49 @@ class _MySql(_Engine):
 
     def create_history(self) -> None:
         if self.has_history():
+            self.upgrade_history()
             return                        # IF NOT EXISTS would warn
         self.execute(f"CREATE TABLE IF NOT EXISTS {self.qualified()} (id varchar(255) PRIMARY KEY, "
                      "sha256 char(64) NOT NULL, sql_text mediumtext NOT NULL, commit_sha varchar(64) NOT NULL, "
                      "applied_at timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), duration_ms bigint NOT NULL, "
-                     "rule varchar(255) NOT NULL, file varchar(1024) NOT NULL) ENGINE=InnoDB")
+                     "rule varchar(255) NOT NULL, file varchar(1024) NOT NULL, "
+                     "how varchar(16) NOT NULL DEFAULT 'ran', seen_sha256 char(64) NULL) ENGINE=InnoDB")
 
-    def shape_queries(self) -> tuple[str, ...]:
-        where = f"WHERE table_schema = '{self.database.replace(chr(39), chr(39) * 2)}' AND table_name <> %s"
-        return (
-            "SELECT table_name, column_name, column_type, is_nullable, column_default "
-            f"FROM information_schema.columns {where} ORDER BY 1, 2",
-            "SELECT table_name, index_name, seq_in_index, column_name, non_unique "
-            f"FROM information_schema.statistics {where} ORDER BY 1, 2, 3",
-        )
+    def scope(self) -> str:
+        return self.database
+
+    def shape_queries(self, kind: str) -> list[tuple[str, tuple]]:
+        args = (self.database, self.table)
+        base = ("JOIN information_schema.tables t ON t.table_schema = {a}.table_schema AND t.table_name = "
+                "{a}.table_name WHERE {a}.table_schema = %s AND t.table_type = 'BASE TABLE' AND {a}.table_name <> %s")
+        if kind == "tables":
+            return [("/* vartrack: tables */ SELECT t.table_name FROM information_schema.tables t "
+                     "WHERE t.table_schema = %s AND t.table_type = 'BASE TABLE' AND t.table_name <> %s", args)]
+        if kind == "columns":
+            return [("/* vartrack: columns */ SELECT c.table_name, c.column_name, c.column_type, "
+                     "c.is_nullable = 'YES', c.column_default FROM information_schema.columns c "
+                     + base.format(a="c"), args)]
+        if kind == "indexes":
+            # The primary key is a constraint. A unique index is an index, as MySQL says it.
+            return [("/* vartrack: indexes */ SELECT s.table_name, CONCAT(s.table_name, '.', s.index_name), "
+                     "CONCAT(IF(MIN(s.non_unique) = 0, 'UNIQUE ', ''), MIN(s.index_type), ' (', "
+                     "GROUP_CONCAT(s.column_name ORDER BY s.seq_in_index SEPARATOR ', '), ')'), 1 "
+                     "FROM information_schema.statistics s " + base.format(a="s")
+                     + " AND s.index_name <> 'PRIMARY' GROUP BY s.table_name, s.index_name", args)]
+        keys = ("/* vartrack: constraints */ SELECT k.table_name, k.constraint_name, "
+                "CONCAT(IF(MIN(k.referenced_table_name) IS NULL, 'PRIMARY KEY', 'FOREIGN KEY'), ' (', "
+                "GROUP_CONCAT(k.column_name ORDER BY k.ordinal_position SEPARATOR ', '), ')', "
+                "IFNULL(CONCAT(' REFERENCES ', MIN(k.referenced_table_name), ' (', "
+                "GROUP_CONCAT(k.referenced_column_name ORDER BY k.ordinal_position SEPARATOR ', '), ')'), '')) "
+                "FROM information_schema.key_column_usage k " + base.format(a="k")
+                + " AND (k.constraint_name = 'PRIMARY' OR k.referenced_table_name IS NOT NULL) "
+                "GROUP BY k.table_name, k.constraint_name")
+        checks = ("/* vartrack: checks */ SELECT k.table_name, k.constraint_name, CONCAT('CHECK ', c.check_clause) "
+                  "FROM information_schema.table_constraints k "
+                  "JOIN information_schema.check_constraints c ON c.constraint_schema = k.constraint_schema "
+                  "AND c.constraint_name = k.constraint_name " + base.format(a="k")
+                  + " AND k.constraint_type = 'CHECK'")
+        return [(keys, args), (checks, args)]
 
     @contextmanager
     def locked(self) -> Iterator[None]:
@@ -456,9 +572,14 @@ class SqlSink(BaseSink):
             raise ValueError(f"sql datasource {settings.name}: engine must be postgres or mysql")
         if settings.get("update_strategy", STRATEGY) != STRATEGY:
             raise ValueError(f"sql datasource {settings.name}: update_strategy can only be {STRATEGY}")
+        if not _IDENTIFIER.match(str(settings.get("history_table") or "vartrack_schema_history")):
+            raise ValueError(f"sql datasource {settings.name}: history_table must be a plain table name")
+        self._settings = settings
         self._rule = rule_config or {}
+        self._tenant_id = tenant_id
         self._fingerprints = settings.get("schema_fingerprint", True) is not False
-        self._db: _Engine = (_Postgres if engine == "postgres" else _MySql)(settings)
+        self._engine = _Postgres if engine == "postgres" else _MySql
+        self._engines: dict[str, _Engine] = {}              # {database: its connection}
 
     def refuse_secrets(self, secret_fields: Collection[str], file_path: str) -> None:
         # A migration is recorded in the database, and compared with Git, by its text.
@@ -466,15 +587,27 @@ class SqlSink(BaseSink):
             raise SchemaFileError(f"{file_path}: a database schema file holds no @secret value "
                                   f"({', '.join(sorted(secret_fields))})")
 
+    def _for(self, env: str) -> _Engine:
+        """The connection to the database a sync of *env* changes."""
+        try:
+            database = database_of(self._settings, self._rule, self._tenant_id, env)
+        except ValueError as exc:
+            raise SqlSyncError(str(exc)) from exc
+        if not database:
+            raise SqlSyncError("the datasource names no database, and the rule has no destination_template")
+        if database not in self._engines:
+            self._engines[database] = self._engine(self._settings, database)
+        return self._engines[database]
+
     # ── What a sync would do ─────────────────────────────────────────────────
 
-    def _build(self, migrations: list[Migration], file_path: str) -> _Plan:
-        records = self._db.records()
+    def _build(self, db: _Engine, migrations: list[Migration], file_path: str) -> _Plan:
+        records = db.records()
         plan = _Plan([], [], [], 0)
         for migration in migrations:
             record = records.get(migration.id)
             if record is None:
-                why = problem_of(migration, self._db.name)
+                why = problem_of(migration, db.name)
                 if why:
                     plan.problems.append(why)
                 plan.pending.append(migration)
@@ -488,19 +621,26 @@ class SqlSink(BaseSink):
         for name, record in sorted(records.items()):
             if record["file"] == file_path and name not in here:
                 plan.reports.append(f"migration {name} was removed from Git, and stays applied")
-        if self._changed_by_hand(records):
-            plan.reports.append(_CHANGED_BY_HAND)
+        by_hand = self._changed_by_hand(db, records)
+        if by_hand:
+            plan.reports.append(_CHANGED_BY_HAND + sql_shape.summary(by_hand))
         return plan
 
-    def _changed_by_hand(self, records: dict[str, dict]) -> bool:
-        kept = records.get(_FINGERPRINT)
-        return bool(self._fingerprints and kept and kept["sha256"] != self._db.fingerprint())
+    def _changed_by_hand(self, db: _Engine, records: dict[str, dict]) -> list[tuple[str, str]]:
+        """What is in the database and was not left by the last sync, one (name, why) for each object."""
+        if not self._fingerprints or _FINGERPRINT not in records:
+            return []
+        kept = sql_shape.parse(records[_FINGERPRINT]["sql"])
+        if kept is None:
+            return []                  # a row an older release kept: a hash, with nothing to compare with
+        return sql_shape.diff(kept, db.shape())
 
     def plan(self, data: Any, env: str, file_path: str) -> dict[str, Any]:
         """What a sync of the file would do, with nothing changed: the dry run."""
         migrations = parse(data)
-        self._db.connect()
-        plan = self._build(migrations, file_path)
+        db = self._for(env)
+        db.connect()
+        plan = self._build(db, migrations, file_path)
         return {"plan": [f"apply migration {m.id}" for m in plan.pending], "problems": plan.problems,
                 "reports": plan.reports, "unchanged": plan.unchanged}
 
@@ -511,7 +651,7 @@ class SqlSink(BaseSink):
                data: Any = None, source_text: str = "") -> dict[str, Any]:
         migrations = parse(data)
         rule = f"{self._rule.get('platform')}/{datasource}"
-        db = self._db
+        db = self._for(env)
         db.connect()
         applied: list[str] = []
         plan: Optional[_Plan] = None
@@ -522,7 +662,7 @@ class SqlSink(BaseSink):
             db.session()
             with db.locked():
                 db.create_history()
-                plan = self._build(migrations, file_path)
+                plan = self._build(db, migrations, file_path)
                 if plan.problems:
                     raise SqlSyncError("; ".join(plan.problems))
                 for migration in plan.pending:
@@ -532,8 +672,8 @@ class SqlSink(BaseSink):
                     applied.append(migration.id)
                     logger.info("sql: migration %s applied", migration.id)
                 # Kept after a sync that changed something, so that one that changes nothing keeps reporting.
-                if self._fingerprints and (applied or _FINGERPRINT not in db.records()):
-                    db.keep_fingerprint(db.fingerprint(), commit_sha, rule)
+                if self._fingerprints and (applied or self._unkept(db.records())):
+                    db.keep_fingerprint(db.shape(), commit_sha, rule)
         except (SqlSyncError, SqlBusy, SqlUnreachable):
             raise
         except Exception as exc:
@@ -544,6 +684,11 @@ class SqlSink(BaseSink):
         assert plan is not None          # no failure, so the sync got as far as reading the history
         said = [f"applied migration {name}" for name in applied] + plan.reports
         return {"written": len(applied), "unchanged": plan.unchanged, "strategy": STRATEGY, "note": "; ".join(said)}
+
+    @staticmethod
+    def _unkept(records: dict[str, dict]) -> bool:
+        """No shape is kept yet: there is no row, or it is an older release's, which holds a hash alone."""
+        return _FINGERPRINT not in records or sql_shape.parse(records[_FINGERPRINT]["sql"]) is None
 
     @staticmethod
     def _stopped(why: str, plan: Optional[_Plan], applied: list[str]) -> str:
@@ -559,8 +704,9 @@ class SqlSink(BaseSink):
         if not keys:
             return {}
         try:
-            self._db.connect()
-            records = self._db.records()
+            db = self._for(env)
+            db.connect()
+            records = db.records()
         except Exception as exc:
             return self._read_failed(exc, "SqlSink.read_values")
         out: dict[str, str] = {}
@@ -572,14 +718,16 @@ class SqlSink(BaseSink):
             out[key] = records[parts[1]]["sql"] if parts[2] == "sql" else UNREADABLE
         return out
 
-    def unmanaged(self, env: str) -> list[tuple[str, str]]:
+    def unmanaged(self, env: str, keys: Collection[str] = ()) -> list[tuple[str, str]]:
         if not self._fingerprints:
             return []
-        self._db.connect()
-        return [("schema", _CHANGED_BY_HAND)] if self._changed_by_hand(self._db.records()) else []
+        db = self._for(env)
+        db.connect()
+        return self._changed_by_hand(db, db.records())
 
     def close(self) -> None:
-        self._db.close()
+        for db in self._engines.values():
+            db.close()
 
 
 def partial_row(migration: Migration, commit: str, started: float, rule: str, file_path: str):

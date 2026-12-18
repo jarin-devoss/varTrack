@@ -219,8 +219,87 @@ def test_a_change_made_by_hand_is_reported(server):
     server.query("ALTER TABLE users ADD COLUMN by_hand int")
     assert "changed outside varTrack" in _sync(server.sink(), {"0001_init": USERS})["note"]
     sink = server.sink()
-    assert sink.unmanaged("production")
+    assert sink.unmanaged("production") == [("users.by_hand", "column added outside varTrack")]
     sink.close()
+
+
+ORDERS = {"sql": "CREATE TABLE orders (id int PRIMARY KEY, user_id int NOT NULL, created varchar(32), "
+                 "CONSTRAINT orders_user FOREIGN KEY (user_id) REFERENCES users (id))"}
+ORDERS_INDEX = {"sql": "CREATE INDEX orders_created ON orders (created)", "transaction": False}
+FIRST = {"0001_init": USERS, "0002_orders": ORDERS, "0003_index": ORDERS_INDEX}
+
+
+def _unmanaged(server) -> list:
+    sink = server.sink()
+    try:
+        return sink.unmanaged("production")
+    finally:
+        sink.close()
+
+
+def test_a_column_added_by_hand_is_named(server):
+    _sync(server.sink(), FIRST)
+    assert _unmanaged(server) == []
+    server.query("ALTER TABLE users ADD COLUMN nickname varchar(40)")
+    assert _unmanaged(server) == [("users.nickname", "column added outside varTrack")]
+
+
+def test_an_index_dropped_by_hand_is_named(server):
+    _sync(server.sink(), FIRST)
+    drop = "DROP INDEX orders_created" if server.engine == "postgres" else "DROP INDEX orders_created ON orders"
+    server.query(drop)
+    name = "orders_created" if server.engine == "postgres" else "orders.orders_created"
+    assert _unmanaged(server) == [(name, "index dropped outside varTrack")]
+
+
+def test_a_column_retyped_by_hand_says_from_what_to_what(server):
+    _sync(server.sink(), FIRST)
+    if server.engine == "postgres":
+        server.query("ALTER TABLE users ALTER COLUMN email TYPE text")
+        said = "column changed outside varTrack: character varying(255) → text"
+    else:
+        server.query("ALTER TABLE users MODIFY email text NOT NULL")
+        said = "column changed outside varTrack: varchar(255) → text"
+    assert _unmanaged(server) == [("users.email", said)]
+
+
+def test_a_constraint_and_a_table_dropped_by_hand_are_named_once_each(server):
+    _sync(server.sink(), FIRST)
+    server.query("ALTER TABLE orders DROP CONSTRAINT orders_user" if server.engine == "postgres"
+                 else "ALTER TABLE orders DROP FOREIGN KEY orders_user")
+    assert _unmanaged(server) == [("orders.orders_user", "constraint dropped outside varTrack")]
+    server.query("DROP TABLE orders")
+    assert _unmanaged(server) == [("orders", "table dropped outside varTrack")]
+
+
+def test_a_view_is_not_part_of_the_shape(server):
+    _sync(server.sink(), FIRST)
+    server.query("CREATE VIEW recent_orders AS SELECT id FROM orders")
+    assert _unmanaged(server) == []
+
+
+def test_an_index_that_is_not_valid_is_named(server):
+    if server.engine != "postgres":
+        pytest.skip("a failed CREATE INDEX CONCURRENTLY is a Postgres thing")
+    _sync(server.sink(), FIRST)
+    server.query("INSERT INTO users (id, email) VALUES (1, 'a@x'), (2, 'a@x')")
+    with pytest.raises(Exception):
+        server.query("CREATE UNIQUE INDEX CONCURRENTLY users_email_once ON users (email)")    # leaves an invalid one
+    assert ("users_email_once", "index is not valid") in _unmanaged(server)
+
+
+def test_a_history_table_an_older_release_made_is_brought_up_to_date_and_its_fingerprint_is_kept_silently(server):
+    _sync(server.sink(), {"0001_init": USERS})
+    server.query("ALTER TABLE vartrack_schema_history DROP COLUMN how")
+    server.query("ALTER TABLE vartrack_schema_history DROP COLUMN seen_sha256")
+    server.query("UPDATE vartrack_schema_history SET sql_text = '' WHERE id = '_fingerprint'")
+    server.query("ALTER TABLE users ADD COLUMN by_hand int")
+    assert _unmanaged(server) == []                          # an old fingerprint has nothing to compare with
+    assert _sync(server.sink(), {"0001_init": USERS})["note"] == ""
+    assert server.query("SELECT how, seen_sha256 FROM vartrack_schema_history WHERE id = '0001_init'") == [("ran", None)]
+    assert server.query("SELECT sql_text FROM vartrack_schema_history WHERE id = '_fingerprint'")[0][0].startswith("{")
+    server.query("ALTER TABLE users ADD COLUMN again int")
+    assert _unmanaged(server) == [("users.again", "column added outside varTrack")]
 
 
 def test_a_database_that_is_not_there_is_something_passing(server):
@@ -270,3 +349,43 @@ def test_a_worker_killed_in_the_middle_of_a_migration_leaves_it_to_run_once(serv
     assert _sync(server.sink(), migrations)["written"] == 0
     assert server.query("SELECT count(*) FROM marks")[0][0] == 1
     assert server.query("SELECT count(*) FROM vartrack_schema_history WHERE id = '0001_mark'")[0][0] == 1
+
+
+def test_one_rule_changes_a_database_for_each_environment(server):
+    """destination_template names the database: staging has the second migration, production not yet."""
+    names = {env: f"{server.name}_{env}" for env in ("staging", "production")}
+    for name in names.values():
+        server.query(f"CREATE DATABASE {name}", on=server.admin)
+    try:
+        def sync(env: str, migrations: dict) -> dict:
+            sink = SqlSink(settings=Settings.of("sql", **server.settings()),
+                           rule_config={"platform": "gh", "datasource": "sql",
+                                        "destination_template": f"{server.name}_{{env}}"})
+            data = {"migrations": migrations}
+            try:
+                return sink.write(flat_data=transformer._flatten(data), data=data, sync_mode=None, datasource="sql",
+                                  env=env, repo="acme/shop", branch="main", commit_sha="a" * 40, file_path=FILE)
+            finally:
+                sink.close()
+
+        assert sync("staging", {"0001_init": USERS, "0002_phone": PHONE})["written"] == 2
+        assert sync("production", {"0001_init": USERS})["written"] == 1
+
+        def columns(database: str) -> set[str]:
+            conn = server.connect(database)
+            try:
+                with conn.cursor() as cursor:
+                    cursor.execute("SELECT column_name FROM information_schema.columns WHERE table_name = 'users' "
+                                   "AND table_schema = " + ("'public'" if server.engine == "postgres" else f"'{database}'"))
+                    return {r[0] for r in cursor.fetchall()}
+            finally:
+                conn.close()
+
+        assert columns(names["staging"]) == {"id", "email", "phone"}
+        assert columns(names["production"]) == {"id", "email"}
+        assert sync("production", {"0001_init": USERS, "0002_phone": PHONE})["note"] == "applied migration 0002_phone"
+        assert "users" not in server.tables()                     # the datasource's own database is untouched
+    finally:
+        for name in names.values():
+            force = " WITH (FORCE)" if server.engine == "postgres" else ""
+            server.query(f"DROP DATABASE {name}{force}", on=server.admin)

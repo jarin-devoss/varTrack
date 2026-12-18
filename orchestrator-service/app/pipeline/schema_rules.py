@@ -76,8 +76,6 @@ def problem(rule: dict) -> str:
     if kind_of(str(rule.get("datasource") or "")) == "sql":
         if extract_prune_config(rule).enabled:
             found.append("prune does not apply to a sql rule: a table is dropped only by a migration")
-        if rule.get("destination_template"):
-            found.append("destination_template does not apply to a sql rule: the datasource names the database")
         if rule.get("self_heal"):
             found.append("self_heal does not apply to a sql rule: drift is reported, and a migration is never run again")
     return "; ".join(found)

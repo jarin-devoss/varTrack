@@ -3378,10 +3378,12 @@ def suite_30_git_poll(orchestrator, gitea, gitea_url, document_rules):
 # ─────────────────────────────────────────────────────────────────────────────
 
 SCHEMA_BRANCH = "e2e-db"                 # the branch of suite 31's rules (config.cue)
+SCHEMA_BRANCH_NEXT = "e2e-db-next"       # the sql-pg rule's second environment, a database of its own
 SCHEMA_ENV = "live"
+PG_DATABASES = {"live": "e2e_schema_live", "next": "e2e_schema_next"}      # the sql-pg rule's destination_template
 SCHEMA_FILES = {"sql-pg": "e2e-db/postgres.yaml", "sql-mysql": "e2e-db/mysql.yaml",
                 "mongo-schema": "e2e-db/mongo.yaml"}
-SCHEMA_CUE = ("db/sql-schema.cue", "db/mongo-schema.cue")
+SCHEMA_CUE = ("db/sql-schema.cue", "db/mongo-schema.cue", "db/users.cue")
 SCHEMA_DB = "e2e_schema_live"            # the Mongo rule's destination_template
 MIGRATION_HISTORY = "vartrack_schema_history"
 
@@ -3414,16 +3416,15 @@ MONGO_SCHEMA = """collections:
   users:
     indexes:
       email_1: {keys: [{field: email, order: 1}], unique: true}
-    validator:
-      required: [email]
-      properties: {email: {bsonType: string}}
+    schema: db/users.cue
 """
 
 
-def _sql(engine: str, query: str) -> list:
-    """Run *query* in suite 31's database of *engine*, as somebody at its console would."""
+def _sql(engine: str, query: str, database: str | None = None) -> list:
+    """Run *query* in suite 31's database of *engine* (the sql-pg rule's `live` one, unless told), as somebody at its
+    console would."""
     login = {"user": os.environ.get("SQL_USER", "vartrack"), "password": os.environ.get("SQL_PASSWORD", "VarTrack123")}
-    database = os.environ.get("SQL_DATABASE", "e2e_schema")
+    database = database or (PG_DATABASES["live"] if engine == "postgres" else os.environ.get("SQL_DATABASE", "e2e_schema"))
     if engine == "postgres":
         conn = psycopg.connect(host=os.environ.get("POSTGRES_HOST", "postgres"), dbname=database, autocommit=True,
                                **login)
@@ -3443,8 +3444,9 @@ def _columns(engine: str, table: str) -> list[str]:
                                        f"WHERE table_schema = {schema} AND table_name = '{table}' ORDER BY ordinal_position")]
 
 
-def _history(engine: str) -> list[str]:
-    return [r[0] for r in _sql(engine, f"SELECT id FROM {MIGRATION_HISTORY} WHERE id <> '_fingerprint' ORDER BY id")]
+def _history(engine: str, database: str | None = None) -> list[str]:
+    return [r[0] for r in _sql(engine, f"SELECT id FROM {MIGRATION_HISTORY} WHERE id <> '_fingerprint' ORDER BY id",
+                               database)]
 
 
 def _wait_until(holds, seconds: float) -> bool:
@@ -3487,12 +3489,14 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
 
     try:
         hold_git_poll()                  # until the check that the poll does not try a failed migration again
-        _sql("postgres", f"DROP TABLE IF EXISTS users, {MIGRATION_HISTORY}")
-        _sql("postgres", "DROP SEQUENCE IF EXISTS attempts")
+        for database in PG_DATABASES.values():          # one for each environment of the rule: varTrack makes none
+            _sql("postgres", f"DROP DATABASE IF EXISTS {database} WITH (FORCE)", "e2e_schema")
+            _sql("postgres", f"CREATE DATABASE {database}", "e2e_schema")
         _sql("mysql", f"DROP TABLE IF EXISTS users, {MIGRATION_HISTORY}")
         mongo.drop_database(SCHEMA_DB)
-        gitea.delete_branch(CONFIG_REPO, SCHEMA_BRANCH)
-        gitea.ensure_branch(CONFIG_REPO, SCHEMA_BRANCH)
+        for branch in (SCHEMA_BRANCH, SCHEMA_BRANCH_NEXT):
+            gitea.delete_branch(CONFIG_REPO, branch)
+            gitea.ensure_branch(CONFIG_REPO, branch)
         for name in SCHEMA_CUE:
             result.schema_commit = gitea.push_schema_file(
                 name, Path(f"/e2e/schemas/cue/{name}").read_bytes(), "e2e: database schema files")
@@ -3517,6 +3521,22 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
                          str(_columns("postgres", "users")))
         check_already_applied(result, deliver("sql-pg", phone_sha, "postgres, same again"), phone_sha,
                               "postgres, same again: ")
+
+        # One rule, a database for each environment: the `next` branch changes e2e_schema_next, which has only the first.
+        sha = gitea.push_file_on(CONFIG_REPO, SCHEMA_FILES["sql-pg"], PG_INIT.encode(), "e2e: postgres, next",
+                                 SCHEMA_BRANCH_NEXT)
+        task_id = trigger_push(orchestrator, "sql-pg", SCHEMA_BRANCH_NEXT, sha, gitea_url, [SCHEMA_FILES["sql-pg"]])
+        next_run = wait_for_task(orchestrator, task_id) if task_id else None
+        if next_run:
+            check_synced(result, next_run, "postgres, next: ")
+        result.add_check("postgres, next: its own database has the first migration only",
+                         _history("postgres", PG_DATABASES["next"]) == ["0001_init"]
+                         and "phone" not in [r[0] for r in _sql(
+                             "postgres", "SELECT column_name FROM information_schema.columns WHERE table_name = 'users'",
+                             PG_DATABASES["next"])],
+                         str(_history("postgres", PG_DATABASES["next"])))
+        result.add_check("postgres, next: the live database is untouched by it",
+                         _history("postgres") == ["0001_init", "0002_add_phone"], str(_history("postgres")))
 
         _, dropped = push("sql-pg", PG_DROP, "postgres, DROP without destructive")
         if dropped:
@@ -3551,10 +3571,13 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
                               "mysql, same again: ")
 
         # ── MongoDB: a dropped index is put back by the watcher ──
+        users = mongo[SCHEMA_DB]["users"]
+        users.insert_many([{"email": "ada@example.com"}, {"name": "has no email"}])   # there before the file
         _, made = push("mongo-schema", MONGO_SCHEMA, "mongo, first")
         if made:
             check_synced(result, made, "mongo, first: ")
-        users = mongo[SCHEMA_DB]["users"]
+            result.add_check("mongo, first: the plan counts the documents the validator fails",
+                             "1 of about 2 documents fail it" in note(made), note(made)[:200])
         result.add_check("mongo, first: the unique index is there",
                          users.index_information().get("email_1", {}).get("unique") is True,
                          str(sorted(users.index_information())))
@@ -3562,6 +3585,25 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
         healed = _wait_until(lambda: "email_1" in users.index_information(), 90)
         result.add_check("mongo, drift: the watcher put the dropped index back", healed,
                          str(sorted(users.index_information())))
+
+        # ── MongoDB: the validator is the CUE schema's, and a hand edit of it is put back ──
+        def validator() -> dict:
+            found = list(mongo[SCHEMA_DB].list_collections(filter={"name": "users"}))
+            return ((found[0].get("options") or {}).get("validator") or {}).get("$jsonSchema", {}) if found else {}
+
+        result.add_check("mongo, validator: it is db/users.cue converted, titled with its path",
+                         validator().get("title") == "db/users.cue" and validator().get("required") == ["email"],
+                         str(validator())[:200])
+        try:
+            users.insert_one({"name": "refused: no email"})
+            refused = False
+        except Exception:
+            refused = True
+        result.add_check("mongo, validator: a document the schema refuses is refused by the database", refused)
+        mongo[SCHEMA_DB].command("collMod", "users", validator={})
+        put_back = _wait_until(lambda: validator().get("title") == "db/users.cue", 90)
+        result.add_check("mongo, validator: a validator removed by hand is put back by the watcher", put_back,
+                         str(validator())[:200])
 
         # ── A local file never changes a database ──
         token = requests.post(f"{gitea_url}/api/v1/users/demo-admin/tokens", timeout=15,

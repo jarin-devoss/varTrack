@@ -25,6 +25,7 @@
 | Helm | Release name | `"app-{env}"` | `app-production` |
 | ConfigMap | ConfigMap name | `"myapp-{env}"` | `myapp-production` |
 | [Git repository](../sinks/git.md) | Folder under the datasource's `base_path` | `"checkout/{env}"` | `apps/checkout/production` |
+| [SQL database](../sinks/sql.md) | The database | `"orders_{env}"` | `orders_production` |
 | [OCI registry](../sinks/oci.md) | Folder inside the artifact, under the datasource's `base_path` | `"checkout"` | `config/checkout/values.yaml` |
 
 ---

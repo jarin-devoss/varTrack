@@ -53,6 +53,18 @@ def test_drift_ignore_keys_are_shown_but_not_counted():
     assert next(k for k in result["keys"] if k["key"] == "B")["liveValue"] == "3"
 
 
+def test_drift_ignore_names_what_the_sink_found_outside_git_as_well():
+    # A table an application makes itself: users.tmp_* is shown as ignored, and users.nickname as unmanaged.
+    rule = {"datasource": "redis", "drift_ignore": ["users.tmp_*"]}
+    found = [("users.tmp_cache", "column added outside varTrack"), ("users.nickname", "column added outside varTrack")]
+    with (patch.object(views, "_read_current", return_value=({"A": "1", "B": "2", "TOKEN": "s"}, None)),
+          patch.object(views, "_unmanaged", return_value=found)):
+        result = views._compare_now(rule, "default", RECORD, ("default", "redis", "production"))
+    states = {k["key"]: k["state"] for k in result["keys"]}
+    assert states["users.tmp_cache"] == "ignored" and states["users.nickname"] == "unmanaged"
+    assert result["differs"] == 0
+
+
 def test_an_unreadable_sink_is_unknown_not_drifted():
     from app.ui import drift
 
@@ -94,3 +106,16 @@ def test_an_environment_no_branch_feeds_any_more_is_not_compared_or_called_drift
     assert (status, drifted) == ("in_sync", [])
     assert message == "1 environment match Git"
 
+
+
+def test_the_unmanaged_look_is_given_the_keys_git_holds():
+    seen = []
+
+    def unmanaged(rule, tenant, env, keys):
+        seen.append(sorted(keys))
+        return []
+
+    with (patch.object(views, "_read_current", return_value=({"A": "1", "B": "2", "TOKEN": "s"}, None)),
+          patch.object(views, "_unmanaged", side_effect=unmanaged)):
+        views._compare_now({"datasource": "redis"}, "default", RECORD, ("default", "redis", "production"))
+    assert seen == [["A", "B", "TOKEN"]]

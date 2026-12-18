@@ -14,7 +14,7 @@ import pytest
 import yaml
 
 from app.pipeline import datasource_settings, push_attempts, schema_rules, transformer
-from app.pipeline.sinks import create_sink, sql_text
+from app.pipeline.sinks import create_sink, sql_shape, sql_text
 from app.pipeline.sinks.base import Unreadable
 from app.pipeline.sinks.settings import Settings
 from app.pipeline.sinks.sql import SchemaFileError, SqlSink, SqlSyncError, parse, problem_of, Migration
@@ -51,9 +51,27 @@ class FakeDatabase:
         self.ran: list[str] = []
         self.said: list[str] = []                   # every statement, and BEGIN / COMMIT / ROLLBACK
         self.fail: dict[str, Exception] = {}        # {part of a statement: what it raises}
-        self.shape = [("users", "id", "int")]
+        self.shape = sql_shape.empty()              # what the tables are: the shape a sync keeps
+        self.shape["tables"]["users"] = {}
+        self.shape["columns"]["users.id"] = {"type": "int", "null": False, "default": None}
+        self.history_columns = {"id", "sha256", "sql_text", "commit_sha", "applied_at", "duration_ms", "rule", "file",
+                                "how", "seen_sha256"}
         self.lock_free = True
         self.connected: list[dict] = []
+
+    def shape_rows(self, kind):
+        """The rows of one query of a shape, as the sink reads them from either engine."""
+        shape = self.shape
+        if kind == "tables":
+            return [(name,) for name in shape["tables"]]
+        if kind == "columns":
+            return [tuple(name.rsplit(".", 1)) + (c["type"], c["null"], c["default"])
+                    for name, c in shape["columns"].items()]
+        if kind == "indexes":
+            return [(i["table"], name, i["def"], i["valid"]) for name, i in shape["indexes"].items()]
+        if kind == "constraints":
+            return [(c["table"], name.split(".", 1)[1], c["def"]) for name, c in shape["constraints"].items()]
+        return []
 
     def connect(self, **options):
         self.connected.append(options)
@@ -93,6 +111,12 @@ class FakeCursor:
             self._answer([(1 if db.lock_free else 0,)])
         elif "RELEASE_LOCK" in query:
             self._answer([(1,)])
+        elif "vartrack: " in query:
+            self._answer(db.shape_rows(query.split("vartrack: ")[1].split(" */")[0]))
+        elif query.startswith("SELECT column_name FROM information_schema.columns"):
+            self._answer([(name,) for name in sorted(db.history_columns)])
+        elif query.startswith("ALTER TABLE") and "seen_sha256" in query:
+            db.history_columns |= {"how", "seen_sha256"}
         elif "pg_tables" in query or "information_schema.tables" in query:
             self._answer([(1,)] if db.history is not None else [])
         elif query.startswith("CREATE TABLE IF NOT EXISTS"):
@@ -104,10 +128,6 @@ class FakeCursor:
             db.history[args[0]] = args
         elif query.startswith("DELETE FROM"):
             db.history.pop(args[0], None)
-        elif "information_schema.columns" in query:
-            self._answer(list(db.shape))
-        elif "pg_indexes" in query or "information_schema.statistics" in query:
-            self._answer([])
         else:
             db.ran.append(query.strip())
 
@@ -305,20 +325,114 @@ def test_a_lock_another_sync_holds_is_something_passing(database):
 
 # ── Changes made by hand ──────────────────────────────────────────────────────
 
+def _column(kind="int", null=True, default=None):
+    return {"type": kind, "null": null, "default": default}
+
+
 def test_a_change_made_by_hand_is_reported_until_the_next_migration(database):
     _sync(_sink())
-    database.shape.append(("users", "by_hand", "int"))
-    assert _sync(_sink())["note"] == "the tables were changed outside varTrack since the last sync"
-    assert _sink().unmanaged("production") == [("schema", "the tables were changed outside varTrack since the last sync")]
+    database.shape["columns"]["users.nickname"] = _column("text")
+    assert _sync(_sink())["note"] == "changed outside varTrack since the last sync: users.nickname"
+    assert _sink().unmanaged("production") == [("users.nickname", "column added outside varTrack")]
     data = _data()
     data["migrations"]["0003_new"] = {"sql": "SELECT 3"}
     _sync(_sink(), data)
     assert _sink().unmanaged("production") == []
 
 
+@pytest.mark.parametrize("engine", ENGINES)
+def test_the_drift_names_each_object_and_says_what_happened_to_it(database, engine):
+    _sync(_sink(engine))
+    shape = database.shape
+    shape["columns"]["users.email"] = _column("varchar(255)", null=False)
+    shape["indexes"]["orders_created"] = {"table": "users", "def": "CREATE INDEX orders_created ON users (id)",
+                                          "valid": True}
+    shape["constraints"]["users.users_pkey"] = {"table": "users", "def": "PRIMARY KEY (id)"}
+    _sync(_sink(engine), {"migrations": {"0001_a": {"sql": "SELECT 1"}}})        # keeps this shape
+    del shape["indexes"]["orders_created"]
+    shape["columns"]["users.email"] = _column("text", null=True, default="''")
+    del shape["constraints"]["users.users_pkey"]
+    shape["indexes"]["users_phone"] = {"table": "users", "def": "CREATE INDEX users_phone ON users (id)",
+                                       "valid": False}
+    assert _sink(engine).unmanaged("production") == [
+        ("users.email", "column changed outside varTrack: varchar(255) → text, now accepts NULL, default none → ''"),
+        ("orders_created", "index dropped outside varTrack"),
+        ("users_phone", "index is not valid"),
+        ("users.users_pkey", "constraint dropped outside varTrack"),
+    ]
+
+
+def test_a_table_added_or_dropped_by_hand_is_one_pair_and_not_one_for_each_column(database):
+    _sync(_sink())
+    database.shape["tables"]["audit"] = {}
+    database.shape["columns"]["audit.id"] = _column()
+    database.shape["columns"]["audit.at"] = _column("timestamp")
+    assert _sink().unmanaged("production") == [("audit", "table added outside varTrack")]
+    database.shape["tables"].pop("audit")
+    database.shape["columns"].pop("audit.id")
+    database.shape["columns"].pop("audit.at")
+    database.shape["tables"].pop("users")
+    database.shape["columns"].pop("users.id")
+    assert _sink().unmanaged("production") == [("users", "table dropped outside varTrack")]
+
+
+def test_a_report_holds_fifty_objects_and_says_how_many_more(database):
+    _sync(_sink())
+    for number in range(53):
+        database.shape["columns"][f"users.extra_{number:02d}"] = _column()
+    pairs = _sink().unmanaged("production")
+    assert len(pairs) == 51 and pairs[0] == ("users.extra_00", "column added outside varTrack")
+    assert pairs[-1] == ("…", "and 3 more")
+    assert _sync(_sink())["note"].endswith("users.extra_00, users.extra_01, users.extra_02, users.extra_03 and 49 more")
+
+
+def test_the_shape_is_kept_as_canonical_json_and_its_hash_is_the_rows_sha256(database):
+    _sync(_sink())
+    row = database.history["_fingerprint"]
+    assert row[2] == sql_shape.canonical(database.shape) and row[1] == sql_shape.digest(database.shape)
+    assert " " not in row[2].replace("CREATE INDEX", "")
+    reordered = sql_shape.empty()
+    for kind in reversed(sql_shape.KINDS):
+        reordered[kind] = dict(reversed(list(database.shape[kind].items())))
+    assert sql_shape.canonical(reordered) == row[2]
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_fingerprint_an_older_release_kept_is_replaced_without_a_report(database, engine):
+    _sync(_sink(engine))
+    database.history["_fingerprint"] = ("_fingerprint", "f" * 64, "", "a" * 40, 0, "gh/sql", "")
+    database.shape["columns"]["users.by_hand"] = _column()
+    assert _sync(_sink(engine))["note"] == ""
+    assert _sink(engine).unmanaged("production") == []
+    assert database.history["_fingerprint"][2] == sql_shape.canonical(database.shape)
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_history_table_an_older_release_made_gets_the_new_columns_before_anything_else(database, engine):
+    _sync(_sink(engine))
+    database.history_columns -= {"how", "seen_sha256"}
+    database.said.clear()
+    _sync(_sink(engine))
+    alter = [q for q in database.said if q.startswith("ALTER TABLE")]
+    assert len(alter) == 1 and "how varchar(16) NOT NULL DEFAULT 'ran'" in alter[0] and "seen_sha256 char(64)" in alter[0]
+    assert ("IF NOT EXISTS" in alter[0]) == (engine == "postgres")
+    database.said.clear()
+    _sync(_sink(engine))
+    assert not [q for q in database.said if q.startswith("ALTER TABLE")]
+
+
+def test_a_dropped_view_or_an_extensions_table_is_not_in_the_shape(database):
+    # Both engines leave views and extension tables out in the query itself; the shape holds what the query returns.
+    _sync(_sink())
+    queries = " ".join(database.said)
+    assert "relkind IN ('r', 'p')" in queries and "deptype = 'e'" in queries
+    _sync(_sink("mysql"))
+    assert "table_type = 'BASE TABLE'" in " ".join(database.said)
+
+
 def test_the_fingerprint_can_be_turned_off(database):
     _sync(_sink(schema_fingerprint=False))
-    database.shape.append(("users", "by_hand", "int"))
+    database.shape["columns"]["users.by_hand"] = _column()
     assert _sync(_sink(schema_fingerprint=False))["note"] == ""
     assert "_fingerprint" not in database.history
 
@@ -452,15 +566,100 @@ def test_a_sql_datasource_gets_the_sql_sink_and_its_database_is_the_target(monke
     assert type(create_sink(datasource="sql-orders", rule_config=rule, tenant_id="default")) is SqlSink
     assert place_of("sql-orders", rule, "default", "production") == "db:postgres/orders"
     assert place_of("sql-orders", rule, "default", "staging") == "db:postgres/orders"
+    templated = {**rule, "destination_template": "orders_{env}"}
+    assert place_of("sql-orders", templated, "default", "production") == "db:postgres/orders_production"
+    assert place_of("sql-orders", templated, "default", "staging") == "db:postgres/orders_staging"
 
 
 @pytest.mark.parametrize("extra, says", [
     ({}, ""),
     ({"prune": True}, "prune does not apply"),
     ({"self_heal": True}, "self_heal does not apply"),
-    ({"destination_template": "x_{env}"}, "destination_template does not apply"),
+    ({"destination_template": "orders_{env}"}, ""),
     ({"pr_as_env": True}, "never changes a database"),
 ])
 def test_what_a_sql_rule_may_not_say(extra, says):
     found = schema_rules.problem({"platform": "gh", "datasource": "sql-orders", **extra})
     assert says in found if says else found == ""
+
+
+# ── The rule's destination_template names the database ─────────────────────────────────────────────────────────
+
+@pytest.fixture
+def server(monkeypatch):
+    """A server with several databases, each its own FakeDatabase, made when something connects to it."""
+    databases: dict[str, FakeDatabase] = {}
+
+    def connect(**options):
+        name = options.get("dbname") or options.get("database")
+        return databases.setdefault(name, FakeDatabase()).connect(**options)
+
+    monkeypatch.setitem(sys.modules, "psycopg", SimpleNamespace(connect=connect))
+    monkeypatch.setitem(sys.modules, "pymysql", SimpleNamespace(connect=connect))
+    return databases
+
+
+def _templated(engine="postgres", template="orders_{env}"):
+    rule = {"platform": "gh", "datasource": "sql"}
+    if template:
+        rule["destination_template"] = template
+    return SqlSink(settings=_settings(engine), rule_config=rule)
+
+
+def _sync_env(sink, env, data=None, commit="a" * 40):
+    data = _data() if data is None else data
+    return sink.write(flat_data=transformer._flatten(data), data=data, sync_mode=None, datasource="sql", env=env,
+                      repo="acme/shop", branch="main", commit_sha=commit, file_path=FILE)
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_each_environment_changes_its_own_database_with_its_own_history(server, engine):
+    sink = _templated(engine)
+    _sync_env(sink, "staging")
+    assert sorted(server) == ["orders_staging"]
+    assert list(server["orders_staging"].history) == ["0001_init", "0002_add_phone", "_fingerprint"]
+    result = _sync_env(sink, "production", {"migrations": {"0001_init": {"sql": "SELECT 1"}}})
+    assert sorted(server) == ["orders_production", "orders_staging"]
+    assert result["written"] == 1 and server["orders_production"].ran == ["SELECT 1"]
+    assert "0002_add_phone" not in server["orders_production"].history
+    sink.close()
+
+
+def test_no_template_changes_the_datasources_database(server):
+    _sync_env(_templated(template=""), "production")
+    assert sorted(server) == ["shop"]
+
+
+def test_an_environment_with_a_slash_or_a_dot_is_made_safe(server):
+    _sync_env(_templated(), "release/1.0")
+    assert sorted(server) == ["orders_release_1_0"]
+
+
+@pytest.mark.parametrize("template, says", [
+    ("orders; DROP DATABASE x; {env}", "is not a database name"),
+    ("orders-{env}", "is not a database name"),
+    ("{env}_" + "x" * 70, "is not a database name"),
+    ("orders_{team}", "may use {env} and {tenant} only"),
+    ("orders_{0}", "may use {env} and {tenant} only"),
+])
+def test_a_template_that_is_not_a_database_name_is_refused_before_any_connection(server, template, says):
+    with pytest.raises(SqlSyncError, match=says.replace("{", r"\{").replace("}", r"\}")):
+        _sync_env(_templated(template=template), "production")
+    assert server == {}
+
+
+def test_the_tenant_may_be_in_the_name(server):
+    sink = SqlSink(settings=_settings(), rule_config={"platform": "gh", "datasource": "sql",
+                                                      "destination_template": "{tenant}_{env}"}, tenant_id="acme-eu")
+    _sync_env(sink, "production")
+    assert sorted(server) == ["acme_eu_production"]
+
+
+def test_drift_and_the_dry_run_ask_the_environments_own_database(server):
+    sink = _templated()
+    _sync_env(sink, "staging")
+    assert sink.plan(_data(), "production", FILE)["plan"] == ["apply migration 0001_init", "apply migration 0002_add_phone"]
+    assert sink.plan(_data(), "staging", FILE)["plan"] == []
+    assert sorted(server) == ["orders_production", "orders_staging"]
+    assert sink.read_values(["migrations.0001_init.sql"], "sql", "production") == {}
+    assert "migrations.0001_init.sql" in sink.read_values(["migrations.0001_init.sql"], "sql", "staging")

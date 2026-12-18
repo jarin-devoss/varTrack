@@ -201,7 +201,7 @@ class OciSink(BaseSink):
         """Who moved the tag, when it was not varTrack."""
         return self._moved(env)
 
-    def unmanaged(self, env: str) -> list[tuple[str, str]]:
+    def unmanaged(self, env: str, keys: Collection[str] = ()) -> list[tuple[str, str]]:
         """A tag moved outside varTrack to an artifact with the files varTrack wants: no key differs, but the tag is
         not the one varTrack pushed. Shown, never counted."""
         try:

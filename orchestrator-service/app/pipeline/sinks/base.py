@@ -151,9 +151,9 @@ class BaseSink(IFactory, ABC):
         """Write what was kept for *env*; the commit's id, or None when there was nothing to change."""
         return None
 
-    def unmanaged(self, env: str) -> list[tuple[str, str]]:
+    def unmanaged(self, env: str, keys: Collection[str] = ()) -> list[tuple[str, str]]:
         """(name, why) of what the drift report should show about *env* though no key of Git speaks of it. Shown,
-        never counted as drift."""
+        never counted as drift. *keys* are the keys Git holds for the target, for a sink that looks only where they do."""
         return []
 
     def drift_note(self, env: str) -> str:
