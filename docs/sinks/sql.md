@@ -78,6 +78,7 @@ migrations:
   "0004_drop_legacy":
     sql: DROP TABLE legacy_orders;
     destructive: true
+    removes: {tables: [legacy_orders]}
 ```
 
 A migration is named with four digits, an underscore and lower-case words (`0002_add_phone`). The name is its identity in the database, so it has to be unique across every file that writes to that database.
@@ -87,6 +88,8 @@ A migration is named with four digits, an underscore and lower-case words (`0002
 | `sql` | required |
 | `transaction` | Postgres only. `false` for a statement Postgres refuses inside a transaction, such as `CREATE INDEX CONCURRENTLY`. The migration then holds one statement |
 | `destructive` | The author's statement that this drops or empties something. The [schema](#the-schema) checks it; the sink does not read the SQL to decide |
+| `leaves` | What the step leaves in the database: [What a migration leaves](#what-a-migration-leaves) |
+| `removes` | What a `destructive` step takes away. The schema requires it when the SQL drops something |
 
 ---
 
@@ -94,7 +97,7 @@ A migration is named with four digits, an underscore and lower-case words (`0002
 
 Every file is checked by a CUE schema and has to pass it: `strict_validation` is always on for this sink. Put the schema in the [schema repository](../configuration/schema-registry.md), as `schema.yaml.cue` for a file named `schema.yaml`, or name it with `schema_map`.
 
-This one refuses `DROP`, `TRUNCATE` and `DELETE FROM` unless the migration says `destructive: true`, so a reviewer sees it on the pull request:
+This one refuses `DROP`, `TRUNCATE` and `DELETE FROM` unless the migration says `destructive: true`, so a reviewer sees it on the pull request. A `destructive` migration whose SQL says `DROP` also has to say what it `removes`:
 
 ```cue schema nested
 migrations: [string]: #Migration
@@ -105,16 +108,51 @@ migrations: [!~"^[0-9]{4}_[a-z0-9_]+$"]: error("a migration is named like 0001_a
 	sql:         string & !=""
 	destructive: *false | bool
 	transaction: *true | bool
+	leaves?:     #Objects
+	removes?:    #Objects
 	if !destructive {
 		sql: !~"(?i)\\b(drop|truncate)\\b|\\bdelete\\s+from\\b"
 	}
+	if destructive && sql =~ "(?i)\\bdrop\\b" {
+		removes: #Objects
+		_named:  len(removes.tables) + len(removes.columns) + len(removes.indexes) + len(removes.constraints) + len(removes.views)
+		_named:  >0
+	}
 }
+
+#Objects: {
+	tables:      *[] | [...#Table]
+	columns:     *[] | [...#Column]
+	indexes:     *[] | [...#Table]
+	constraints: *[] | [...#Column]
+	views:       *[] | [...#Table]
+}
+
+#Table:  =~"^([a-z_][a-z0-9_]*\\.)?[a-z_][a-z0-9_]*$"
+#Column: =~"^([a-z_][a-z0-9_]*\\.){1,2}[a-z_][a-z0-9_]*$"
 ```
 
 ```yaml data
 migrations:
   "0001_init":
     sql: CREATE TABLE users (id bigserial PRIMARY KEY);
+    leaves: {tables: [users], columns: [users.id]}
+  "0002_drop_legacy":
+    sql: DROP TABLE legacy_orders;
+    destructive: true
+    removes: {tables: [legacy_orders]}
+```
+
+```yaml data fails
+# expect: 0002_drop_legacy
+migrations:
+  "0002_drop_legacy":
+    sql: DROP TABLE legacy_orders;
+```
+
+```yaml data fails
+# expect: 0002_drop_legacy
+migrations:
   "0002_drop_legacy":
     sql: DROP TABLE legacy_orders;
     destructive: true
@@ -125,6 +163,24 @@ migrations:
 migrations:
   "0002_drop_legacy":
     sql: DROP TABLE legacy_orders;
+    destructive: true
+    removes: {tables: []}
+```
+
+```yaml data fails
+# expect: Users-Phone
+migrations:
+  "0003_phone_index":
+    sql: CREATE INDEX users_phone ON users (phone);
+    leaves: {indexes: [Users-Phone]}
+```
+
+```yaml data fails
+# expect: phone
+migrations:
+  "0003_phone":
+    sql: ALTER TABLE users ADD COLUMN phone varchar(32);
+    leaves: {columns: [phone]}
 ```
 
 ```yaml data fails
@@ -142,7 +198,7 @@ The check is a pattern over the text, not a SQL parser: it catches the common st
 ## What a sync does
 
 1. Takes a lock on the database, so two syncs never run at once. A second one waits `lock_timeout`, then is retried later.
-2. Creates the history table when there is none.
+2. Refuses a database that holds tables and no history ([taking it over](#taking-over-a-live-database)); otherwise creates the history table when there is none.
 3. Compares the file with the table:
 
 | The migration is | Then |
@@ -167,6 +223,77 @@ The **history table** holds `id`, `sha256`, `sql_text`, `commit_sha`, `applied_a
 A MySQL migration, or a Postgres one with `transaction: false`, is recorded after its statement ran. A worker that dies between the two leaves the change without its row, and the next sync fails with the database's own error (`table already exists`). Look at the database, then either undo the change by hand and **Sync** again, or insert the row yourself: `sha256` is the SHA-256 of the migration's `sql`, exactly as the YAML gives it.
 
 A failed `CREATE INDEX CONCURRENTLY` can also leave an invalid index, which you drop by hand before trying again.
+
+---
+
+## What a migration leaves
+
+A database may already have what a migration would make: someone ran it by hand, or another tool did. A migration can say what it leaves behind, and what it removes, and the sink then looks before it runs the step and after.
+
+```yaml
+migrations:
+  "0004_phone_index":
+    sql: CREATE INDEX CONCURRENTLY users_phone ON users (phone);
+    transaction: false
+    leaves: {indexes: [users_phone]}
+  "0005_split_name":
+    sql: ALTER TABLE users ADD COLUMN first_name text, ADD COLUMN last_name text;
+    leaves: {columns: [users.first_name, users.last_name]}
+  "0006_drop_legacy":
+    sql: DROP TABLE legacy_orders;
+    destructive: true
+    removes: {tables: [legacy_orders]}
+```
+
+`leaves` and `removes` name `tables`, `columns` (`table.column`), `indexes`, `constraints` (`table.constraint`) and `views`. A table in another schema than the connection's is written `billing.invoices`, and a column `billing.invoices.total`. A MySQL index may be written as `orders_created` or `orders.orders_created`.
+
+**Before the step**, which is not recorded yet:
+
+| The database | Then |
+|---|---|
+| none of it is as the step says | the step runs |
+| all of it is | the step is recorded with `how = found` and does not run: `found migration 0004_phone_index: index users_phone is already there` |
+| some of it is | the file fails and nothing is recorded: `migration 0005_split_name is half done: column users.first_name is there, column users.last_name is not there: finish it by hand, or split it` |
+
+**After the step**, and before its row is written, every name is checked again, and an index has to be valid. On Postgres, in a transaction, a step that fails the check is rolled back as a whole. On MySQL, and on Postgres with `transaction: false`, the statement has run, so the step is not recorded and the file fails with `column users.last_name is not there after it ran`; the next sync finds it done or half done, as above.
+
+The history table's `how` column says how each row came to be: `ran`, `adopted` or `found`.
+
+---
+
+## Taking over a live database
+
+A database that holds tables and has no varTrack history is **refused**. The sink changes nothing, not even the history table, and says:
+
+> `the database orders_production already holds 14 tables and no varTrack history: to take it over, add to the rule in config.cue adopt: {production: {through: "<the last migration it already has>", shape: "4f1c9a…"}}`
+
+The dry run says the same. The long digit string is the SHA-256 of the database's **shape**: its base tables, columns, indexes and constraints, as [Drift](#drift) keeps them. To take the database over, the operator puts it in the rule in `config.cue`, in a pull request a reviewer approves:
+
+```cue
+rules: [{
+  platform:   "github"
+  datasource: "sql-orders"
+  repositories: ["acme/orders"]
+  file_name:  "db/schema.yaml"
+  branch_map: {develop: "staging", main: "production"}
+  destination_template: "orders_{env}"
+  adopt: {
+    production: {through: "0002_create_orders", shape: "4f1c9a6e2b7d03a18c5e9f4b6d2a7c1e0b3f58a9d4c6e7120a3b5c8d9e1f2a4b"}   // as the refusal gave it
+  }
+}]
+```
+
+`adopt` is a map from an environment to `{through, shape}`, as `file_path_map` is. `staging` has no entry, so its database is built from the file. Only `config.cue` sets it: a repository's `vartrack.json` cannot take a database over.
+
+The next sync, with the lock held:
+
+1. Reads the database's shape. If its SHA-256 is not `shape`, **nothing happens**: `the database orders_production changed since adopt was written: its shape is now 7be20d…`. A database that is not the one that was reviewed is not taken over.
+2. Checks that every migration up to `through` that says what it `leaves` or `removes` is in that state.
+3. Records those migrations with `how = adopted`, keeps the shape, and runs the ones after `through`. The dry run's line is `adopt migrations 0001_init to 0002_create_orders`, and the result `adopted migrations 0001_init to 0002_create_orders`.
+
+Once the history holds migrations, `adopt` does nothing, and the dry run says `adopt is done: it can be removed from the rule`.
+
+The shape is always pinned: there is no way to say "any shape". With `schema_fingerprint: false` the sink does not claim the whole database, so it is not refused for holding tables; when the first migration of an empty history then fails because its table exists, the error ends with `this database already has it: if it is live, take it over with adopt`.
 
 ---
 

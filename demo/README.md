@@ -237,8 +237,8 @@ docker compose exec -T mongo mongosh shop --quiet --eval 'db.users.dropIndex("em
 ```
 
 The Postgres rule has no self-heal: a migration is never run twice. A change to a table is a new migration in the file
-(`0002_add_phone`), one that was applied cannot be edited, and a `DROP` needs `destructive: true` beside it, where a
-reviewer sees it.
+(`0002_add_phone`), one that was applied cannot be edited, and a `DROP` needs `destructive: true` beside it, and `removes` naming what it
+drops, where a reviewer sees both.
 
 ### 10. Start over
 
