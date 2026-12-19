@@ -19,7 +19,7 @@ type checker interface {
 // checkTimeout is the longest a check asked for now may take: the orchestrator reads the sink, and a heal is asked for.
 const checkTimeout = 90 * time.Second
 
-// checkHandler serves POST /admin/check?platform=&datasource=[&tenant=]: look at that rule now and heal it if it drifted,
+// checkHandler serves POST /admin/check?platform=&rule=[&tenant=]: look at that rule now and heal it if it drifted,
 // instead of at the next poll. It answers with what each watcher of the rule found.
 //
 // The call acts on the system, so it needs an admin grant signed with the watcher's secret (the same HS256 grants as the
@@ -44,9 +44,9 @@ func checkHandler(mgr checker, secret string) http.Handler {
 				return
 			}
 		}
-		platform, datasource := r.URL.Query().Get("platform"), r.URL.Query().Get("datasource")
+		platform, datasource := r.URL.Query().Get("platform"), r.URL.Query().Get("rule")
 		if platform == "" || datasource == "" {
-			fail(w, http.StatusBadRequest, "platform and datasource are required")
+			fail(w, http.StatusBadRequest, "platform and rule are required")
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), checkTimeout)

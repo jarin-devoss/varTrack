@@ -51,7 +51,7 @@ func (f *fakeCLIService) ValidateFile(context.Context, *pb.ValidateFileRequest, 
 
 func (f *fakeCLIService) GetTask(_ context.Context, in *pb.GetCliTaskRequest, _ ...grpc.CallOption) (*pb.CliTask, error) {
 	return &pb.CliTask{
-		TaskId: in.GetTaskId(), Datasource: "mongo", State: enums.TaskState_TASK_STATE_SUCCEEDED, Written: 19,
+		TaskId: in.GetTaskId(), Rule: "mongo", State: enums.TaskState_TASK_STATE_SUCCEEDED, Written: 19,
 		CreatedAt: timestamppb.New(time.Date(2026, 10, 18, 9, 0, 0, 0, time.UTC)),
 	}, nil
 }
@@ -63,7 +63,7 @@ func (f *fakeCLIService) ListTasks(_ context.Context, in *pb.ListCliTasksRequest
 	resp := &pb.ListCliTasksResponse{}
 	for _, rule := range in.GetRules() {
 		if rule == "gitea/mongo" {
-			resp.Tasks = append(resp.Tasks, &pb.CliTask{TaskId: "task-1", Datasource: "mongo", Platform: "gitea",
+			resp.Tasks = append(resp.Tasks, &pb.CliTask{TaskId: "task-1", Rule: "mongo", Platform: "gitea",
 				TenantId: in.GetTenantId(), State: enums.TaskState_TASK_STATE_RUNNING})
 		}
 	}
@@ -181,14 +181,14 @@ func TestCLIAuthChain(t *testing.T) {
 		{"no access", "zed", "/sync", syncBody("mongo", "staging", true), 403, "needs read access to acme/configs"},
 		{"reader syncs", "rae", "/sync", syncBody("mongo", "staging", false), 403, "may not push to develop"},
 		{"reader dry-runs production", "rae", "/sync", syncBody("mongo", "production", true), 202, ""},
-		{"reader validates", "rae", "/validate", `{"file_path":"configs/app.yaml","content":"a: 1","datasource":"mongo"}`, 200, ""},
-		{"no access validates the rule", "zed", "/validate", `{"file_path":"configs/app.yaml","content":"a: 1","datasource":"mongo"}`, 403, "read access"},
+		{"reader validates", "rae", "/validate", `{"file_path":"configs/app.yaml","content":"a: 1","rule":"mongo"}`, 200, ""},
+		{"no access validates the rule", "zed", "/validate", `{"file_path":"configs/app.yaml","content":"a: 1","rule":"mongo"}`, 403, "read access"},
 		{"anyone known validates a file", "zed", "/validate", `{"file_path":"configs/app.yaml","content":"a: 1"}`, 200, ""},
 		{"writer syncs staging", "wes", "/sync", syncBody("mongo", "staging", false), 202, ""},
 		{"writer syncs production (protected main)", "wes", "/sync", syncBody("mongo", "production", false), 403, "may not push to main"},
-		{"writer syncs staging from a tag", "wes", "/sync", `{"datasource":"mongo","env":"staging","revision":"v1.4.0"}`, 202, ""},
-		{"writer rolls production back to a tag", "wes", "/sync", `{"datasource":"mongo","env":"production","revision":"v1.4.0"}`, 403, "may not push to main"},
-		{"neither file nor revision", "wes", "/sync", `{"datasource":"mongo","env":"staging"}`, 400, "revision"},
+		{"writer syncs staging from a tag", "wes", "/sync", `{"rule":"mongo","env":"staging","revision":"v1.4.0"}`, 202, ""},
+		{"writer rolls production back to a tag", "wes", "/sync", `{"rule":"mongo","env":"production","revision":"v1.4.0"}`, 403, "may not push to main"},
+		{"neither file nor revision", "wes", "/sync", `{"rule":"mongo","env":"staging"}`, 400, "revision"},
 		{"repository admin syncs production", "ana", "/sync", syncBody("mongo", "production", false), 202, ""},
 		{"varTrack admin syncs production", "root", "/sync", syncBody("mongo", "production", false), 202, ""},
 	}
@@ -267,14 +267,14 @@ func TestCLIAuthChain(t *testing.T) {
 
 func syncBody(datasource, env string, dryRun bool) string {
 	b, _ := json.Marshal(map[string]interface{}{
-		"datasource": datasource, "env": env, "file_path": "configs/app.yaml",
+		"rule": datasource, "env": env, "file_path": "configs/app.yaml",
 		"content": "a: 1", "dry_run": dryRun,
 	})
 	return string(b)
 }
 
 func platformBody(datasource, platform, env string) string {
-	return `{"datasource":"` + datasource + `","platform":"` + platform + `","env":"` + env +
+	return `{"rule":"` + datasource + `","platform":"` + platform + `","env":"` + env +
 		`","file_path":"configs/app.yaml","content":"a: 1"}`
 }
 
@@ -336,5 +336,5 @@ func TestAnOrchestratorThatIgnoresTheReadableRulesShowsNothingExtra(t *testing.T
 type ignoresRules struct{ pb.CLIServiceClient }
 
 func (ignoresRules) ListTasks(context.Context, *pb.ListCliTasksRequest, ...grpc.CallOption) (*pb.ListCliTasksResponse, error) {
-	return &pb.ListCliTasksResponse{Tasks: []*pb.CliTask{{TaskId: "t", Datasource: "mongo", Platform: "gitea"}}}, nil
+	return &pb.ListCliTasksResponse{Tasks: []*pb.CliTask{{TaskId: "t", Rule: "mongo", Platform: "gitea"}}}, nil
 }

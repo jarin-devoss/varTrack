@@ -12,25 +12,25 @@ import (
 
 func newValidateCmd() *cobra.Command {
 	var (
-		filePath   string
-		datasource string
-		platform   string
-		tenantID   string
-		format     string
-		jsonOut    bool
+		filePath string
+		rule     string
+		platform string
+		tenantID string
+		format   string
+		jsonOut  bool
 	)
 
 	cmd := &cobra.Command{
 		Use:   "validate",
 		Short: "Validate a config file against its CUE schema",
 		Long: `Parse a config file and validate it against the CUE schema in the schema
-registry (when a datasource is specified).  No data is written to any sink.
+registry (when a rule is specified).  No data is written to any sink.
 
 Use this in CI pipelines to catch schema violations before merging.
 
 Examples:
-  vt validate --file configs/app.yaml --datasource mongo
-  vt validate --file settings.json --datasource redis --tenant myapp`,
+  vt validate --file configs/app.yaml --rule mongo
+  vt validate --file settings.json --rule redis --tenant myapp`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if filePath == "" {
 				return fmt.Errorf("--file is required")
@@ -51,12 +51,12 @@ Examples:
 			}
 
 			resp, err := gw.Validate(context.Background(), client.ValidateRequest{
-				FilePath:   filepath.ToSlash(filePath),
-				Content:    string(content),
-				Format:     format,
-				Datasource: datasource,
-				Platform:   platform,
-				TenantID:   tenantID,
+				FilePath: filepath.ToSlash(filePath),
+				Content:  string(content),
+				Format:   format,
+				Rule:     rule,
+				Platform: platform,
+				TenantID: tenantID,
 			})
 			if err != nil {
 				return fmt.Errorf("validate: %w", err)
@@ -86,8 +86,8 @@ Examples:
 	}
 
 	cmd.Flags().StringVar(&filePath, "file", "", "Path to the config file")
-	cmd.Flags().StringVar(&datasource, "datasource", "", "Datasource name (used to select the schema)")
-	cmd.Flags().StringVar(&platform, "platform", "", "Platform of the rule — needed only when rules on several platforms write to the datasource")
+	cmd.Flags().StringVar(&rule, "rule", "", "Rule name (used to select the schema)")
+	cmd.Flags().StringVar(&platform, "platform", "", "Platform of the rule — needed only when rules on several platforms have that name")
 	cmd.Flags().StringVar(&tenantID, "tenant", os.Getenv("VARTRACK_TENANT"), "Tenant ID")
 	cmd.Flags().StringVar(&format, "format", "", "File format (auto-detected from extension)")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "Output results as JSON")

@@ -170,7 +170,7 @@ def validate_content(
         if not rule:
             from app.pipeline import rule_layers
             why = next((reason for r, reason in rule_layers.refused_rules(tenant_id)
-                        if r.get("datasource") == datasource and (not platform or r.get("platform") == platform)), "")
+                        if rule_layers.rule_name(r) == datasource and (not platform or r.get("platform") == platform)), "")
             messages.append(f"{why}; checked the whole file" if why
                             else f"no rule for datasource {datasource!r} in tenant {tenant_id!r}; checked the whole file")
 

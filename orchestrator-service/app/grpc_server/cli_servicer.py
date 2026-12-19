@@ -93,7 +93,7 @@ def _task_message(view: dict[str, Any], tenant_id: str = ""):
         task_id=view["task_id"],
         state=_state(view["state"]),
         message=view["message"],
-        datasource=view["datasource"],
+        rule=view["datasource"],
         platform=view.get("platform") or "",
         env=view["env"],
         file_path=view["file_path"],
@@ -116,7 +116,7 @@ class CLIServicer(_ServicerBase):
         from app import cli_ops
 
         # A revision syncs the rule's own file from Git, so it comes without one.
-        needed = ("datasource", "env") if request.revision else ("datasource", "env", "file_path", "content")
+        needed = ("rule", "env") if request.revision else ("rule", "env", "file_path", "content")
         missing = [f for f in needed if not getattr(request, f)]
         if missing:
             context.abort(grpc.StatusCode.INVALID_ARGUMENT, f"required: {', '.join(missing)}")
@@ -130,7 +130,7 @@ class CLIServicer(_ServicerBase):
         submitted_by = _submitted_by(context)
         try:
             task_id = cli_ops.enqueue_sync(
-                datasource=request.datasource,
+                datasource=request.rule,
                 env=request.env,
                 file_path=request.file_path,
                 content=request.content,
@@ -158,7 +158,7 @@ class CLIServicer(_ServicerBase):
             file_path=request.file_path,
             content=request.content,
             fmt=cli_ops.detect_format(request.file_path, request.format),
-            datasource=request.datasource or None,
+            datasource=request.rule or None,
             tenant_id=_tenant_for(context, request.tenant_id),
             platform=request.platform,
         )

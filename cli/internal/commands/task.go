@@ -42,7 +42,7 @@ func newTaskGetCmd() *cobra.Command {
 
 			fmt.Printf("Task:       %s\n", task.TaskID)
 			fmt.Printf("State:      %s\n", task.State)
-			fmt.Printf("Datasource: %s\n", task.Datasource)
+			fmt.Printf("Rule: %s\n", task.Rule)
 			fmt.Printf("Env:        %s\n", task.Env)
 			fmt.Printf("File:       %s\n", task.FilePath)
 			if task.TenantID != "" {
@@ -105,11 +105,11 @@ func newTaskListCmd() *cobra.Command {
 			}
 
 			fmt.Printf("%-36s  %-12s  %-20s  %-12s  %s\n",
-				"TASK ID", "STATE", "DATASOURCE", "ENV", "FILE")
+				"TASK ID", "STATE", "RULE", "ENV", "FILE")
 			fmt.Println(strings.Repeat("─", 100))
 			for _, t := range resp.Tasks {
 				fmt.Printf("%-36s  %-12s  %-20s  %-12s  %s\n",
-					t.TaskID, t.State, t.Datasource, t.Env, t.FilePath)
+					t.TaskID, t.State, t.Rule, t.Env, t.FilePath)
 			}
 			return nil
 		},

@@ -1,6 +1,6 @@
 // Package healer triggers the orchestrator to re-sync a datasource via gRPC.
 //
-// After drift is detected the watcher calls SyncDatasource on the orchestrator's
+// After drift is detected the watcher calls SyncRule on the orchestrator's
 // Watcher gRPC service.  The orchestrator enqueues a Celery sync_all_task and
 // returns immediately; the watcher does not wait for the task to complete —
 // it will confirm healing on the next poll cycle.
@@ -49,7 +49,7 @@ func WithCorrelationID(ctx context.Context, id string) context.Context {
 // HealRequest is the parameters for a self-heal operation.
 type HealRequest struct {
 	// Datasource is the datasource name in the CUE bundle (e.g. "mongo").
-	Datasource string
+	Rule string
 
 	// Platform is the platform name in the CUE bundle (e.g. "github").
 	Platform string
@@ -70,7 +70,7 @@ type HealRequest struct {
 type WatchTarget struct {
 	// Platform and Datasource name the rule.
 	Platform   string
-	Datasource string
+	Rule string
 	// Tenant is the tenant whose rule it is.
 	Tenant string
 }
@@ -173,7 +173,7 @@ func buildCredentials(env *config.Env) credentials.TransportCredentials {
 	return credentials.NewTLS(tlsCfg)
 }
 
-// Heal sends a SyncDatasource request to the orchestrator and waits for acknowledgement.
+// Heal sends a SyncRule request to the orchestrator and waits for acknowledgement.
 //
 // The orchestrator enqueues a Celery task and returns immediately with a
 // task_id; the watcher does not wait for the task to complete.  The
@@ -183,7 +183,7 @@ func (h *Healer) Heal(ctx context.Context, req HealRequest) error {
 		return fmt.Errorf("healer: gRPC client not initialised (dial failed at startup)")
 	}
 	if !h.breaker.allow() {
-		return fmt.Errorf("healer: circuit breaker open — orchestrator unreachable, skipping heal for datasource=%s", req.Datasource)
+		return fmt.Errorf("healer: circuit breaker open — orchestrator unreachable, skipping heal for datasource=%s", req.Rule)
 	}
 
 	if req.Reason == "" {
@@ -206,8 +206,8 @@ func (h *Healer) Heal(ctx context.Context, req HealRequest) error {
 		rctx = metadata.NewOutgoingContext(rctx, md)
 	}
 
-	resp, err := h.client.SyncDatasource(rctx, &pb.SyncDatasourceRequest{
-		Datasource: req.Datasource,
+	resp, err := h.client.SyncRule(rctx, &pb.SyncRuleRequest{
+		Rule: req.Rule,
 		Platform:   req.Platform,
 		Tenant:     req.Tenant,
 		Env:        req.Env,
@@ -215,12 +215,12 @@ func (h *Healer) Heal(ctx context.Context, req HealRequest) error {
 	})
 	if err != nil {
 		h.breaker.recordFailure()
-		return fmt.Errorf("healer: SyncDatasource %s: %w", req.Datasource, err)
+		return fmt.Errorf("healer: SyncRule %s: %w", req.Rule, err)
 	}
 
 	h.breaker.recordSuccess()
 	slog.Info("healer: heal task enqueued",
-		"datasource", req.Datasource,
+		"datasource", req.Rule,
 		"task_id", resp.TaskId,
 		"status", resp.Status,
 	)
@@ -259,7 +259,7 @@ func (s GitState) String() string {
 func (s GitState) MarshalText() ([]byte, error) { return []byte(s.String()), nil }
 
 // Check asks the orchestrator whether the datasource's live state matches the
-// desired state in Git (Watcher.CheckDatasource). An orchestrator without that
+// desired state in Git (Watcher.CheckRule). An orchestrator without that
 // RPC answers with an error, and the caller falls back to healing.
 func (h *Healer) Check(ctx context.Context, req HealRequest) (GitState, string, error) {
 	if h.client == nil {
@@ -268,20 +268,20 @@ func (h *Healer) Check(ctx context.Context, req HealRequest) (GitState, string, 
 	rctx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
 
-	resp, err := h.client.CheckDatasource(rctx, &pb.CheckDatasourceRequest{
-		Datasource: req.Datasource,
+	resp, err := h.client.CheckRule(rctx, &pb.CheckRuleRequest{
+		Rule: req.Rule,
 		Platform:   req.Platform,
 		Tenant:     req.Tenant,
 	})
 	if err != nil {
-		return GitStateUnknown, "", fmt.Errorf("healer: CheckDatasource %s: %w", req.Datasource, err)
+		return GitStateUnknown, "", fmt.Errorf("healer: CheckRule %s: %w", req.Rule, err)
 	}
 	switch resp.GetStatus() {
-	case pb.CheckDatasourceResponse_STATUS_IN_SYNC:
+	case pb.CheckRuleResponse_STATUS_IN_SYNC:
 		return GitStateInSync, resp.GetMessage(), nil
-	case pb.CheckDatasourceResponse_STATUS_DRIFTED:
+	case pb.CheckRuleResponse_STATUS_DRIFTED:
 		return GitStateDrifted, resp.GetMessage(), nil
-	case pb.CheckDatasourceResponse_STATUS_SYNCING:
+	case pb.CheckRuleResponse_STATUS_SYNCING:
 		return GitStateSyncing, resp.GetMessage(), nil
 	default:
 		return GitStateUnknown, resp.GetMessage(), nil
@@ -307,7 +307,7 @@ func (h *Healer) ListTargets(ctx context.Context) ([]WatchTarget, error) {
 	for _, t := range resp.GetTargets() {
 		targets = append(targets, WatchTarget{
 			Platform:   t.GetPlatform(),
-			Datasource: t.GetDatasource(),
+			Rule: t.GetRule(),
 			Tenant:     t.GetTenantId(),
 		})
 	}

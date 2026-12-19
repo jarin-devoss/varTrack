@@ -118,8 +118,8 @@ def _bundle(data: Any, name: str, tenant_id: str, result: Result) -> None:
     _repeated_rules(cues, "config.cue", result)
     _repeated_rules(rules, name, result)
     for i, rule in enumerate(rules, 1):
-        platform, datasource = rule.get("platform"), rule.get("datasource")
-        if not platform or not datasource:
+        platform, datasource = rule.get("platform"), rule_layers.rule_name(rule)
+        if not platform or not rule.get("datasource"):
             result.errors.append(f"{name}: rule {i} needs a platform and a datasource")
             continue
         where = f"{name}: the {platform}/{datasource} rule"
@@ -133,7 +133,7 @@ def _bundle(data: Any, name: str, tenant_id: str, result: Result) -> None:
             if (why := rule_layers.refusal(rule)):
                 result.errors.append(f"{where} would be refused and not loaded: {why}")
             continue
-        cue = next((c for c in cues if c.get("platform") == platform and c.get("datasource") == datasource), None)
+        cue = next((c for c in cues if c.get("platform") == platform and rule_layers.rule_name(c) == datasource), None)
         if cue is None:
             result.errors.append(f"{where}: config.cue has no rule for {platform}/{datasource}")
             continue
@@ -164,9 +164,11 @@ def _bundle(data: Any, name: str, tenant_id: str, result: Result) -> None:
 def _repeated_rules(rules: list[dict], name: str, result: Result) -> None:
     """A rule is identified by its platform and datasource: a second rule for
     the pair is never used, since every lookup takes the first."""
+    from app.pipeline import rule_layers
+
     first: dict[tuple, int] = {}
     for i, rule in enumerate(rules, 1):
-        key = (rule.get("platform"), rule.get("datasource"))
+        key = (rule.get("platform"), rule_layers.rule_name(rule))
         if not all(key):
             continue  # reported as a rule without a platform or datasource
         if key in first:

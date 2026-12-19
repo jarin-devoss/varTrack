@@ -276,8 +276,8 @@ func TestE2E_WebhookPush_Success(t *testing.T) {
 	if call.Platform != "github" {
 		t.Errorf("expected platform 'github', got %q", call.Platform)
 	}
-	if call.Datasource != "mongo" {
-		t.Errorf("expected datasource 'mongo', got %q", call.Datasource)
+	if call.Rule != "mongo" {
+		t.Errorf("expected datasource 'mongo', got %q", call.Rule)
 	}
 	if call.RawPayload != payload {
 		t.Errorf("payload mismatch:\n  got:  %s\n  want: %s", call.RawPayload, payload)

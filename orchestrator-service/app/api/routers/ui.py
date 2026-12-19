@@ -45,6 +45,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from app.pipeline import environment_compare as compare_report
+from app.pipeline.rule_layers import rule_name
 from app.ui import access, ledger, recorder, sessions, views
 
 logger = logging.getLogger(__name__)
@@ -165,7 +166,7 @@ class _Refused(HTTPException):
 
 def _find_rule(tenant: str, platform: str, datasource: str) -> dict:
     for rule in _rules(tenant):
-        if rule.get("platform") == platform and rule.get("datasource") == datasource:
+        if rule.get("platform") == platform and rule_name(rule) == datasource:
             return rule
     raise HTTPException(status_code=404, detail=f"no rule {platform}/{datasource} for tenant {tenant!r}")
 
@@ -178,7 +179,7 @@ def _visible_rule(viewer: access.Viewer, tenant: str, platform: str, datasource:
         # A refused rule is not loaded, but whoever may read it is told why, not that it does not exist.
         from app.pipeline import rule_layers
         for refused, why in rule_layers.refused_rules(tenant):
-            if refused.get("platform") == platform and refused.get("datasource") == datasource:
+            if refused.get("platform") == platform and rule_name(refused) == datasource:
                 if viewer.rule_access(refused, [], tenant).read:
                     raise _Refused(refused, tenant, why)
         raise
@@ -192,7 +193,7 @@ def _visible(viewer: access.Viewer, tenant: str) -> tuple[list[tuple[dict, acces
     """The rules the viewer can see (with what they may do) and the environments they can see."""
     records = ledger.list_targets(tenant)
     visible = viewer.visible_rules(_rules(tenant), records, tenant)
-    by_datasource = {rule.get("datasource"): rule for rule, _ in visible}
+    by_datasource = {rule_name(rule): rule for rule, _ in visible}
     shown = [rec for rec in records if rec.get("datasource") in by_datasource
              and viewer.can_see_target(by_datasource[rec["datasource"]], rec)]
     return visible, shown
@@ -407,7 +408,7 @@ def compare_environments(request: Request, platform: str, datasource: str, env: 
         _, other_rule, _, other_records = _resolve_rule(request, viewer, other_platform, other_datasource, tenant)
 
     def seen(rule_: dict, all_: list[dict], name: str) -> None:
-        record = next((r for r in all_ if r.get("datasource") == rule_.get("datasource") and r.get("env") == name), None)
+        record = next((r for r in all_ if r.get("datasource") == rule_name(rule_) and r.get("env") == name), None)
         if record is None or not viewer.can_see_target(rule_, record):
             raise HTTPException(status_code=404, detail=f"{name} has not been synced yet")
 

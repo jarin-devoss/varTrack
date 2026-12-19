@@ -23,6 +23,7 @@ from celery.exceptions import Retry
 
 from app.worker.celery import celery
 from app.tasks.result import ok, fail
+from app.pipeline import rule_layers
 from app.pipeline.schema_utils import rules_from_bundle_all
 from app.dependencies import DependencyError
 from app.pipeline.env_resolver import heal_branches
@@ -426,7 +427,7 @@ def process_webhook_task(
             meta={"stage": "sync", "progress": 0.60, "files": len(etl.files)},
         )
         slot, slot_waited = None, 0.0
-        limit = sync_slots.limit_for(datasource)
+        limit = sync_slots.limit_for(rule_config.get("datasource") or datasource)
         if limit is not None:
             try:
                 slot, slot_waited = _take_slot(self, limit, task_id=task_id, tenant_id=tenant_id, ui_task=ui_task)
@@ -628,7 +629,7 @@ def sync_all_task(
     # A heal requested for one datasource (the watcher saw it drift) re-syncs
     # only that datasource's rules; the periodic beat passes neither and heals all.
     if datasource:
-        heal_rules = [r for r in heal_rules if r.get("datasource") == datasource]
+        heal_rules = [r for r in heal_rules if rule_layers.rule_name(r) == datasource]
     if platform:
         heal_rules = [r for r in heal_rules if r.get("platform") == platform]
     if not heal_rules:
@@ -678,7 +679,7 @@ def sync_all_task(
                 process_webhook_task.apply_async(
                     kwargs={
                         "platform":    rule.get("platform", "github"),
-                        "datasource":  rule.get("datasource", ""),
+                        "datasource":  rule_layers.rule_name(rule),
                         "raw_payload": json.dumps({
                             "ref":        f"refs/heads/{branch}",
                             "after":      sha,
@@ -768,7 +769,7 @@ def process_cli_sync_task(
             what = f"platform {platform!r} and datasource {datasource!r}" if platform else f"datasource {datasource!r}"
             from app.pipeline import rule_layers
             why = next((reason for rule, reason in rule_layers.refused_rules(tenant_id)
-                        if rule.get("datasource") == datasource and (not platform or rule.get("platform") == platform)), "")
+                        if rule_layers.rule_name(rule) == datasource and (not platform or rule.get("platform") == platform)), "")
             return fail(task_id, why or f"{what} not found in bundle for tenant {tenant_id!r}", tenant_id=tenant_id)
 
         platform = str(rule_config.get("platform", ""))
@@ -887,7 +888,7 @@ def process_cli_sync_task(
 
         # A CLI sync writes to the same stores a push does: it takes a slot of the datasource's limit too.
         slot = None
-        limit = sync_slots.limit_for(datasource)
+        limit = sync_slots.limit_for(rule_config.get("datasource") or datasource)
         if limit is not None:
             try:
                 slot, _ = _take_slot(self, limit, task_id=task_id, tenant_id=tenant_id, ui_task=ui_task)

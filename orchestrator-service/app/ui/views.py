@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from app.pipeline import repo_scope
+from app.pipeline.rule_layers import rule_name as _rule_identity
 from app.tasks.payload import extract_prune_config
 from app.ui import ledger
 
@@ -42,7 +43,7 @@ def sink_type(rule: dict) -> str:
 
 
 def rule_name(rule: dict) -> str:
-    return f"{rule.get('platform', 'github')}/{rule.get('datasource', '')}"
+    return f"{rule.get('platform', 'github')}/{_rule_identity(rule)}"
 
 
 def _sync_mode(raw: Any) -> str:
@@ -301,7 +302,7 @@ def would_change(rule: dict, tenant: str, env: str, desired: dict[str, str],
 
 
 def _cache_key(rule: dict, tenant: str, record: dict) -> tuple:
-    return (tenant, rule.get("datasource"), record["env"])
+    return (tenant, _rule_identity(rule), record["env"])
 
 
 def _usable(hit: tuple | None, record: dict) -> bool:
@@ -466,7 +467,7 @@ def compare_all(rules: list[dict], tenant: str, records: list[dict]) -> None:
     rest are read together, so a sink that is slow to answer (or unreachable)
     delays the list by its own wait, not by the sum of everyone's.
     """
-    pairs = [(rule, rec) for rule in rules for rec in records if rec.get("datasource") == rule.get("datasource")]
+    pairs = [(rule, rec) for rule in rules for rec in records if rec.get("datasource") == _rule_identity(rule)]
     cold = []
     for rule, rec in pairs:
         with _compare_lock:
@@ -485,7 +486,7 @@ def _drift_marker(tenant: str, rule: dict, env: str, differs: bool) -> str | Non
     """Remember when drift was first seen, and emit DriftDetected once per episode."""
     try:
         r = ledger._redis()
-        key = f"vt:ui:drift:{tenant}:{rule.get('datasource')}:{env}"
+        key = f"vt:ui:drift:{tenant}:{_rule_identity(rule)}:{env}"
         if not differs:
             r.delete(key)
             return None
@@ -588,7 +589,7 @@ def unsynced_target(rule: dict, tenant: str, env: str, branch: str) -> dict[str,
 def rule_view(rule: dict, tenant: str, records: list[dict], tasks: list[dict]) -> dict[str, Any]:
     name = rule_name(rule)
     rule_tasks = [t for t in tasks if t.get("rule") == name]
-    mine = [rec for rec in sorted(records, key=lambda r: r.get("env", "")) if rec.get("datasource") == rule.get("datasource")]
+    mine = [rec for rec in sorted(records, key=lambda r: r.get("env", "")) if rec.get("datasource") == _rule_identity(rule)]
     targets = []
     for rec in mine:
         # Every file it was synced from is one the rule no longer reads (its file_name changed since, with no push):
