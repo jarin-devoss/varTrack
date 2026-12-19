@@ -2819,7 +2819,7 @@
 <h2 id="1-declare-the-datasource-and-the-rule">1. Declare the datasource and the rule<a class="headerlink" href="#1-declare-the-datasource-and-the-rule" title="Permanent link">&para;</a></h2>
 <p>In <code>config.cue</code>, one datasource for each database server, and one rule for all its environments:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>datasources: [
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>  {sql: {tag: &quot;orders&quot;, engine: &quot;postgres&quot;, host: &quot;db.example.com&quot;, database: &quot;postgres&quot;, username: &quot;vartrack&quot;, password: &quot;secret&quot;}},
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>  {sql: {tag: &quot;orders&quot;, engine: &quot;postgres&quot;, host: &quot;db.example.com&quot;, database: &quot;postgres&quot;, username: &quot;vartrack&quot;, password: &quot;secret&quot;, update_strategy: &quot;STRATEGY_SCHEMA&quot;}},
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>]
 </span></code></pre></div>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>rules: [

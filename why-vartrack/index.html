@@ -2784,7 +2784,7 @@
 <tbody>
 <tr>
 <td><strong>What it syncs</strong></td>
-<td>Configuration data: MongoDB, Redis, ZooKeeper, S3, ConfigMap, Helm values, Linux files</td>
+<td>Configuration data: MongoDB, Redis, ZooKeeper, S3, ConfigMap, Helm values, Linux files, SQL tables</td>
 </tr>
 <tr>
 <td><strong>Where config lives</strong></td>
@@ -2804,7 +2804,7 @@
 </tr>
 <tr>
 <td><strong>Targets</strong></td>
-<td>Redis, MongoDB, ZooKeeper, S3, Linux SSH, ConfigMap, Helm</td>
+<td>Redis, MongoDB, ZooKeeper, S3, Linux SSH, ConfigMap, Helm, Postgres, MySQL</td>
 </tr>
 <tr>
 <td><strong>Multi-sink fan-out</strong></td>
@@ -2832,7 +2832,7 @@
 <p>varTrack's Helm sink triggers <code>helm upgrade</code> on push and the watcher can detect if the deployed values diverge from what varTrack last synced from Git.</p>
 <hr />
 <h2 id="when-vartrack-is-the-right-fit">When varTrack is the right fit<a class="headerlink" href="#when-vartrack-is-the-right-fit" title="Permanent link">&para;</a></h2>
-<p>✅ You store config, feature flags, or environment variables in MongoDB, Redis, S3, ZooKeeper, ConfigMaps, Helm releases, or Linux servers — and want Git as the single authority</p>
+<p>✅ You store config, feature flags, or environment variables in MongoDB, Redis, S3, ZooKeeper, ConfigMaps, Helm releases, Linux servers, or a Postgres or MySQL table — and want Git as the single authority</p>
 <p>✅ You have multiple environments (dev, staging, production) and want changes to flow automatically on push without manual scripts</p>
 <p>✅ You need drift detection — if someone edits a value directly in any sink, varTrack restores the correct state</p>
 <p>✅ You want secrets to stay in Vault and never touch Git — <code>@secret()</code> annotations resolve at sync time</p>
