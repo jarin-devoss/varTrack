@@ -15,48 +15,48 @@ import (
 
 func newSyncCmd() *cobra.Command {
 	var (
-		filePath   string
-		datasource string
-		env        string
-		tenantID   string
-		format     string
-		dryRun     bool
-		wait       bool
-		label      string
-		revision   string
-		platform   string
-		timeout    time.Duration
-		jsonOut    bool
+		filePath string
+		rule     string
+		env      string
+		tenantID string
+		format   string
+		dryRun   bool
+		wait     bool
+		label    string
+		revision string
+		platform string
+		timeout  time.Duration
+		jsonOut  bool
 	)
 
 	cmd := &cobra.Command{
 		Use:   "sync",
-		Short: "Push a local config file to a datasource",
-		Long: `Parse a local config file and write it to the specified datasource sink,
+		Short: "Push a local config file to what a rule writes",
+		Long: `Parse a local config file and write it to the sink of the specified rule,
 running the full ETL pipeline: parse → schema-validate → write.
 
-The datasource must be defined in the CUE bundle deployed at the gateway.
+The rule must be defined in the CUE bundle (its name is its datasource's unless it has a name of its own) deployed at the gateway.
 Authentication uses the active vtctl context (or VARTRACK_TOKEN env var).
 
 Examples:
   # Push app.yaml to the mongo-primary datasource in production
-  vt sync --file configs/app.yaml --datasource mongo-primary --env production
+  vt sync --file configs/app.yaml --rule mongo-primary --env production
 
   # Dry-run — see what would be written without touching the sink
-  vt sync --file configs/app.yaml --datasource mongo --env staging --dry-run
+  vt sync --file configs/app.yaml --rule mongo --env staging --dry-run
 
   # CI/CD pipeline (token from env, wait for completion)
-  vt sync --file settings.json --datasource redis --env pr-$PR_NUMBER \
+  vt sync --file settings.json --rule redis --env pr-$PR_NUMBER \
              --label "pr-$PR_NUMBER" --wait --timeout 3m
 
   # Roll production back to the rule's file as it is at tag v1.4.0
-  vt sync --revision v1.4.0 --datasource redis --env production`,
+  vt sync --revision v1.4.0 --rule redis --env production`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if (filePath == "") == (revision == "") {
 				return fmt.Errorf("give --file or --revision")
 			}
-			if datasource == "" {
-				return fmt.Errorf("--datasource is required")
+			if rule == "" {
+				return fmt.Errorf("--rule is required")
 			}
 			if env == "" {
 				return fmt.Errorf("--env is required")
@@ -82,16 +82,16 @@ Examples:
 			defer cancel()
 
 			req := client.SyncRequest{
-				Datasource: datasource,
-				Env:        env,
-				FilePath:   filepath.ToSlash(filePath),
-				Content:    string(content),
-				Format:     format,
-				TenantID:   tenantID,
-				DryRun:     dryRun,
-				Label:      label,
-				Revision:   revision,
-				Platform:   platform,
+				Rule:     rule,
+				Env:      env,
+				FilePath: filepath.ToSlash(filePath),
+				Content:  string(content),
+				Format:   format,
+				TenantID: tenantID,
+				DryRun:   dryRun,
+				Label:    label,
+				Revision: revision,
+				Platform: platform,
 			}
 
 			resp, err := gw.Sync(ctx, req)
@@ -118,8 +118,8 @@ Examples:
 	}
 
 	cmd.Flags().StringVar(&filePath, "file", "", "Path to the config file")
-	cmd.Flags().StringVar(&datasource, "datasource", "", "Target datasource name from the CUE bundle")
-	cmd.Flags().StringVar(&platform, "platform", "", "Platform of the rule (e.g. github, gitea-internal) — needed only when rules on several platforms write to the datasource")
+	cmd.Flags().StringVar(&rule, "rule", "", "Name of the rule in the CUE bundle (its datasource's name unless the rule has one)")
+	cmd.Flags().StringVar(&platform, "platform", "", "Platform of the rule (e.g. github, gitea-internal) — needed only when rules on several platforms have that name")
 	cmd.Flags().StringVar(&env, "env", "", "Target environment (e.g. production, staging, pr-42)")
 	cmd.Flags().StringVar(&tenantID, "tenant", os.Getenv("VARTRACK_TENANT"), "Tenant ID")
 	cmd.Flags().StringVar(&format, "format", "", "File format (yaml/json/toml/env/ini/hcl — auto-detected)")

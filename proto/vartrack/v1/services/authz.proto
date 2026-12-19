@@ -50,7 +50,8 @@ message Identity {
 // repository, because the gateway's own bundle does not hold every tenant's rules.
 message RuleFacts {
   string platform   = 1 [(google.api.field_behavior) = REQUIRED];
-  string datasource = 2 [(google.api.field_behavior) = REQUIRED];
+  // The rule's name: its datasource unless it has one of its own.
+  string name       = 2 [(google.api.field_behavior) = REQUIRED];
   // The repositories the rule covers, as "owner/name" names and glob patterns,
   // with enabled overrides already folded in.
   repeated string repositories         = 3;
@@ -86,11 +87,11 @@ message DecideRequest {
   // read, dry_run, sync, validate or list.
   string action = 2 [(google.api.field_behavior) = REQUIRED];
   // The rule asked about. Left out, the engine takes the rule of its own bundle
-  // for rule_platform and datasource below.
+  // for rule_platform and rule_name below.
   RuleFacts rule = 3 [(google.api.field_behavior) = OPTIONAL];
   // With no rule: name the one in the gateway's bundle.
   string rule_platform   = 4 [(google.api.field_behavior) = OPTIONAL];
-  string rule_datasource = 5 [(google.api.field_behavior) = OPTIONAL];
+  string rule_name       = 5 [(google.api.field_behavior) = OPTIONAL];
   string env             = 6 [(google.api.field_behavior) = OPTIONAL];
   // The repository the environment was last synced from; for "read" it decides
   // whether the environment is visible, never what the caller may do to the rule.
@@ -99,7 +100,7 @@ message DecideRequest {
   string file_path   = 9 [(google.api.field_behavior) = OPTIONAL];
   // "cli" or "ui": the way in, for a policy that wants to tell them apart.
   string via = 10 [(google.api.field_behavior) = OPTIONAL];
-  // What the action is about, as the policy sees it: "datasource" (the default) or
+  // What the action is about, as the policy sees it: "datasource" (the default, for a rule) or
   // "config" for a vartrack.json / bundle.json that names no rule.
   string resource = 11 [(google.api.field_behavior) = OPTIONAL];
 }

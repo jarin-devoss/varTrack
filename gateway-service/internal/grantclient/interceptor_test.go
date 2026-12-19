@@ -65,7 +65,7 @@ func claimsOf(t *testing.T, md metadata.MD) map[string]any {
 func TestCLICallerAndTenantBecomeClaimsAndTheRawHeadersAreDropped(t *testing.T) {
 	ctx := metadata.NewOutgoingContext(context.Background(),
 		metadata.Pairs("x-cli-user", "alice@gitea", "x-tenant-id", "demo", "x-correlation-id", "c-1"))
-	got, err := invoke(t, ctx, &pb.SyncFileRequest{Datasource: "mongo", Platform: "gitea", TenantId: "demo"})
+	got, err := invoke(t, ctx, &pb.SyncFileRequest{Rule: "mongo", Platform: "gitea", TenantId: "demo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestCLICallerAndTenantBecomeClaimsAndTheRawHeadersAreDropped(t *testing.T) 
 }
 
 func TestWebhookCallsAreSignedByTheGatewayForTheirPlatformAndDatasource(t *testing.T) {
-	got, err := invoke(t, context.Background(), &pb.ProcessWebhookRequest{Platform: "github", Datasource: "redis"})
+	got, err := invoke(t, context.Background(), &pb.ProcessWebhookRequest{Platform: "github", Rule: "redis"})
 	if err != nil {
 		t.Fatal(err)
 	}

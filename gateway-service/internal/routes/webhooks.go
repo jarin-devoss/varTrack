@@ -34,7 +34,7 @@ func WebhookRoutes(
 	mux.HandleFunc("POST /schema-registry", h.HandleSchemaRegistry)
 
 	// Wildcard — regular datasource webhooks
-	mux.HandleFunc("POST /{datasource}", h.Handle)
+	mux.HandleFunc("POST /{rule}", h.Handle)
 
 	return mux
 }

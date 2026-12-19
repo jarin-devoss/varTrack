@@ -33,7 +33,7 @@ After the watcher asks for a heal, a "drifted" answer for **the same environment
 
 ### Look now
 
-`POST /admin/check?platform=<platform>&datasource=<datasource>[&tenant=<tenant>]` on the admin port makes the watcher check that rule and heal it if it drifted right away, whatever an earlier heal asked, and answers with what each watcher of the rule found:
+`POST /admin/check?platform=<platform>&rule=<rule>[&tenant=<tenant>]` on the admin port makes the watcher check that rule and heal it if it drifted right away, whatever an earlier heal asked, and answers with what each watcher of the rule found:
 
 ```json
 {"results": [{"watcher": "gitea/mongo", "tenant": "demo", "state": "drifted", "detail": "differs from Git: gitea/mongo/default", "healed": true}]}

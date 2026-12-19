@@ -104,7 +104,7 @@ func (h *WebhookHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	datasourceName := r.PathValue("datasource")
+	datasourceName := r.PathValue("rule")
 	if datasourceName == "" {
 		writeErrorJSON(w, http.StatusBadRequest,
 			ErrCodeMissingDatasource, "datasource name is required")
@@ -200,7 +200,7 @@ func (h *WebhookHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	headers := flattenHeaders(r.Header)
 	resp, err := h.client.ProcessWebhook(ctx, &pb.ProcessWebhookRequest{
 		Platform:   platformName,
-		Datasource: datasourceName,
+		Rule:       datasourceName,
 		RawPayload: string(body),
 		Headers:    headers,
 		ReceivedAt: receivedAt, // ← new Timestamp field from improved proto

@@ -67,7 +67,7 @@ func TestCheckNeedsAnAdminGrantWhenTheWatcherHasASecret(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f.asked = nil
-			rec := call(h, http.MethodPost, "/admin/check?platform=gitea&datasource=mongo", tc.auth)
+			rec := call(h, http.MethodPost, "/admin/check?platform=gitea&rule=mongo", tc.auth)
 			if rec.Code != tc.want {
 				t.Fatalf("status %d (%s), want %d", rec.Code, rec.Body.String(), tc.want)
 			}
@@ -80,7 +80,7 @@ func TestCheckNeedsAnAdminGrantWhenTheWatcherHasASecret(t *testing.T) {
 
 func TestCheckRunsOpenWhenTheWatcherHasNoSecret(t *testing.T) {
 	f := &fakeChecker{watched: true, results: []watcher.CheckResult{{Watcher: "gitea/mongo", State: healer.GitStateDrifted, Healed: true}}}
-	rec := call(checkHandler(f, ""), http.MethodPost, "/admin/check?platform=gitea&datasource=mongo&tenant=demo", "")
+	rec := call(checkHandler(f, ""), http.MethodPost, "/admin/check?platform=gitea&rule=mongo&tenant=demo", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 	}
@@ -98,9 +98,9 @@ func TestCheckRefusesWhatItCannotDo(t *testing.T) {
 		method, target string
 		want           int
 	}{
-		"a GET":                 {http.MethodGet, "/admin/check?platform=a&datasource=b", http.StatusMethodNotAllowed},
-		"no datasource":         {http.MethodPost, "/admin/check?platform=a", http.StatusBadRequest},
-		"a rule nobody watches": {http.MethodPost, "/admin/check?platform=a&datasource=b", http.StatusNotFound},
+		"a GET":                 {http.MethodGet, "/admin/check?platform=a&rule=b", http.StatusMethodNotAllowed},
+		"no rule":         {http.MethodPost, "/admin/check?platform=a", http.StatusBadRequest},
+		"a rule nobody watches": {http.MethodPost, "/admin/check?platform=a&rule=b", http.StatusNotFound},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if rec := call(h, tc.method, tc.target, ""); rec.Code != tc.want {

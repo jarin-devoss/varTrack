@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"gateway-service/internal/authz"
-	pb "vartrack/libs/gen/vartrack/v1/services"
 	"gateway-service/internal/middlewares"
 	"gateway-service/internal/models"
+	pb "vartrack/libs/gen/vartrack/v1/services"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -68,23 +68,23 @@ func requestedTenant(w http.ResponseWriter, r *http.Request, named string) (stri
 // feeding the environment needs.
 func (h *CLIHandler) HandleSync(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Datasource string `json:"datasource"`
-		Env        string `json:"env"`
-		FilePath   string `json:"file_path"`
-		Content    string `json:"content"`
-		Format     string `json:"format"`
-		TenantID   string `json:"tenant_id"`
-		DryRun     bool   `json:"dry_run"`
-		Label      string `json:"label"`
-		Revision   string `json:"revision"`
-		Platform   string `json:"platform"`
+		Rule     string `json:"rule"`
+		Env      string `json:"env"`
+		FilePath string `json:"file_path"`
+		Content  string `json:"content"`
+		Format   string `json:"format"`
+		TenantID string `json:"tenant_id"`
+		DryRun   bool   `json:"dry_run"`
+		Label    string `json:"label"`
+		Revision string `json:"revision"`
+		Platform string `json:"platform"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, errDetail("invalid JSON: "+err.Error()))
 		return
 	}
-	if req.Datasource == "" || req.Env == "" || (req.Revision == "" && (req.FilePath == "" || req.Content == "")) {
-		writeJSON(w, http.StatusBadRequest, errDetail("datasource, env, and file_path and content (or revision) are required"))
+	if req.Rule == "" || req.Env == "" || (req.Revision == "" && (req.FilePath == "" || req.Content == "")) {
+		writeJSON(w, http.StatusBadRequest, errDetail("rule, env, and file_path and content (or revision) are required"))
 		return
 	}
 
@@ -97,7 +97,7 @@ func (h *CLIHandler) HandleSync(w http.ResponseWriter, r *http.Request) {
 		action = authz.DryRun
 	}
 	d, ok := h.decide(w, r, req.Platform, authz.Request{
-		Action: action, RuleDatasource: req.Datasource, Env: req.Env,
+		Action: action, RuleName: req.Rule, Env: req.Env,
 		FilePath: req.FilePath, TenantID: tenantID,
 	})
 	if !ok {
@@ -106,15 +106,15 @@ func (h *CLIHandler) HandleSync(w http.ResponseWriter, r *http.Request) {
 	tenantID = d.Tenant // the tenant the engine checked, not the one the request named
 
 	resp, err := h.cli.SyncFile(outgoing(r, d.Name(), tenantID), &pb.SyncFileRequest{
-		Datasource: req.Datasource,
-		Env:        req.Env,
-		FilePath:   req.FilePath,
-		Content:    req.Content,
-		Format:     req.Format,
-		TenantId:   tenantID,
-		DryRun:     req.DryRun,
-		Label:      req.Label,
-		Revision:   req.Revision,
+		Rule:     req.Rule,
+		Env:      req.Env,
+		FilePath: req.FilePath,
+		Content:  req.Content,
+		Format:   req.Format,
+		TenantId: tenantID,
+		DryRun:   req.DryRun,
+		Label:    req.Label,
+		Revision: req.Revision,
 		// The rule the permission was checked on, whether or not the caller named it.
 		Platform: d.Platform,
 	})
@@ -135,13 +135,13 @@ func (h *CLIHandler) HandleSync(w http.ResponseWriter, r *http.Request) {
 // for accepts.
 func (h *CLIHandler) HandleValidate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		FilePath   string `json:"file_path"`
-		Content    string `json:"content"`
-		Format     string `json:"format"`
-		Datasource string `json:"datasource"`
-		TenantID   string `json:"tenant_id"`
-		Env        string `json:"env"`
-		Platform   string `json:"platform"`
+		FilePath string `json:"file_path"`
+		Content  string `json:"content"`
+		Format   string `json:"format"`
+		Rule     string `json:"rule"`
+		TenantID string `json:"tenant_id"`
+		Env      string `json:"env"`
+		Platform string `json:"platform"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, errDetail("invalid JSON: "+err.Error()))
@@ -157,7 +157,7 @@ func (h *CLIHandler) HandleValidate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, ok := h.decide(w, r, req.Platform, authz.Request{
-		Action: authz.Validate, RuleDatasource: req.Datasource, Env: req.Env,
+		Action: authz.Validate, RuleName: req.Rule, Env: req.Env,
 		FilePath: req.FilePath, TenantID: tenantID,
 	})
 	if !ok {
@@ -166,12 +166,12 @@ func (h *CLIHandler) HandleValidate(w http.ResponseWriter, r *http.Request) {
 	tenantID = d.Tenant
 
 	resp, err := h.cli.ValidateFile(outgoing(r, d.Name(), tenantID), &pb.ValidateFileRequest{
-		FilePath:   req.FilePath,
-		Content:    req.Content,
-		Format:     req.Format,
-		Datasource: req.Datasource,
-		TenantId:   tenantID,
-		Platform:   platformOf(d, req.Datasource),
+		FilePath: req.FilePath,
+		Content:  req.Content,
+		Format:   req.Format,
+		Rule:     req.Rule,
+		TenantId: tenantID,
+		Platform: platformOf(d, req.Rule),
 	})
 	if err != nil {
 		writeJSON(w, grpcHTTPStatus(err), errDetail(grpcMessage(err)))
@@ -252,7 +252,7 @@ func (h *CLIHandler) HandleGetTask(w http.ResponseWriter, r *http.Request) {
 	}
 	d, err := h.engine.Decide(r.Context(), authz.Request{
 		Identities: h.identities(r, ""), Action: authz.Read, Via: authz.ViaCLI,
-		RulePlatform: coalesce(task.GetPlatform(), r.Header.Get("X-Git-Platform")), RuleDatasource: task.GetDatasource(),
+		RulePlatform: coalesce(task.GetPlatform(), r.Header.Get("X-Git-Platform")), RuleName: task.GetRule(),
 	})
 	switch {
 	case errors.Is(err, models.ErrTokenRejected):
@@ -331,7 +331,7 @@ func (h *CLIHandler) HandleListTasks(w http.ResponseWriter, r *http.Request) {
 	}
 	tasks := make([]map[string]interface{}, 0, len(resp.GetTasks()))
 	for _, t := range resp.GetTasks() {
-		if readable[t.GetPlatform()+"/"+t.GetDatasource()] || (t.GetPlatform() == "" && readable["/"+t.GetDatasource()]) {
+		if readable[t.GetPlatform()+"/"+t.GetRule()] || (t.GetPlatform() == "" && readable["/"+t.GetRule()]) {
 			tasks = append(tasks, taskJSON(t))
 		}
 	}
@@ -378,13 +378,13 @@ func (h *CLIHandler) decide(w http.ResponseWriter, r *http.Request, named string
 	req.Identities = h.identities(r, "")
 	req.RulePlatform = named
 	req.Via = authz.ViaCLI
-	if req.RuleDatasource == "" {
+	if req.RuleName == "" {
 		// No rule: the token is for the platform named, if one is.
 		req.Identities = h.identities(r, named)
 	}
 	d, err := h.engine.Decide(r.Context(), req)
 	if err != nil {
-		h.writeEngineError(w, err, named, req.RuleDatasource)
+		h.writeEngineError(w, err, named, req.RuleName)
 		return nil, false
 	}
 	if !d.Allowed {
@@ -491,17 +491,17 @@ func outgoing(r *http.Request, user, tenantID string) context.Context {
 // fields, the state without its TASK_STATE_ prefix, RFC 3339 times.
 func taskJSON(t *pb.CliTask) map[string]interface{} {
 	out := map[string]interface{}{
-		"task_id":    t.GetTaskId(),
-		"state":      strings.TrimPrefix(t.GetState().String(), "TASK_STATE_"),
-		"message":    t.GetMessage(),
-		"datasource": t.GetDatasource(),
-		"env":        t.GetEnv(),
-		"file_path":  t.GetFilePath(),
-		"tenant_id":  t.GetTenantId(),
-		"dry_run":    t.GetDryRun(),
-		"label":      t.GetLabel(),
-		"written":    t.GetWritten(),
-		"pruned":     t.GetPruned(),
+		"task_id":   t.GetTaskId(),
+		"state":     strings.TrimPrefix(t.GetState().String(), "TASK_STATE_"),
+		"message":   t.GetMessage(),
+		"rule":      t.GetRule(),
+		"env":       t.GetEnv(),
+		"file_path": t.GetFilePath(),
+		"tenant_id": t.GetTenantId(),
+		"dry_run":   t.GetDryRun(),
+		"label":     t.GetLabel(),
+		"written":   t.GetWritten(),
+		"pruned":    t.GetPruned(),
 	}
 	if t.GetError() != "" {
 		out["error"] = t.GetError()

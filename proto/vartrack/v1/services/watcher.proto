@@ -15,12 +15,12 @@ import "google/protobuf/empty.proto";
 // (self-heal / drift correction).  Keeping them separate lets each service
 // evolve its API independently.
 service Watcher {
-  // SyncDatasource triggers a full re-sync for a datasource after drift is
+  // SyncRule triggers a full re-sync for a rule after drift is
   // detected.  The orchestrator enqueues a Celery task and returns immediately;
   // the watcher does not wait for the task to complete.
-  rpc SyncDatasource(SyncDatasourceRequest) returns (SyncDatasourceResponse) {
+  rpc SyncRule(SyncRuleRequest) returns (SyncRuleResponse) {
     option (google.api.http) = {
-      post: "/v1/sync/{datasource}"
+      post: "/v1/sync/{rule}"
       body: "*"
     };
   }
@@ -33,13 +33,13 @@ service Watcher {
     };
   }
 
-  // CheckDatasource compares the live state of a datasource with the desired
+  // CheckRule compares the live state of what a rule writes with the desired
   // state from Git, key by key.  The watcher calls it when a poll sees the
-  // datasource change, before healing: a change written by a varTrack sync
+  // rule's place change, before healing: a change written by a varTrack sync
   // matches Git and needs no heal; anything else is drift.
-  rpc CheckDatasource(CheckDatasourceRequest) returns (CheckDatasourceResponse) {
+  rpc CheckRule(CheckRuleRequest) returns (CheckRuleResponse) {
     option (google.api.http) = {
-      get: "/v1/check/{datasource}"
+      get: "/v1/check/{rule}"
     };
   }
 
@@ -56,17 +56,17 @@ service Watcher {
 }
 
 // ────────────────────────────────────────────
-// SyncDatasource
+// SyncRule
 // ────────────────────────────────────────────
 
-message SyncDatasourceRequest {
-  // Datasource name in the CUE bundle (e.g. "mongo").
-  string datasource = 1 [
+message SyncRuleRequest {
+  // The rule's name in the CUE bundle (e.g. "mongo", or "mongo-kv" for a rule with a name).
+  string rule = 1 [
     (buf.validate.field).string.min_len = 1,
     (google.api.field_behavior) = REQUIRED
   ];
 
-  // Platform name (e.g. "github"). Empty means all platforms for this datasource.
+  // Platform name (e.g. "github"). Empty means all platforms for this rule name.
   string platform = 2 [(google.api.field_behavior) = OPTIONAL];
 
   // Tenant ID; empty means all tenants managed by this rule.
@@ -79,7 +79,7 @@ message SyncDatasourceRequest {
   string reason = 5 [(google.api.field_behavior) = OPTIONAL];
 }
 
-message SyncDatasourceResponse {
+message SyncRuleResponse {
   // Celery task ID for the enqueued sync job.
   string task_id = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
 
@@ -88,24 +88,24 @@ message SyncDatasourceResponse {
 }
 
 // ────────────────────────────────────────────
-// CheckDatasource
+// CheckRule
 // ────────────────────────────────────────────
 
-message CheckDatasourceRequest {
-  // Datasource name in the CUE bundle (e.g. "mongo").
-  string datasource = 1 [
+message CheckRuleRequest {
+  // The rule's name in the CUE bundle (e.g. "mongo", or "mongo-kv" for a rule with a name).
+  string rule = 1 [
     (buf.validate.field).string.min_len = 1,
     (google.api.field_behavior) = REQUIRED
   ];
 
-  // Platform name. Empty means all platforms for this datasource.
+  // Platform name. Empty means all platforms for this rule name.
   string platform = 2 [(google.api.field_behavior) = OPTIONAL];
 
   // Tenant ID; empty means every registered tenant.
   string tenant = 3 [(google.api.field_behavior) = OPTIONAL];
 }
 
-message CheckDatasourceResponse {
+message CheckRuleResponse {
   enum Status {
     STATUS_UNSPECIFIED = 0;
     // Every synced environment matches Git.
@@ -120,7 +120,7 @@ message CheckDatasourceResponse {
 
   Status status = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
 
-  // "{platform}/{datasource}/{env}" of every environment that differs from Git.
+  // "{platform}/{rule}/{env}" of every environment that differs from Git.
   repeated string drifted = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // Why the status is what it is, for logs.
@@ -136,8 +136,8 @@ message WatchTarget {
   // Platform name of the rule (e.g. "github").
   string platform = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
 
-  // Datasource name of the rule (e.g. "mongo").
-  string datasource = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Name of the rule (e.g. "mongo", "mongo-kv").
+  string rule = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // The tenant whose rule it is.
   string tenant_id = 3 [(google.api.field_behavior) = OUTPUT_ONLY];

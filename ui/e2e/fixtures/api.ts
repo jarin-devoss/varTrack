@@ -183,7 +183,7 @@ export class Stack {
    */
   async checkNow(platform: string, datasource: string, tenant = 'demo'): Promise<WatcherCheck[]> {
     const response = await this.request.post(`${WATCHER}/admin/check`, {
-      params: { platform, datasource, tenant },
+      params: { platform, rule: datasource, tenant },
       headers: { Authorization: `Bearer ${mintGrant({ audience: 'admin' })}` },
       timeout: 100_000,
     });
