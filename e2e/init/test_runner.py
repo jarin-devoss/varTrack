@@ -4202,8 +4202,8 @@ def suite_33_sql_config_values(orchestrator, gitea, gitea_url, key_rules, file_r
 
         # ── A key that leaves Git is deleted ──
         _, pruned = push(key_ds, live, SQLCFG_PATH, SQLCFG_V3, "keys, a key leaves")
-        if pruned:
-            check_synced(result, pruned, "keys, a key leaves: ")
+        result.add_check("keys, a key leaves: the task finished SUCCEEDED (nothing to write, one key to prune)",
+                         bool(pruned) and pruned.state == "SUCCEEDED", pruned.said() if pruned else "no task")
         result.add_check("keys, a key leaves: its row is gone and the others stay",
                          "database.port" not in _values(tables["live"]) and len(_values(tables["live"])) == 3,
                          str(_values(tables["live"])))
