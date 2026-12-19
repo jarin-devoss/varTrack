@@ -268,8 +268,8 @@ done
 
 # ── PHASE 4: Webhooks, so a push to the config repository syncs it ───────────
 banner "PHASE 4: Webhooks"
-# The database rules have nothing to sync yet: their files come with step 9 of the tour.
-for datasource in $DATASOURCES sql-shop mongo-schema; do
+# The database rules have nothing to sync yet: their files come with steps 9 and 10 of the tour.
+for datasource in $DATASOURCES sql-shop sql-config mongo-schema; do
     url="${GATEWAY}/webhooks/${datasource}"
     hook="{\"type\":\"gitea\",\"active\":true,\"events\":[\"push\"],\"config\":{\"url\":\"${url}\",\"content_type\":\"json\"}}"
     if gitea_api POST "/repos/${GITEA_ORG}/${CONFIG_REPO}/hooks" -d "$hook" >/dev/null; then
