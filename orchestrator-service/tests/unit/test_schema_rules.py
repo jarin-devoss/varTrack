@@ -170,13 +170,15 @@ def test_a_repository_cannot_say_where_a_database_change_comes_from(monkeypatch,
     assert plain["branch_map"] == {"main": "production", "my-branch": "production"}
 
 
-@pytest.mark.parametrize("dry_run", [False, True])
-def test_vt_sync_of_a_local_file_is_refused(dry_run):
+@pytest.mark.parametrize("dry_run, refused", [(False, True), (True, False)])
+def test_vt_sync_of_a_local_file_is_refused_and_its_dry_run_is_not(dry_run, refused):
     from app.tasks import etl
 
     with (patch.object(etl.process_cli_sync_task, "update_state"),
           patch("app.monitoring.tracer.start_webhook_span", return_value=MagicMock()),
+          patch("app.pipeline.repo_scope.branch_for", return_value=None),         # what comes after the refusal
           patch("app.pipeline.schema_utils.rule_config_for_datasource", return_value=rule())):
         result = etl.process_cli_sync_task.run(datasource=SCHEMA_DATASOURCE, env="production", file_path="db.yaml",
                                                content=CONTENT, dry_run=dry_run, tenant_id="acme")
-    assert result["state"] == "FAILED" and "synced from Git only" in result["message"]
+    assert result["state"] == "FAILED"
+    assert ("synced from Git only" in result["message"]) is refused

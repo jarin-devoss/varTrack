@@ -341,7 +341,7 @@ A data migration on a live database runs once and is recorded, as on any other. 
 
 ### Dry run and drift
 
-A dry run lists what would be created, changed, run and dropped, and changes nothing. The keys of the file are compared with what the database holds, so a dropped index or a changed validator is out of sync. With `self_heal`, indexes and validators are put back. A data migration is never run again.
+A dry run lists what would be created, changed, run and dropped, and changes nothing. It can be run from a pull request on the file of its branch (`vt sync --file db/mongo.yaml --datasource mongo-orders --env production --dry-run`), where it also counts the documents a new validator would fail. The keys of the file are compared with what the database holds, so a dropped index or a changed validator is out of sync. With `self_heal`, indexes and validators are put back. A data migration is never run again.
 
 An index someone made in a collection the file names, and the file does not, is shown as an *unmanaged* row of the drift view, named `users.email_unique`, with the reason `index is in the database and not in the file`. It is shown and not counted as drift; `prune` drops it. `drift_ignore: ["users.tmp_*"]` shows the ones that match as *ignored*, as it does for a SQL database's tables.
 

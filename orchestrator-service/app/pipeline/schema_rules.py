@@ -30,7 +30,7 @@ REPO_LOCKED = frozenset({
 })
 
 LOCAL_FILE_REFUSED = ("a database schema is synced from Git only: push the change, or use Sync of a Git commit in the "
-                      "web UI (vt sync --revision)")
+                      "web UI (vt sync --revision); vt sync --file --dry-run only reads, and is allowed")
 
 
 def is_schema_rule(rule_config: Optional[dict], datasource: str = "") -> bool:
