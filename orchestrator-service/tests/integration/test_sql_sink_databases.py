@@ -624,3 +624,38 @@ def test_a_function_definition_is_refused_on_mysql(server):
     with pytest.raises(SqlSyncError, match="a function definition is for Postgres"):
         _sync(server.sink(), TABLES, definitions={"order_total": {"function": FUNCTION.format(n=2)}})
     assert "vartrack_schema_history" not in server.tables()
+
+
+def test_production_waits_for_staging_in_a_database_of_its_own(server):
+    names = {env: f"{server.name}_{env}" for env in ("staging", "production")}
+    for name in names.values():
+        server.query(f"CREATE DATABASE {name}", on=server.admin)
+    rule = {"destination_template": f"{server.name}_{{env}}", "after": {"production": "staging"},
+            "branch_map": {"develop": "staging", "main": "production"}}
+
+    def sync(env: str, migrations: dict) -> dict:
+        sink = server.sink(rule)
+        data = {"migrations": migrations}
+        try:
+            return sink.write(flat_data=transformer._flatten(data), data=data, sync_mode=None, datasource="sql",
+                              env=env, repo="acme/shop", branch="main", commit_sha="a" * 40, file_path=FILE)
+        finally:
+            sink.close()
+
+    try:
+        held = sync("production", {"0001_init": USERS})
+        assert held["written"] == 0 and held["waiting"] == (
+            "waiting for staging: migration 0001_init is not applied there yet")
+        production = server.connect(names["production"])
+        try:
+            assert server.query("SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('public', %s)",
+                                (names["production"],), on=production)[0][0] == 0      # not even the history table
+        finally:
+            production.close()
+        assert sync("staging", {"0001_init": USERS})["written"] == 1
+        assert sync("production", {"0001_init": USERS})["written"] == 1
+        assert "waiting" not in sync("production", {"0001_init": USERS})
+    finally:
+        for name in names.values():
+            force = " WITH (FORCE)" if server.engine == "postgres" else ""
+            server.query(f"DROP DATABASE IF EXISTS {name}{force}", on=server.admin)

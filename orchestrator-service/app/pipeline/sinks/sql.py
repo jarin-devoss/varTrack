@@ -962,28 +962,23 @@ class SqlSink(BaseSink):
 
     # ── Waiting for another environment ──────────────────────────────────────
 
-    def _before(self, after: str) -> tuple[_Engine, str]:
-        """The database *after* names, and the sink it belongs to: an environment of this rule, or of the one other
-        rule of the tenant that reads the same repository and file."""
-        if after in {str(e) for e in (self._rule.get("branch_map") or {}).values()}:
-            return self._for(after), after
-        from app.pipeline.schema_utils import rules_from_bundle_all
+    def _before(self, after: str) -> _Engine:
+        """The database *after* names: an environment of this rule, or of the one other rule of the tenant that reads
+        the same repository and file."""
+        from app.pipeline import schema_rules
         from app.pipeline.sinks import create_sink
 
-        mine = self._rule
-        same = [r for r in rules_from_bundle_all(self._tenant_id)
-                if r.get("datasource") != mine.get("datasource") and r.get("repo_url") == mine.get("repo_url")
-                and r.get("file_name") == mine.get("file_name")
-                and after in {str(e) for e in (r.get("branch_map") or {}).values()}]
-        if len(same) != 1:
-            raise SqlSyncError(f"after names {after}, which is an environment of no rule that reads the same repository "
-                               f"and file" if not same else f"after names {after}, which {len(same)} rules that read "
-                               f"the same repository and file have")
-        other = create_sink(datasource=same[0]["datasource"], rule_config=same[0], tenant_id=self._tenant_id)
+        try:
+            other_rule = schema_rules.waited_for(self._rule, self._tenant_id, after)
+        except ValueError as exc:
+            raise SqlSyncError(str(exc)) from exc
+        if other_rule is None:
+            return self._for(after)
+        other = create_sink(datasource=other_rule["datasource"], rule_config=other_rule, tenant_id=self._tenant_id)
         if not isinstance(other, SqlSink):
             raise SqlSyncError(f"after names {after}, which is not a sql database")
         self._others.append(other)
-        return other._for(after), after
+        return other._for(after)
 
     def _waiting(self, db: _Engine, pending: list[Migration], steps: list[_Step], env: str) -> str:
         """Why this sync holds back: what it would apply, and the environment its rule says to wait for does not have
@@ -991,7 +986,7 @@ class SqlSink(BaseSink):
         after = (self._rule.get("after") or {}).get(env)
         if not after:
             return ""
-        theirs, _ = self._before(after)
+        theirs = self._before(after)
         theirs.connect()
         records = theirs.records()
         lacks = []

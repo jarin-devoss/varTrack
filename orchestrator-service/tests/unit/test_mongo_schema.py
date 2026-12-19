@@ -689,3 +689,34 @@ def test_a_schema_that_is_not_in_the_repository_is_said(monkeypatch, tmp_path):
     sink = _sink()
     with pytest.raises(SchemaFileError, match="db/missing.cue is not in the schema repository"):
         sink._convert("db/missing.cue")
+
+
+# ── Staging first: after ──────────────────────────────────────────────────────────────────────────────────
+
+def _after_sink():
+    sink = _sink()
+    sink._rule = {**sink._rule, "branch_map": {"develop": "staging", "main": "production"},
+                  "after": {"production": "staging"}}
+    return sink
+
+
+def test_production_waits_for_a_data_migration_staging_has_not_applied():
+    sink = _after_sink()
+    held = _sync(sink)
+    assert held["written"] == 0
+    assert held["waiting"] == "waiting for staging: migration 0001_backfill_phone is not applied there yet"
+    assert "users" not in _db(sink).validators and _db(sink).log == []          # nothing was made in production
+    _sync(sink, env="staging")
+    assert "waiting" not in _sync(sink)
+    assert _db(sink)[HISTORY].docs["0001_backfill_phone"]["state"] == "applied"
+
+
+def test_a_data_migration_with_other_text_in_staging_holds_production_back_and_the_dry_run_says_so():
+    sink = _after_sink()
+    other = _data()
+    other["migrations"]["0001_backfill_phone"]["update"] = {"$set": {"phone": "none"}}
+    _sync(sink, other, env="staging")
+    assert _sync(sink)["waiting"] == "waiting for staging: migration 0001_backfill_phone is not the same there"
+    report = sink.plan(_data(), "production", FILE)
+    assert report["waiting"].startswith("waiting for staging") and report["plan"][-1] == report["waiting"]
+    assert "waiting" not in sink.plan(_data(), "staging", FILE)

@@ -55,6 +55,25 @@ def strict_of(rule_config: Optional[dict]) -> bool:
     return bool((rule_config or {}).get("strict_validation")) or is_schema_rule(rule_config)
 
 
+def waited_for(rule: dict, tenant_id: str, after: str) -> Optional[dict]:
+    """The rule whose environment *after* is, when it is not one of *rule*'s: the one other rule of the tenant that
+    reads the same repository and file. None when *rule* has the environment itself. ValueError when no rule has it, or
+    more than one does."""
+    if after in {str(e) for e in (rule.get("branch_map") or {}).values()}:
+        return None
+    from app.pipeline.schema_utils import rules_from_bundle_all
+
+    same = [r for r in rules_from_bundle_all(tenant_id)
+            if r.get("datasource") != rule.get("datasource") and r.get("repo_url") == rule.get("repo_url")
+            and r.get("file_name") == rule.get("file_name")
+            and after in {str(e) for e in (r.get("branch_map") or {}).values()}]
+    if not same:
+        raise ValueError(f"after names {after}, which is an environment of no rule that reads the same repository and file")
+    if len(same) > 1:
+        raise ValueError(f"after names {after}, which {len(same)} rules that read the same repository and file have")
+    return same[0]
+
+
 def problem(rule: dict) -> str:
     """Why a database-structure *rule* (as its layers build it) is refused, or ""."""
     from app.pipeline.sinks.settings import kind_of

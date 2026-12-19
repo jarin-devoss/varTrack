@@ -366,6 +366,7 @@ class MongoSchemaSink(BaseSink):
         self._tenant_id = tenant_id
         self._client    = mongo_client(settings)
         self._can_transact: Optional[bool] = None
+        self._others: list[Any] = []                 # the sinks of other rules this one read, to close
         self._converted: dict[str, dict] = {}        # {schema path: the $jsonSchema it converts to}
         # What this sync did to a file's structure, to take back if a later file fails: {(env, file): ...}.
         self._undo: dict[tuple[str, str], list[_Step]] = {}
@@ -545,11 +546,47 @@ class MongoSchemaSink(BaseSink):
             if record.get("file") == file_path and name not in here:
                 plan.reports.append(f"migration {name} was removed from Git, and stays applied")
 
+    def _waiting(self, plan: _Plan, env: str) -> str:
+        """Why this sync holds back: a data migration it would run that the environment named by the rule's `after` has
+        not applied yet, or has with other text. Indexes and validators are state, so they are not waited for. "" when
+        nothing holds it."""
+        after = (self._rule.get("after") or {}).get(env)
+        if not after or not plan.migrations:
+            return ""
+        from app.pipeline import schema_rules
+        from app.pipeline.sinks import create_sink
+
+        try:
+            other_rule = schema_rules.waited_for(self._rule, self._tenant_id, after)
+        except ValueError as exc:
+            raise SchemaSyncError(str(exc)) from exc
+        if other_rule is None:
+            theirs = self._database(after)
+        else:
+            other = create_sink(datasource=other_rule["datasource"], rule_config=other_rule, tenant_id=self._tenant_id)
+            if not isinstance(other, MongoSchemaSink):
+                raise SchemaSyncError(f"after names {after}, which is not a MongoDB database")
+            self._others.append(other)
+            theirs = other._database(after)
+        records = {r["_id"]: r for r in theirs[HISTORY].find({})}
+        lacks = []
+        for migration in plan.migrations:
+            held = records.get(migration.id)
+            if held is None or held.get("state") != "applied":
+                lacks.append(f"migration {migration.id} is not applied there yet")
+            elif held.get("sha256") != migration.sha256:
+                lacks.append(f"migration {migration.id} is not the same there")
+        if not lacks:
+            return ""
+        more = f" and {len(lacks) - 3} more" if len(lacks) > 3 else ""
+        return f"waiting for {after}: {'; '.join(lacks[:3])}{more}"
+
     def plan(self, data: Any, env: str, file_path: str) -> dict[str, Any]:
         """What a sync of the file would do, with nothing changed: the dry run."""
         planned = self._build(self._database(env), data, file_path)
-        return {"plan": planned.described(), "problems": planned.problems, "reports": planned.reports,
-                "unchanged": planned.unchanged}
+        waiting = self._waiting(planned, env) if not planned.problems else ""
+        return {"plan": planned.described() + ([waiting] if waiting else []), "problems": planned.problems,
+                "reports": planned.reports, "unchanged": planned.unchanged, **({"waiting": waiting} if waiting else {})}
 
     # ── Sync ─────────────────────────────────────────────────────────────────
 
@@ -560,6 +597,10 @@ class MongoSchemaSink(BaseSink):
         plan = self._build(db, data, file_path)
         if plan.problems:
             raise SchemaSyncError("; ".join(plan.problems))
+        waiting = self._waiting(plan, env)
+        if waiting:
+            return {"written": 0, "unchanged": plan.unchanged, "strategy": STRATEGY, "waiting": waiting,
+                    "note": "; ".join([waiting, *plan.reports])}
 
         done: list[_Step] = []
         ran: list[str] = []
@@ -723,6 +764,8 @@ class MongoSchemaSink(BaseSink):
         return {"collections": collections, "migrations": migrations}
 
     def close(self) -> None:
+        for other in self._others:
+            other.close()
         try:
             self._client.close()
         except Exception:
