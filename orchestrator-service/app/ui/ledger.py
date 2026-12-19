@@ -279,6 +279,28 @@ def record_target(
         logger.warning("ui ledger: record_target failed", exc_info=True)
 
 
+def record_waiting(*, tenant: str, platform: str, datasource: str, env: str, repo_url: str, ref: str, revision: str,
+                   commit_message: str, author: str, sync: dict[str, Any]) -> None:
+    """An environment that waits for another (rule.after) has written nothing: its sync, with what it waits for, is
+    attached to its target, which is made, with no desired state, when the environment has never been written."""
+    try:
+        r = _redis()
+        key = _key("target", tenant, datasource, env)
+        raw = r.get(key)
+        if raw:
+            doc = json.loads(raw)
+            doc["lastSync"] = sync
+        else:
+            doc = {"tenant": tenant, "platform": platform, "datasource": datasource, "env": env,
+                   "repository": repo_name(repo_url), "repoUrl": repo_url, "ref": ref, "revision": revision,
+                   "commitMessage": commit_message, "author": author, "files": [], "desired": {},
+                   "secretDigests": {}, "desiredByFile": {}, "pendingPrune": {}, "lastSync": sync}
+            r.sadd(_key("targets", tenant), f"{datasource}|{env}")
+        r.set(key, json.dumps(doc))
+    except Exception:
+        logger.warning("ui ledger: record_waiting failed", exc_info=True)
+
+
 def _still_left(let_go: dict[str, dict] | None, desired: dict[str, str], *, written: str = "") -> dict[str, dict]:
     """A target's letGo without the entry written again (*written*) and without the keys now desired."""
     out: dict[str, dict] = {}

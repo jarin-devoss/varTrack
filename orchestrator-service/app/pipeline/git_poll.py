@@ -261,7 +261,7 @@ def run(interval: float, dispatch: Callable[[Head, str], None], client: Any = No
                                         branch=head.branch, client=redis)
             if push_attempts.held(record, sha=sha, version=versions[key], now=time.time(),
                                   queued_for=max(QUEUED_FOR_SECONDS, LATE_AFTER * interval)):
-                if record and record.get("outcome") == push_attempts.FAILED:
+                if record and record.get("outcome") in (push_attempts.FAILED, push_attempts.WAITING):
                     summary.behind += 1
                     summary.held += 1
                 continue

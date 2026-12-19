@@ -91,6 +91,10 @@ class SyncResult:
     unchanged: int = 0
     # Said when the write ran as GIT_UPSERT_ALL because the store could not be read (sync_mode says so too).
     sync_note: str = ""
+    # Said when the file was not written because its environment waits for another (rule.after): what the other lacks.
+    waiting:   str = ""
+    # What the sink says the UI's event list should hold of this file: [{"reason": "DatabaseAdopted", "message": ...}].
+    events:    list[dict[str, str]] = field(default_factory=list)
     pruned:    int = 0
     error:     str = ""
     # The error is one trying again can get past: the sink could not be reached (push_attempts).

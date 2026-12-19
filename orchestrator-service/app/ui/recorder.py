@@ -185,6 +185,8 @@ def _file_result(r: Any, dry_run_file: dict | None = None) -> dict[str, Any]:
         # A smart repair that found keys already as Git has them says how many it left alone.
         **({"unchanged": r.unchanged} if r.unchanged else {}),
         **({"syncNote": r.sync_note} if r.sync_note else {}),
+        **({"waiting": r.waiting} if r.waiting else {}),
+        **({"events": r.events} if r.events else {}),
         **({"rootKey": r.root_key} if r.root_key else {}),
         **({"replaced": r.replaced, "replacedBy": r.replaced_by} if r.replaced else {}),
         "keySpace": r.key_space,
@@ -352,6 +354,18 @@ def _record_envs(task: dict[str, Any], *, tenant: str, envs: list[str], files: l
             **({"error": error} if failed else {}),
         }
 
+        # An environment that waits for another: nothing was written, so it is behind Git, and says why.
+        waiting = next((f["waiting"] for f in env_files if f.get("waiting")), "")
+        if waiting and not failed:
+            sync["waiting"] = waiting
+            ledger.record_waiting(tenant=tenant, platform=task["_platform"], datasource=datasource, env=env,
+                                  repo_url=task["_repoUrl"], ref=task["ref"], revision=task["revision"],
+                                  commit_message=task.get("_commitMessage", ""), author=task.get("_author", ""),
+                                  sync=sync)
+            ledger.record_event(tenant=tenant, reason="SyncWaiting", warning=True, rule=rule, env=env,
+                                task_id=task["taskId"], message=waiting)
+            continue
+
         # Only what is still in the sink becomes desired state: nothing after a
         # rollback; without one, the files that were written before the failure.
         kept = [] if rolled_back else [f for f in env_files if f["status"] in ("ok", "partial")]
@@ -401,6 +415,10 @@ def _record_envs(task: dict[str, Any], *, tenant: str, envs: list[str], files: l
             ledger.record_event(tenant=tenant, reason="FileLetGo", rule=rule, env=env, task_id=task["taskId"],
                                 message=sentence)
 
+        for f in env_files:
+            for said in f.get("events", []):
+                ledger.record_event(tenant=tenant, reason=said["reason"], rule=rule, env=env, task_id=task["taskId"],
+                                    message=said["message"])
         ledger.record_event(
             tenant=tenant, reason="HealSucceeded" if trigger == "self_heal" else "SyncSucceeded",
             rule=rule, env=env, task_id=task["taskId"],
