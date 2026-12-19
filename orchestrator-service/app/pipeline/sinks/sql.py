@@ -310,7 +310,7 @@ class SqlSink(BaseSink):
                data: Any = None, source_text: str = "") -> dict[str, Any]:
         if _is_schema_file(data):
             raise SqlSyncError(f"{file_path} holds migrations: a file of migrations needs update_strategy: "
-                               f"\"STRATEGY_SCHEMA\" on its datasource (this one stores config values)")
+                               f"\"STRATEGY_SCHEMA\" on its rule (this one stores config values)")
         db = self._open()
         table = self._table(env)
         self._ensure_table(db, table)

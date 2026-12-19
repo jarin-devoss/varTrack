@@ -8,7 +8,7 @@ Key format: DOT only
 Mongo is a document store.  Dot-separated keys are natural JSON field names —
 no path conversion is needed or allowed.
 
-The shape follows the datasource's update_strategy (MongoConfig):
+The shape follows the rule's update_strategy:
 
   STRATEGY_DOCUMENT (default) — one document per file, always nested:
     {

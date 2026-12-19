@@ -17,7 +17,7 @@ def _page(name: str) -> str:
 
 
 def test_the_troubleshooting_page_shows_the_sentence_a_refused_rule_answers_with():
-    assert f"`<platform>/<datasource>: {sync_mode_problem('<value>')}`" in _page("operations/troubleshooting.md")
+    assert f"`<platform>/<rule>: {sync_mode_problem('<value>')}`" in _page("operations/troubleshooting.md")
 
 
 def test_the_troubleshooting_page_shows_the_sentence_a_failed_sync_answers_with():

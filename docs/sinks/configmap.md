@@ -40,6 +40,8 @@ rules: [{
 | `main` | `myapp-production` |
 | `develop` | `myapp-staging` |
 
+Two rules may write to one cluster, each its own ConfigMaps. The config does not load when two rules on one ConfigMap datasource have the same `destination_template`: they would overwrite each other on every sync.
+
 Config keys are stored as ConfigMap data entries. By default (`key_format: "flat"`) a nested key is joined with `_`;
 `key_format: "dot"` keeps the dots:
 

@@ -9,8 +9,9 @@ The words varTrack's docs, logs and web UI use, and what each one means here.
 
 **Datasource**
 :   A place varTrack writes configuration to: an entry of `datasources` in `config.cue`
-    (`mongo`, `redis`, `s3-minio`, …). Its block holds the connection settings and
-    credentials. Each datasource type is written by a **sink**.
+    (`mongo`, `redis`, `s3-minio`, …). It is a server: its block holds the connection
+    settings and credentials, and several **rules** may write to it. Each datasource type is
+    written by a **sink**.
 
 **Sink**
 :   The code that writes one datasource type — MongoDB, Redis, ZooKeeper, S3, Kubernetes
@@ -18,7 +19,9 @@ The words varTrack's docs, logs and web UI use, and what each one means here.
 
 **Rule**
 :   What is synced, from where, to where and how: one entry of `rules` in `config.cue`,
-    named by its **platform** and **datasource** (at most one rule per pair). A tenant's
+    named by its **platform** and its **name**, which is its **datasource** unless it sets
+    `name` (at most one rule per pair). It says what is stored on the datasource, where
+    (`destination_template`) and in what shape (`update_strategy`, `data_structure`). A tenant's
     `bundle.json` and a repository's `vartrack.json` can adjust it. See
     [How a rule is built](../configuration/index.md#how-a-rule-is-built).
 
@@ -50,7 +53,7 @@ The words varTrack's docs, logs and web UI use, and what each one means here.
     [Environment resolution](environment-resolution.md).
 
 **Target**
-:   One environment of one datasource, for one tenant: the unit varTrack records state for,
+:   One environment of one rule, for one tenant: the unit varTrack records state for,
     locks while writing, prunes and checks for drift. The web UI's **Environments** page
     lists targets.
 
@@ -102,6 +105,6 @@ The words varTrack's docs, logs and web UI use, and what each one means here.
     the Rules page lists it with why.
 
 **Shape**
-:   How a MongoDB datasource stores a file: one document per key (`STRATEGY_KEY_VALUE`) or one
+:   How a MongoDB rule stores a file: one document per key (`STRATEGY_KEY_VALUE`) or one
     document per file (`STRATEGY_DOCUMENT`, `STRATEGY_FILE`). Changing it replaces the other
     shape's documents and records a **Shape changed** event.

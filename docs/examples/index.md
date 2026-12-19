@@ -211,30 +211,31 @@ The Kubernetes fields (`replicaCount`, `image`, `resources`) are never touched.
 
 ### Multiple files
 
-A rule is identified by its **platform and datasource**: there is at most one rule for the pair, and varTrack refuses to start when two share it. There are two ways to sync more than one file.
+A rule is identified by its **platform and name** (its datasource unless it sets `name`): there is at most one rule for the pair, and varTrack refuses to start when two share it. There are two ways to sync more than one file.
 
 **To one destination**, use one rule. Name the file in `file_name`, or one file for each environment in `file_path_map`; a rule reads only the files it names, and a push that touched others does not sync them. When a sync writes several files to one environment, prune runs once afterwards, so a key that moved from one file to the other is not deleted.
 
-**To different destinations in the same database**, declare a datasource for each (a datasource has an optional `tag`, so these are `mongo-app` and `mongo-db`), and give each its own rule:
+**To different destinations in the same database**, give each its own rule on the one datasource, with a `name` and a collection of its own:
 
 ```cue
 datasources: [
-  {mongo: {tag: "app", endpoint: "mongodb://mongo:27017", database: "vartrack", collection: "app"}},
-  {mongo: {tag: "db",  endpoint: "mongodb://mongo:27017", database: "vartrack", collection: "db"}},
+  {mongo: {endpoint: "mongodb://mongo:27017", database: "vartrack"}},
 ]
 
 rules: [
   {
     platform:             "github"
-    datasource:           "mongo-app"
+    datasource:           "mongo"
+    name:                 "mongo-app"
     branch_map:           {main: "production"}
     file_name:            "configs/app.yaml"
     repositories:         ["my-org/*"]
-    destination_template: "{env}-app"
+    destination_template: "{env}-app"          // the collection
   },
   {
     platform:             "github"
-    datasource:           "mongo-db"
+    datasource:           "mongo"
+    name:                 "mongo-db"
     branch_map:           {main: "production"}
     file_name:            "configs/database.yaml"
     repositories:         ["my-org/*"]
@@ -243,7 +244,7 @@ rules: [
 ]
 ```
 
-The datasource name is the webhook URL, so point one webhook of the repository at each: `/webhooks/mongo-app` and `/webhooks/mongo-db`.
+The rule's name is the webhook URL, so point one webhook of the repository at each: `/webhooks/mongo-app` and `/webhooks/mongo-db`.
 
 ---
 

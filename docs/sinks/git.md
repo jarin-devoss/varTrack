@@ -34,6 +34,8 @@ rules: [{
 }]
 ```
 
+Two rules may write to one deploy repository, each its own folder. The config does not load when two rules on one Git datasource have the same `destination_template`.
+
 A push to `main` of `acme/checkout` commits `apps/checkout/production/values.yaml` to `acme/deploy`:
 
 ```

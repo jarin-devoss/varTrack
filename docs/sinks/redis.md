@@ -69,13 +69,16 @@ datasources: [{
 
 ## Data structures
 
+The rule's `data_structure` says how its values are stored; the datasource is the server. Two rules on one Redis may store differently, each under its own `destination_template`:
+
 ```cue
-datasources: [{
-  redis: {
-    data_structure: "HASH"    // default — all fields under one hash key
-    // data_structure: "STRING"  // one key per variable
-    // data_structure: "JSON"    // Redis Stack JSON (requires RedisJSON module)
-  }
+rules: [{
+  platform:       "github"
+  datasource:     "redis"
+  repositories:   ["acme/payments"]
+  data_structure: "HASH"    // default — all fields under one hash key
+  // data_structure: "STRING"  // one key per variable
+  // data_structure: "JSON"    // Redis Stack JSON (requires RedisJSON module)
 }]
 ```
 

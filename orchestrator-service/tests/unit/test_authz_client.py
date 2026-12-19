@@ -160,7 +160,7 @@ def test_the_authz_key_may_differ_from_the_main_one(monkeypatch):
     (grpc.StatusCode.UNAUTHENTICATED, "the Git platform rejected the token", authz_client.TokenRejected),
     (grpc.StatusCode.UNAUTHENTICATED, "invalid grant: invalid signature", authz_client.Unavailable),
     (grpc.StatusCode.UNAUTHENTICATED, "a signed grant is required", authz_client.Unavailable),
-    (grpc.StatusCode.NOT_FOUND, "no rule syncs to this datasource", authz_client.NoSuchRule),
+    (grpc.StatusCode.NOT_FOUND, "no rule has this name", authz_client.NoSuchRule),
     (grpc.StatusCode.INVALID_ARGUMENT, "say which Git platform", authz_client.BadQuestion),
     (grpc.StatusCode.UNAVAILABLE, "cannot ask the Git platform: boom", authz_client.Unavailable),
     (grpc.StatusCode.DEADLINE_EXCEEDED, "", authz_client.Unavailable),

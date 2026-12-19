@@ -87,21 +87,21 @@ func testBundle() *models.Bundle {
 			{
 				Config: &pb_models.DataSource_Mongo{
 					Mongo: &pb_ds.MongoConfig{
-						Endpoint:       "mongodb://localhost:27017",
-						Host:           "localhost",
-						Port:           27017,
-						BufferSize:     100,
-						MaxPoolSize:    10,
-						UpdateStrategy: 1, // STRATEGY_KEY_VALUE
+						Endpoint:    "mongodb://localhost:27017",
+						Host:        "localhost",
+						Port:        27017,
+						BufferSize:  100,
+						MaxPoolSize: 10,
 					},
 				},
 			},
 		},
 		Rules: []*pb_models.Rule{
 			{
-				Platform:     "github",
-				Datasource:   "mongo",
-				Repositories: []string{"my-org/*"},
+				Platform:       "github",
+				Datasource:     "mongo",
+				Repositories:   []string{"my-org/*"},
+				UpdateStrategy: 1, // STRATEGY_KEY_VALUE
 			},
 		},
 		SchemaRegistry: &pb_models.SchemaRegistry{

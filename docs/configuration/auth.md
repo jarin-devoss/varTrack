@@ -14,7 +14,7 @@ varTrack keeps no users or roles of its own. The caller shows their own Git toke
 vt login --server https://gateway.example.com --token <your Git token>
 ```
 
-For each request the gateway asks the platform of the rule that syncs to the datasource who the token belongs to (`GET /user`) and what they may do in the rule's repositories (`GET /repos/{owner}/{repo}`, and `GET /user/repos` for patterns such as `acme/*`):
+For each request the gateway asks the platform of the rule the request names who the token belongs to (`GET /user`) and what they may do in the rule's repositories (`GET /repos/{owner}/{repo}`, and `GET /user/repos` for patterns such as `acme/*`):
 
 | The caller can, in one of the rule's repositories… | …so they may |
 |---|---|
@@ -29,11 +29,11 @@ A rule's repositories are the ones its `repositories` and enabled `overrides` na
 |---|---|
 | `401` | no token, or the platform rejects it |
 | `403` | the caller lacks the access above, or the OPA policy denies the request |
-| `404` | no rule syncs to the datasource; a task of a rule the caller cannot read |
+| `404` | no rule has that name; a task of a rule the caller cannot read |
 
-`vt validate` without `--datasource`, and `vt validate-config`, need a token the platform it is for accepts. `vt task list` shows the tasks of the rules the caller can read: the orchestrator is told which those are before it reads a page, so `--limit 5` returns five tasks you may read whenever that many exist, and the `next_cursor` in the API's answer continues where the page ended.
+`vt validate` without `--rule`, and `vt validate-config`, need a token the platform it is for accepts. `vt task list` shows the tasks of the rules the caller can read: the orchestrator is told which those are before it reads a page, so `--limit 5` returns five tasks you may read whenever that many exist, and the `next_cursor` in the API's answer continues where the page ended.
 
-A token is shown to **one platform only**, never tried on every platform in turn. A request that names a datasource uses the platform of the rule that syncs to it. One that names none (`vt validate` without `--datasource`, `vt validate-config`, `vt task list`) uses the platform you name, or the bundle's only platform; with several platforms and none named it answers `400` and lists them. Name it once with `vt login --platform gitea` (stored in the context), or for one call with `--platform` (`vt sync`, `vt validate`), `VARTRACK_PLATFORM` or the `X-Git-Platform` header.
+A token is shown to **one platform only**, never tried on every platform in turn. A request that names a rule uses the platform of that rule. One that names none (`vt validate` without `--rule`, `vt validate-config`, `vt task list`) uses the platform you name, or the bundle's only platform; with several platforms and none named it answers `400` and lists them. Name it once with `vt login --platform gitea` (stored in the context), or for one call with `--platform` (`vt sync`, `vt validate`), `VARTRACK_PLATFORM` or the `X-Git-Platform` header.
 
 The `platform:login` entries of [`ui.auth.admins`](#set-it-up) may do anything, on the CLI API as in the UI. Tasks record their caller as `login@platform`.
 
@@ -97,7 +97,7 @@ Every request evaluation receives:
 | `input.user.repositories` | `["acme/configs"]` — the rule's repository names and patterns |
 | `input.action` | `"sync"`, `"validate"` |
 | `input.resource` | `"datasource"` |
-| `input.datasource` | `"mongo"` |
+| `input.datasource` | `"mongo"`: the rule's name, which is its datasource unless the rule has a `name` of its own |
 | `input.env` | `"production"` (lower-cased) |
 | `input.file_path` | `"configs/app.yaml"` |
 | `input.tenant_id` | `"acme"` |
@@ -166,7 +166,7 @@ The UI covers **every tenant at once**: a rule, task or event carries its tenant
 | An admin (`ui.auth.admins`) | every rule of every tenant |
 | A signed-in user | every rule, of any tenant, whose repository their account can read on the rule's platform. A tenant with no such rule does not appear at all. |
 
-When the viewer sees more than one tenant, the Rules, Environments, Events and Tasks pages show the tenant and offer a Tenant filter that lists only those tenants. The same `platform/datasource` can exist in two tenants, so a rule is identified by its tenant too: `/rules/{tenant}/{platform}/{datasource}`; a link without the tenant still opens the rule when only one visible tenant has it.
+When the viewer sees more than one tenant, the Rules, Environments, Events and Tasks pages show the tenant and offer a Tenant filter that lists only those tenants. The same `platform/name` can exist in two tenants, so a rule is identified by its tenant too: `/rules/{tenant}/{platform}/{name}`; a link without the tenant still opens the rule when only one visible tenant has it.
 
 A rule you cannot see because you have not connected its platform is counted, never named: the Rules page says "3 rules on gitea are hidden" with a **Connect gitea** button. Rules on a platform you are connected to, in repositories your account cannot read, are not counted — that would show that a private repository's rules exist.
 

@@ -107,7 +107,7 @@ func (h *WebhookHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	datasourceName := r.PathValue("rule")
 	if datasourceName == "" {
 		writeErrorJSON(w, http.StatusBadRequest,
-			ErrCodeMissingDatasource, "datasource name is required")
+			ErrCodeMissingDatasource, "rule name is required")
 		return
 	}
 
@@ -158,7 +158,7 @@ func (h *WebhookHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		default:
 			writeErrorJSON(w, http.StatusNotFound,
 				ErrCodeDatasourceNotFound,
-				fmt.Sprintf("no configuration found for datasource %q", datasourceName))
+				fmt.Sprintf("no rule named %q", datasourceName))
 		}
 		webhookErr = err
 		return

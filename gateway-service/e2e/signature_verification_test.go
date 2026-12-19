@@ -31,14 +31,14 @@ import (
 	// confirm that our HMAC-SHA256 signing is byte-for-byte compatible with the library.
 	gh_webhooks "github.com/go-playground/webhooks/v6/github"
 
-	pb_models "vartrack/libs/gen/vartrack/v1/models"
-	pb_ds "vartrack/libs/gen/vartrack/v1/models/datasources"
-	pb_gh "vartrack/libs/gen/vartrack/v1/models/platforms"
-	pb_utils "vartrack/libs/gen/vartrack/v1/utils"
-	pb "vartrack/libs/gen/vartrack/v1/services"
 	"gateway-service/internal"
 	"gateway-service/internal/middlewares"
 	"gateway-service/internal/models"
+	pb_models "vartrack/libs/gen/vartrack/v1/models"
+	pb_ds "vartrack/libs/gen/vartrack/v1/models/datasources"
+	pb_gh "vartrack/libs/gen/vartrack/v1/models/platforms"
+	pb "vartrack/libs/gen/vartrack/v1/services"
+	pb_utils "vartrack/libs/gen/vartrack/v1/utils"
 
 	_ "gateway-service/internal/models/platforms"
 	_ "gateway-service/internal/models/secretmanagers"
@@ -97,21 +97,21 @@ func testBundleWithSecret(t *testing.T) *models.Bundle {
 			{
 				Config: &pb_models.DataSource_Mongo{
 					Mongo: &pb_ds.MongoConfig{
-						Endpoint:       "mongodb://localhost:27017",
-						Host:           "localhost",
-						Port:           27017,
-						BufferSize:     100,
-						MaxPoolSize:    10,
-						UpdateStrategy: 1,
+						Endpoint:    "mongodb://localhost:27017",
+						Host:        "localhost",
+						Port:        27017,
+						BufferSize:  100,
+						MaxPoolSize: 10,
 					},
 				},
 			},
 		},
 		Rules: []*pb_models.Rule{
 			{
-				Platform:     "github",
-				Datasource:   "mongo",
-				Repositories: []string{"my-org/*"},
+				Platform:       "github",
+				Datasource:     "mongo",
+				Repositories:   []string{"my-org/*"},
+				UpdateStrategy: 1, // STRATEGY_KEY_VALUE
 			},
 		},
 		SchemaRegistry: &pb_models.SchemaRegistry{
@@ -243,9 +243,9 @@ func TestE2E_SignedWebhook_ValidSignature_Accepted(t *testing.T) {
 	sig := signGitHubPayload(t, testWebhookSecret, body)
 
 	resp, respBody := doRequest(t, "POST", env.baseURL+"/webhooks/mongo", map[string]string{
-		"Content-Type":      "application/json",
-		"X-GitHub-Event":    "push",
-		"X-GitHub-Delivery": "signed-delivery-uuid-001",
+		"Content-Type":        "application/json",
+		"X-GitHub-Event":      "push",
+		"X-GitHub-Delivery":   "signed-delivery-uuid-001",
 		"X-Hub-Signature-256": sig,
 	}, body)
 

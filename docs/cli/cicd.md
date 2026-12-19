@@ -52,7 +52,7 @@ jobs:
           VARTRACK_SERVER: ${{ vars.VARTRACK_SERVER }}
           VARTRACK_TOKEN:  ${{ secrets.VARTRACK_TOKEN }}
         run: |
-          vt validate --file configs/app.yaml --datasource mongo
+          vt validate --file configs/app.yaml --rule mongo
           vt validate-config
 
   sync:
@@ -75,7 +75,7 @@ jobs:
         run: |
           vt sync \
             --file        configs/app.yaml \
-            --datasource  mongo \
+            --rule        mongo \
             --env         production \
             --wait \
             --label       "${{ github.ref_name }}@${{ github.sha }}"
@@ -100,7 +100,7 @@ steps:
     run: |
       vt sync \
         --file       configs/app.yaml \
-        --datasource ${{ matrix.datasource }} \
+        --rule ${{ matrix.datasource }} \
         --env        ${{ matrix.env }} \
         --wait
 ```
@@ -118,7 +118,7 @@ validate:config:
   only:
     - merge_requests
   script:
-    - vt validate --file configs/app.yaml --datasource mongo
+    - vt validate --file configs/app.yaml --rule mongo
 
 sync:staging:
   stage: deploy
@@ -126,7 +126,7 @@ sync:staging:
   only:
     - develop
   script:
-    - vt sync --file configs/app.yaml --datasource mongo --env staging --wait
+    - vt sync --file configs/app.yaml --rule mongo --env staging --wait
 
 sync:production:
   stage: deploy
@@ -134,7 +134,7 @@ sync:production:
   only:
     - main
   script:
-    - vt sync --file configs/app.yaml --datasource mongo --env production --wait
+    - vt sync --file configs/app.yaml --rule mongo --env production --wait
   when: manual
 ```
 
@@ -152,7 +152,7 @@ Add a dry-run step to every PR to see exactly what would be written:
   run: |
     vt sync \
       --file        configs/app.yaml \
-      --datasource  mongo \
+      --rule        mongo \
       --env         production \
       --dry-run \
       --wait \
@@ -161,7 +161,7 @@ Add a dry-run step to every PR to see exactly what would be written:
 
 Nothing is written. The task's `message` says how many keys each file would write and how its schema validation went — `dry run — would write configs/app.yaml: 19 keys, validation ok` — and the step fails when the task fails.
 
-**A database file** is checked the same way against the real database, and nothing is created in it: `vt sync --file db/schema.yaml --datasource sql-orders --env production --dry-run` (or `--datasource mongo-orders`). Run it once for each environment. Without `--dry-run`, a database file is refused: it comes from Git. See [SQL](../sinks/sql.md#dry-run) and [MongoDB](../sinks/mongodb.md#dry-run-and-drift).
+**A database file** is checked the same way against the real database, and nothing is created in it: `vt sync --file db/schema.yaml --rule sql-orders --env production --dry-run` (or `--rule mongo-orders`). Run it once for each environment. Without `--dry-run`, a database file is refused: it comes from Git. See [SQL](../sinks/sql.md#dry-run) and [MongoDB](../sinks/mongodb.md#dry-run-and-drift).
 
 ---
 

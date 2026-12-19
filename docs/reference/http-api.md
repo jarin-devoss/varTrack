@@ -25,7 +25,7 @@ The credentials:
 
 | Method | Path | Needs | What |
 |---|---|---|---|
-| `POST` | `/webhooks/{datasource}` | webhook signature | A push or pull request event for the rule of the sending platform and `{datasource}`. Answers `202` with `{"task_id": "…", "message": "…"}`; `413` for a body over `max_webhook_body_bytes`; `503` when the orchestrator or the replay store is unavailable |
+| `POST` | `/webhooks/{rule}` | webhook signature | A push or pull request event for the rule of the sending platform named `{rule}` (its `name`, or its datasource when it has none). Answers `202` with `{"task_id": "…", "message": "…"}`; `413` for a body over `max_webhook_body_bytes`; `503` when the orchestrator or the replay store is unavailable |
 | `POST` | `/webhooks/schema-registry` | webhook signature | A push to a tenant's schema repository: its rules are read again |
 | `GET` | `/health/liveness`, `/health/readiness` | nothing | Probes |
 | `POST` | `/v1/cli/sync` | Git token | `vt sync`: sync a file (or dry-run it) |
@@ -51,19 +51,19 @@ Keep it off the public network ([Production checklist](../operations/production-
 | Method | Path | Needs | What |
 |---|---|---|---|
 | `GET` | `/v1/health`, `/v1/health/liveness`, `/v1/health/readiness` | nothing | Probes; readiness names each dependency that is down or stale |
-| `POST` | `/v1/webhooks/{datasource}` | `sync` grant | Queue a sync of a push, as the gateway does. Answers `{"task_id", "message", "received_at"}` |
-| `POST` | `/v1/webhooks/{datasource}/dry-run` | `sync` grant | The same sync, writing nothing: what would be written and pruned, with `@secret` values masked. `?wait=true` (the default) answers with the report |
+| `POST` | `/v1/webhooks/{rule}` | `sync` grant | Queue a sync of a push, as the gateway does. Answers `{"task_id", "message", "received_at"}` |
+| `POST` | `/v1/webhooks/{rule}/dry-run` | `sync` grant | The same sync, writing nothing: what would be written and pruned, with `@secret` values masked. `?wait=true` (the default) answers with the report |
 | `POST` | `/v1/webhooks/schema-registry` | `sync` grant | Read a tenant's schema repository again |
 | `GET` | `/v1/tasks/{task_id}` | `sync` grant or session | A task's state (`PENDING`, `PROGRESS`, `RETRY`, `SUCCESS`) and, once it has finished, its result: `SUCCEEDED` or `FAILED`, the files and what happened to each. A task that raised answers `500` with the error |
 | `GET` | `/v1/tenants/{tenant}/schemas` | `sync` grant or session | The schemas the tenant's schema repository holds, at which commit |
 | `POST` | `/v1/tenants/{tenant}/schemas/warm` | `sync` grant | Fetch the tenant's schema repository now; answers the rules loaded and the commit |
 | `GET` | `/v1/auth/session`, `/v1/auth/login`, `/v1/auth/callback` | nothing | The web UI's sign-in with a Git platform |
 | `POST` | `/v1/auth/logout` | session | Sign out |
-| `GET` | `/v1/ui/rules`, `/v1/ui/rules/{platform}/{datasource}` | session | The rules the viewer may see, and one rule's environments |
-| `GET` | `/v1/ui/rules/{platform}/{datasource}/targets/{env}/keys` | session | The keys an environment holds in its sink |
-| `GET` | `/v1/ui/rules/{platform}/{datasource}/targets/{env}/compare?with_target={env}` | session | What the database of one environment holds that another's does not (SQL and MongoDB rules) |
-| `POST` | `/v1/ui/rules/{platform}/{datasource}/sync` | session | Sync or dry-run a rule from the UI |
-| `DELETE` | `/v1/ui/rules/{platform}/{datasource}/targets/{env}` | session | Forget an environment the rule no longer has |
+| `GET` | `/v1/ui/rules`, `/v1/ui/rules/{platform}/{name}` | session | The rules the viewer may see, and one rule's environments |
+| `GET` | `/v1/ui/rules/{platform}/{name}/targets/{env}/keys` | session | The keys an environment holds in its sink |
+| `GET` | `/v1/ui/rules/{platform}/{name}/targets/{env}/compare?with_target={env}` | session | What the database of one environment holds that another's does not (SQL and MongoDB rules) |
+| `POST` | `/v1/ui/rules/{platform}/{name}/sync` | session | Sync or dry-run a rule from the UI |
+| `DELETE` | `/v1/ui/rules/{platform}/{name}/targets/{env}` | session | Forget an environment the rule no longer has |
 | `GET` | `/v1/ui/events`, `/v1/ui/tasks`, `/v1/ui/tasks/{task_id}` | session | The history and the task pages |
 | `GET` | `/v1/ui/bundle` | session | The bundle as the UI shows it |
 | `GET` | `/docs`, `/redoc`, `/openapi.json` | `sync` grant | The OpenAPI description of every route above |
@@ -77,7 +77,7 @@ A route not listed as open needs a grant: one added later is closed until someon
 |---|---|---|---|
 | `Orchestrator` | `ProcessWebhook`, `ProcessSchemaWebhook`, `GetWebhookTask`, `Ping` | the gateway | `sync` grant |
 | `CLIService` | `SyncFile`, `ValidateFile`, `ValidateConfig`, `GetTask`, `ListTasks` | the gateway, for the CLI API | `sync` grant |
-| `Watcher` | `ListWatchTargets`, `CheckDatasource`, `SyncDatasource`, `Ping` | the watcher | `watch` grant |
+| `Watcher` | `ListWatchTargets`, `CheckRule`, `SyncRule`, `Ping` | the watcher | `watch` grant |
 
 The definitions are in `proto/vartrack/v1/services/`. With `MTLS_ENABLED` and `TLS_CA_FILE` the listener also asks for a client certificate.
 

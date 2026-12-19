@@ -19,7 +19,7 @@ payments/schemas/
 ```
 
 `bundle.json` holds only what the tenant adds to, or changes in, a `config.cue` rule, named
-by the rule's platform and datasource:
+by the rule's platform and name (its datasource unless the rule has a `name`):
 
 ```json
 {

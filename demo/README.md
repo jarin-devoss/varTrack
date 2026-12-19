@@ -53,7 +53,9 @@ Four accounts exist, all with the password `VarTrack123`:
 | `demo-outsider` | can read none of it (the config repository is private): sees no rule |
 
 Ten rules are declared in `config.cue`, all reading `main` into an environment called `default`. Eight read
-`app-settings.yaml`:
+`app-settings.yaml`. A datasource is a server, so the rules `gitea/mongo`, `gitea/mongo-file` and `gitea/mongo-schema` share
+the one MongoDB datasource `mongo`, each with its own `update_strategy` and its own collection or database, and
+`gitea/sql-shop` and `gitea/sql-config` share the one `sql-shop` server:
 
 | Rule | Writes to | Self-heal |
 |---|---|---|

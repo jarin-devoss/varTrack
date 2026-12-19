@@ -64,3 +64,13 @@ def test_two_rules_on_one_datasource_keep_their_documents_and_rows_apart():
         SqlSink.key_space(sql, {**docs, "datasource": "sql"}, "acme", "production")
     # an unnamed rule is named by its datasource
     assert MongoSink.key_space(mongo, {"datasource": "mongo"}, "acme", "production") == "acme/mongo/mongo/production"
+
+
+def test_the_rule_view_says_how_a_rule_stores_its_values():
+    from app.ui import views
+
+    kv = views.rule_base({"platform": "gitea", "datasource": "mongo", "name": "mongo-kv",
+                          "update_strategy": "STRATEGY_KEY_VALUE"}, "acme")
+    assert (kv["name"], kv["datasource"], kv["updateStrategy"]) == ("gitea/mongo-kv", "mongo", "STRATEGY_KEY_VALUE")
+    plain = views.rule_base({"platform": "gitea", "datasource": "redis", "data_structure": "STRING"}, "acme")
+    assert (plain["name"], plain["updateStrategy"], plain["dataStructure"]) == ("gitea/redis", "", "STRING")

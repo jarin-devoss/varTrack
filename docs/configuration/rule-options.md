@@ -13,8 +13,11 @@ Every option a rule can have, and where it may be set. A rule is built from up t
 
 | Option | Type | config.cue | bundle.json | vartrack.json | Across layers |
 |---|---|---|---|---|---|
-| [`platform`](#platform) | string | yes | names the rule | — | names the rule (with `platform`/`datasource`): not changed by a layer |
-| [`datasource`](#datasource) | string | yes | names the rule | — | names the rule (with `platform`/`datasource`): not changed by a layer |
+| [`platform`](#platform) | string | yes | names the rule | — | names the rule (with `platform`/`datasource`/`name`): not changed by a layer |
+| [`datasource`](#datasource) | string | yes | names the rule | — | names the rule (with `platform`/`datasource`/`name`): not changed by a layer |
+| [`name`](#name) | string | yes | names the rule | — | names the rule (with `platform`/`datasource`/`name`): not changed by a layer |
+| [`update_strategy`](#update_strategy) | string or number | yes | — | — | only `config.cue` sets it |
+| [`data_structure`](#data_structure) | string or number | yes | — | — | only `config.cue` sets it |
 | [`repositories`](#repositories) | list | yes | — | — | only `config.cue` sets it |
 | [`file_name`](#file_name) | string | yes | yes | yes | the upper layer replaces it |
 | [`file_path_map`](#file_path_map) | object (string → string) | yes | yes | yes | merged key by key |
@@ -54,23 +57,63 @@ Every option a rule can have, and where it may be set. A rule is built from up t
 
 ## `platform`
 
-The platform that sends this rule's pushes: a platforms entry's name, "github", "gitea", or "{type}-{tag}" for a tagged one. With datasource it names the rule: a bundle.json rule layers the config.cue rule with the same platform and datasource, and there is at most one of each pair.
+The platform that sends this rule's pushes: a platforms entry's name, "github", "gitea", or "{type}-{tag}" for a tagged one. With datasource it names the rule (or the rule's own name, when it has one): a bundle.json rule layers the config.cue rule with the same platform and name, and there is at most one of each pair.
 
 | | |
 |---|---|
 | Type | string |
 | Set in | `config.cue`, `bundle.json` |
-| Across layers | names the rule (with `platform`/`datasource`): not changed by a layer |
+| Across layers | names the rule (with `platform`/`datasource`/`name`): not changed by a layer |
 
 ## `datasource`
 
-Where the rule writes: a datasources entry's name, "mongo", "redis", or "{type}-{tag}" for a tagged one ("mongo-billing").
+Where the rule writes: a datasources entry's name, "mongo", "redis", or "{type}-{tag}" for a tagged one ("mongo-billing"). A datasource is a server: several rules may write to it.
 
 | | |
 |---|---|
 | Type | string |
 | Set in | `config.cue`, `bundle.json` |
-| Across layers | names the rule (with `platform`/`datasource`): not changed by a layer |
+| Across layers | names the rule (with `platform`/`datasource`/`name`): not changed by a layer |
+
+## `name`
+
+The rule's name, which its webhook URL, its page in the web UI, its events and its place in the ledger carry ("gitea/mongo-kv"). Unset, it is the rule's datasource, so a config with one rule per datasource keeps every name it has. Several rules may share a datasource when each has a name. It is the rule's identity: a bundle.json rule layers the config.cue rule with the same platform and name, so only config.cue sets it. A name may not be the name of another datasource that has a rule on the same platform.
+
+| | |
+|---|---|
+| Type | string |
+| Set in | `config.cue`, `bundle.json` |
+| Across layers | names the rule (with `platform`/`datasource`/`name`): not changed by a layer |
+
+## `update_strategy`
+
+```text
+How the rule's values are stored where it writes: what a datasource is asked to be is the rule's to say, so
+two rules on one datasource may store differently. Which a sink takes is checked when the config loads:
+  MongoDB    KEY_VALUE (a document per key), DOCUMENT (a document per file, nested; the default), FILE,
+             SCHEMA (the file is the database's structure)
+  ZooKeeper  KEY_VALUE or unset
+  S3         KEY_VALUE (an object per key), DOCUMENT, FILE; unset is config.json with the keys flat
+  Linux      FILE or unset
+  SQL        KEY_VALUE (a row per key; the default), FILE (a row per file), SCHEMA
+  Redis, ConfigMap, Helm, Git: unset
+```
+
+| | |
+|---|---|
+| Type | string or number |
+| Set in | `config.cue` |
+| Across layers | only `config.cue` sets it |
+
+## `data_structure`
+
+How a Redis rule stores its values: HASH (the default), STRING or JSON. Redis only.
+
+| | |
+|---|---|
+| Type | string or number |
+| Set in | `config.cue` |
+| Across layers | only `config.cue` sets it |
 
 ## `repositories`
 

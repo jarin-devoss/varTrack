@@ -58,7 +58,7 @@ without it.
       ([Environment resolution](../concepts/environment-resolution.md)).
 - [ ] **Prune with a dry run first.** A dry run (the UI's *Dry run*, `vt sync --dry-run`) reports what
       would be deleted; add `protection` patterns for keys other tools own.
-- [ ] **MongoDB shape decided.** Set `update_strategy` explicitly on each Mongo datasource;
+- [ ] **MongoDB shape decided.** Set `update_strategy` explicitly on each Mongo rule;
       changing it later replaces the stored documents.
 - [ ] **SSH host keys checked.** `host_key_verification: "strict"` with a `known_hosts_file`
       you filled, or `accept-new` with a writable one; never `off`.

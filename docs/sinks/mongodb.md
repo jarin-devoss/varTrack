@@ -1,6 +1,6 @@
 # MongoDB Sink
 
-varTrack writes config values to MongoDB. The datasource's `update_strategy` picks the shape: **document** (one nested document per file, the default), **key-value** (one document per key), or **file** (one document per file, in the shape the file parsed to). A fourth, [`STRATEGY_SCHEMA`](#strategy_schema-indexes-validators-and-data-migrations), does not store values: it keeps a database's indexes and validators in Git.
+varTrack writes config values to MongoDB. The rule's `update_strategy` picks the shape: **document** (one nested document per file, the default), **key-value** (one document per key), or **file** (one document per file, in the shape the file parsed to). A fourth, [`STRATEGY_SCHEMA`](#strategy_schema-indexes-validators-and-data-migrations), does not store values: it keeps a database's indexes and validators in Git.
 
 ---
 
@@ -13,10 +13,20 @@ datasources: [{
     endpoint:        "mongodb://mongo:27017"
     database:        "vartrack"
     collection:      "variables"
-    update_strategy: "STRATEGY_DOCUMENT"        // the default; or "STRATEGY_KEY_VALUE", "STRATEGY_FILE"
   }
 }]
 ```
+
+```cue
+rules: [{
+  platform:        "github"
+  datasource:      "mongo"
+  repositories:    ["acme/payments"]
+  update_strategy: "STRATEGY_DOCUMENT"          // the default; or "STRATEGY_KEY_VALUE", "STRATEGY_FILE"
+}]
+```
+
+The datasource is the server, and a rule says how its values are stored there. Several rules may share one datasource: [see below](#several-rules-on-one-datasource).
 
 `connect_timeout_ms` (default `0`: the driver's own waits) is how long the sink looks for the server before a write or a read fails. Set it (`5000` is a sensible value): with a stopped server the driver otherwise waits 20 s to connect and 30 s to find a server, more than once per operation, so the web UI keeps saying "in sync" for a minute before it says it cannot read the sink.
 
@@ -63,8 +73,9 @@ regions: [eu, us]
 ```
 
 !!! info "In the demo"
-    The demo's `mongo` datasource uses `STRATEGY_DOCUMENT` (collection `variables`) and `mongo-file` uses `STRATEGY_FILE` (collection `files`).
-    The shape that keeps single keys, `STRATEGY_KEY_VALUE`, is in the end-to-end stack's `mongo-kv` datasource (collection `kv_vars`), which
+    The demo's one `mongo` datasource has three rules: `mongo` stores `STRATEGY_DOCUMENT` (collection `variables`), `mongo-file` stores
+    `STRATEGY_FILE` (collection `files`) and `mongo-schema` keeps indexes and validators (`STRATEGY_SCHEMA`).
+    The shape that keeps single keys, `STRATEGY_KEY_VALUE`, is in the end-to-end stack's `mongo-kv` rule (collection `kv_vars`), which
     the regression uses to check prune and per-key drift.
 
 ### `STRATEGY_KEY_VALUE`
@@ -115,16 +126,33 @@ One document per environment and file, with `data` in the shape the file parsed 
 }
 ```
 
-With either document strategy, every sync replaces the file's document, so keys removed from Git disappear without `prune`. Switching a datasource from `STRATEGY_KEY_VALUE` to one of them removes that file's per-key documents on the next sync; switching back to `STRATEGY_KEY_VALUE` removes the file's document the same way. The orchestrator logs a warning with the number of documents removed, and the UI shows a **Shape changed** event on the environment.
+With either document strategy, every sync replaces the file's document, so keys removed from Git disappear without `prune`. Switching a rule from `STRATEGY_KEY_VALUE` to one of them removes that file's per-key documents on the next sync; switching back to `STRATEGY_KEY_VALUE` removes the file's document the same way. The orchestrator logs a warning with the number of documents removed, and the UI shows a **Shape changed** event on the environment.
 
 !!! note "The default changed"
-    A Mongo datasource that sets no `update_strategy` used to store one document per key. It now stores one nested document per file. To keep per-key documents, set `update_strategy: "STRATEGY_KEY_VALUE"`; without it, the next sync replaces the per-key documents of each file with its document, logs how many it removed and shows a **Shape changed** event.
+    A Mongo rule that sets no `update_strategy` used to store one document per key. It now stores one nested document per file. To keep per-key documents, set `update_strategy: "STRATEGY_KEY_VALUE"` on the rule; without it, the next sync replaces the per-key documents of each file with its document, logs how many it removed and shows a **Shape changed** event.
+
+---
+
+## Several rules on one datasource
+
+A datasource is a MongoDB server. Two rules on it may store the same files differently, or different files, each in a collection of its own:
+
+```cue
+rules: [
+  {platform: "github", datasource: "mongo", name: "mongo-kv",   repositories: ["acme/payments"],
+   update_strategy: "STRATEGY_KEY_VALUE", destination_template: "settings_{env}"},
+  {platform: "github", datasource: "mongo", name: "mongo-docs", repositories: ["acme/payments"],
+   update_strategy: "STRATEGY_DOCUMENT", destination_template: "documents"},
+]
+```
+
+Each document carries the name of the rule that wrote it (`_vt_datasource`), and a rule reads, compares and prunes only its own, so the second rule never deletes what the first wrote even when they share a collection. Give each its own `destination_template` when you can: the collections are then easy to read apart. A rule that stores values needs a collection to write to, from the datasource's `collection` or `env_as_collection`, or from its own `destination_template`; varTrack refuses a config where it has none.
 
 ---
 
 ## One write, one step
 
-`STRATEGY_DOCUMENT` and `STRATEGY_FILE` write a file as its document plus the removal of the documents of another shape it replaces (after an `update_strategy` change). On a **replica set or a sharded cluster** those two operations are one session transaction, so a failure leaves the file as it was. Transactions need MongoDB 4.4 or later (an `env_as_collection` collection is created inside the transaction).
+`STRATEGY_DOCUMENT` and `STRATEGY_FILE` write a file as its document plus the removal of the documents of another shape it replaces (after the rule's `update_strategy` changed). On a **replica set or a sharded cluster** those two operations are one session transaction, so a failure leaves the file as it was. Transactions need MongoDB 4.4 or later (an `env_as_collection` collection is created inside the transaction).
 
 A **standalone** server has no transactions: varTrack asks the server once, on the first write, and logs that it falls back. There the document is replaced in one `replace_one`, and a sync that fails after writing a file puts it back from the snapshot it took before (see [A sync failed](../operations/troubleshooting.md#a-sync-failed)). `STRATEGY_KEY_VALUE` writes one document per key with one `bulk_write` and is not wrapped in a transaction: it is not atomic across keys.
 
@@ -137,9 +165,8 @@ The file says which indexes and validators a database has, and which changes to 
 ```cue
 datasources: [{
   mongo: {
-    tag:             "orders-schema"
-    endpoint:        "mongodb://mongo:27017"
-    update_strategy: "STRATEGY_SCHEMA"
+    tag:      "orders-schema"
+    endpoint: "mongodb://mongo:27017"
   }
 }]
 ```
@@ -148,6 +175,7 @@ datasources: [{
 rules: [{
   platform:             "github"
   datasource:           "mongo-orders-schema"
+  update_strategy:      "STRATEGY_SCHEMA"
   repositories: ["acme/orders"]
   file_name:            "db/schema.yaml"
   branch_map: {main: "production"}
@@ -349,11 +377,11 @@ A step that rebuilds an index (`force`), creates a unique index, or runs a data 
 
 ### Compare two databases
 
-**Compare with…** on the rule's page (and `GET /v1/ui/rules/{platform}/{datasource}/targets/{env}/compare?with_target={env}`) reads the databases of two environments and lists what one holds that the other does not: data migrations (by sha256), collections, validators and indexes. `index users.phone_1 is in staging and not in production`. See [SQL](sql.md#compare-two-databases) for the answer's shape; it is the same for both.
+**Compare with…** on the rule's page (and `GET /v1/ui/rules/{platform}/{name}/targets/{env}/compare?with_target={env}`) reads the databases of two environments and lists what one holds that the other does not: data migrations (by sha256), collections, validators and indexes. `index users.phone_1 is in staging and not in production`. See [SQL](sql.md#compare-two-databases) for the answer's shape; it is the same for both.
 
 ### Dry run and drift
 
-A dry run lists what would be created, changed, run and dropped, and changes nothing. It can be run from a pull request on the file of its branch (`vt sync --file db/mongo.yaml --datasource mongo-orders --env production --dry-run`), where it also counts the documents a new validator would fail. The keys of the file are compared with what the database holds, so a dropped index or a changed validator is out of sync. With `self_heal`, indexes and validators are put back. A data migration is never run again.
+A dry run lists what would be created, changed, run and dropped, and changes nothing. It can be run from a pull request on the file of its branch (`vt sync --file db/mongo.yaml --rule mongo-orders --env production --dry-run`), where it also counts the documents a new validator would fail. The keys of the file are compared with what the database holds, so a dropped index or a changed validator is out of sync. With `self_heal`, indexes and validators are put back. A data migration is never run again.
 
 An index someone made in a collection the file names, and the file does not, is shown as an *unmanaged* row of the drift view, named `users.email_unique`, with the reason `index is in the database and not in the file`. It is shown and not counted as drift; `prune` drops it. `drift_ignore: ["users.tmp_*"]` shows the ones that match as *ignored*, as it does for a SQL database's tables.
 

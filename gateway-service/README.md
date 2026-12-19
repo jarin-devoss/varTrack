@@ -124,7 +124,7 @@ Accepts a JSON webhook from a configured platform for the named datasource.
 | `400 Bad Request` | `GW_PAYLOAD_VALIDATION` | Missing required fields |
 | `401 Unauthorized` | `GW_SIGNATURE_INVALID` | HMAC signature mismatch |
 | `401 Unauthorized` | `GW_REPLAY_DETECTED` | Duplicate delivery or stale timestamp |
-| `404 Not Found` | `GW_DATASOURCE_NOT_FOUND` | No rule configured for this datasource |
+| `404 Not Found` | `GW_DATASOURCE_NOT_FOUND` | No rule has the name in the URL (its `name`, or its datasource when it has none) |
 | `429 Too Many Requests` | — | Rate limit exceeded |
 | `502 Bad Gateway` | `GW_ORCHESTRATOR_ERROR` | gRPC call to orchestrator failed |
 | `503 Service Unavailable` | `GW_ORCHESTRATOR_UNAVAILABLE` | Circuit breaker is open |
@@ -133,7 +133,7 @@ Accepts a JSON webhook from a configured platform for the named datasource.
 ```json
 {
   "code":    "GW_DATASOURCE_NOT_FOUND",
-  "message": "no rule configured for datasource 'redis'",
+  "message": "no rule named \"redis\"",
   "status":  404
 }
 ```
