@@ -3658,8 +3658,9 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
                          "migration 0002_add_phone is in taken and not in held" in said, f"{resp.status_code} {said}"[:300])
         result.add_check("postgres, compare: so is the column it added",
                          "column users.phone is in taken and not in held" in said, str(said)[:300])
-        result.add_check("postgres, compare: the migration both ran is not a difference",
-                         not any("0001_init" in m for m in said), str(said)[:300])
+        result.add_check("postgres, compare: the migration both have differs only in how it came to be",
+                         any(m.startswith("migration 0001_init differs:") and "adopted in taken" in m for m in said)
+                         and not any(m.startswith("migration 0001_init is in") for m in said), str(said)[:300])
         missing = ui_session(orchestrator, gitea_url).get(
             f"{orchestrator}/v1/ui/rules/gitea/sql-pg/targets/taken/compare", params={"with_target": "nowhere"}, timeout=30)
         result.add_check("postgres, compare: an environment never synced is not found", missing.status_code == 404,
