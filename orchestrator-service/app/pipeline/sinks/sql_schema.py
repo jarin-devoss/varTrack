@@ -341,6 +341,14 @@ class _Engine:
                                                          "valid": bool(row[3])}
                     else:
                         shape["constraints"][f"{row[0]}.{row[1]}"] = {"table": str(row[0]), "def": str(row[2])}
+        # A table that holds config values (it has a _vt_id column, see sql.py) changes with every sync of a values
+        # datasource, as the history table does: it is not the database's structure.
+        values = {key[:-len("._vt_id")] for key in shape["columns"] if key.endswith("._vt_id")}
+        if values:
+            shape["tables"] = {t: v for t, v in shape["tables"].items() if t not in values}
+            shape["columns"] = {k: v for k, v in shape["columns"].items() if k.rsplit(".", 1)[0] not in values}
+            shape["indexes"] = {k: v for k, v in shape["indexes"].items() if v["table"] not in values}
+            shape["constraints"] = {k: v for k, v in shape["constraints"].items() if v["table"] not in values}
         return shape
 
     def views(self) -> set[str]:
