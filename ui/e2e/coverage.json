@@ -281,6 +281,21 @@
     "event.SchemaRefreshed": {
       "spec": "14-events"
     },
+    "event.SyncWaiting": {
+      "spec": "14-events"
+    },
+    "event.DatabaseAdopted": {
+      "spec": "14-events"
+    },
+    "event.MigrationFound": {
+      "spec": "14-events"
+    },
+    "event.DefinitionChanged": {
+      "spec": "14-events"
+    },
+    "event.DefinitionDropped": {
+      "spec": "14-events"
+    },
     "file.rolled_back": {
       "spec": "20-failures"
     },
