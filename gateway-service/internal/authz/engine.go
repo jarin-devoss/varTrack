@@ -74,10 +74,10 @@ const (
 	DeniedByRule   = "rule"   // nothing syncs that environment
 )
 
-// ErrNoRule: no rule syncs to the datasource asked about.
-var ErrNoRule = errors.New("no rule syncs to this datasource")
+// ErrNoRule: no rule has the name asked about.
+var ErrNoRule = errors.New("no rule has this name")
 
-// AmbiguousRuleError: rules on several platforms write to the datasource and the
+// AmbiguousRuleError: rules on several platforms have the name asked about and the
 // request does not name one.
 type AmbiguousRuleError struct {
 	Datasource string
@@ -85,7 +85,7 @@ type AmbiguousRuleError struct {
 }
 
 func (e *AmbiguousRuleError) Error() string {
-	return "datasource " + e.Datasource + " has rules on " + strings.Join(e.Platforms, ", ") +
+	return "rule " + e.Datasource + " exists on " + strings.Join(e.Platforms, ", ") +
 		"; say which with --platform"
 }
 

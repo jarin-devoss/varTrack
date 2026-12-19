@@ -274,7 +274,7 @@ func (e *PlatformMismatchError) Error() string {
 		parts = append(parts, fmt.Sprintf("%s (%s)", name, header))
 	}
 	sort.Strings(parts)
-	return fmt.Sprintf("no platform with a rule for datasource %q sent this webhook: expected an event header of %s",
+	return fmt.Sprintf("no platform with a rule named %q sent this webhook: expected an event header of %s",
 		e.Datasource, strings.Join(parts, ", "))
 }
 
@@ -340,7 +340,7 @@ func (e *AmbiguousPlatformError) BySignature(body []byte, header func(string) st
 func (s *Bundle) PlatformForWebhook(ctx context.Context, datasourceName string, header func(string) string) (Platform, string, error) {
 	rules := s.RulesForDatasource(datasourceName)
 	if len(rules) == 0 {
-		return nil, "", fmt.Errorf("no rule found for datasource %q", datasourceName)
+		return nil, "", fmt.Errorf("no rule named %q", datasourceName)
 	}
 	if len(rules) == 1 {
 		plat, err := s.GetPlatformForRule(ctx, rules[0].Platform, datasourceName)

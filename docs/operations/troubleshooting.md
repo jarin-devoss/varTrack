@@ -195,7 +195,7 @@ See [Drift detection](../concepts/drift-detection.md).
 |---|---|
 | `401` from `vt` | The Git token is missing or refused: `vt login`, or `VARTRACK_TOKEN` in CI |
 | `403` | The token's account may not do this: syncing needs push access to the branch that feeds the environment (a protected branch counts), validating needs read access. The message says which branch and why; a web UI *Sync* is refused for the same reason |
-| `datasource … has rules on github, gitea; say which with --platform` | Rules on more than one platform write it: pass `--platform` |
+| `rule … exists on github, gitea; say which with --platform` | Rules of that name are on more than one platform: pass `--platform` |
 | `say which Git platform the token is for (--platform): …` | The request names no rule and the gateway has several platforms: `vt login --platform`, `VARTRACK_PLATFORM` or `--platform` |
 | `503 permissions are unavailable` from the web UI | The orchestrator cannot reach the gateway's permission engine: check `AUTHZ_ADDR` on the gateway and `GATEWAY_AUTHZ_ADDR` on the orchestrator, and that they share `INTERNAL_AUTH_SECRET` ([Internal authentication](internal-auth.md#the-permission-engine)) |
 | `limit must be a whole number from 0 to 2147483647` | `vt task list --limit` out of range |

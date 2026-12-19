@@ -163,3 +163,42 @@ func TestTwoPlatformsOfTheSameTypeThatFitAreAmbiguous(t *testing.T) {
 		t.Error("an ambiguous webhook was forwarded")
 	}
 }
+
+func named(platform, datasource, name string) *pbm.Rule {
+	r := rule(platform, datasource)
+	r.Name = name
+	return r
+}
+
+func TestTwoRulesOnOneDatasourceAreReachedByTheirNames(t *testing.T) {
+	bundle := bundleWith(named("github", "mongo", "mongo-kv"), named("github", "mongo", "mongo-docs"))
+
+	for _, name := range []string{"mongo-kv", "mongo-docs"} {
+		orch, status, body := deliver(t, bundle, name, map[string]string{"X-GitHub-Event": "push"})
+		if status != 202 || len(orch.forwarded) != 1 || orch.forwarded[0].GetRule() != name {
+			t.Fatalf("%s: status = %d (%v), forwarded %v", name, status, body, orch.forwarded)
+		}
+	}
+
+	// The datasource is a server, not a rule: with every rule named, its name finds none.
+	_, status, body := deliver(t, bundle, "mongo", map[string]string{"X-GitHub-Event": "push"})
+	if status != http.StatusNotFound {
+		t.Fatalf("the datasource's name: status = %d, want 404 (%v)", status, body)
+	}
+	if detail, _ := json.Marshal(body); !strings.Contains(string(detail), `no rule named \"mongo\"`) {
+		t.Errorf("response %s should name the unknown rule", detail)
+	}
+}
+
+func TestAnUnnamedRuleIsReachedByItsDatasourceAndANamedOneByItsNameOnSeveralPlatforms(t *testing.T) {
+	bundle := bundleWith(named("github", "mongo", "mongo-kv"), named("gitea-internal", "mongo", "mongo-kv"), rule("github", "redis"))
+
+	orch, status, body := deliver(t, bundle, "mongo-kv", map[string]string{"X-Gitea-Event": "push"})
+	if status != 202 || len(orch.forwarded) != 1 || orch.forwarded[0].GetPlatform() != "gitea-internal" {
+		t.Fatalf("a Gitea delivery: status = %d (%v), forwarded %v", status, body, orch.forwarded)
+	}
+	orch, status, body = deliver(t, bundle, "redis", map[string]string{"X-GitHub-Event": "push"})
+	if status != 202 || len(orch.forwarded) != 1 || orch.forwarded[0].GetRule() != "redis" {
+		t.Fatalf("an unnamed rule: status = %d (%v), forwarded %v", status, body, orch.forwarded)
+	}
+}

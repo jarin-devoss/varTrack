@@ -272,7 +272,7 @@ func TestErrors(t *testing.T) {
 	if got := ambiguous.Platforms; len(got) != 2 || got[0] != "gitea" || got[1] != "gitea-team" {
 		t.Errorf("platforms offered = %v", got)
 	}
-	if ambiguous.Error() != "datasource mongo-primary has rules on gitea, gitea-team; say which with --platform" {
+	if ambiguous.Error() != "rule mongo-primary exists on gitea, gitea-team; say which with --platform" {
 		t.Errorf("message = %q", ambiguous.Error())
 	}
 	var unknown *authz.UnknownPlatformError
