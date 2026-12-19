@@ -24,7 +24,6 @@ bundle: {
 				tag:      "config"
 				hosts:    ["redis:6379"]
 				database: 2
-				data_structure: "HASH" // the default; "STRING" is one key per setting
 				// Without these a Redis that hangs leaves the worker waiting.
 				connection_timeout: "5s"
 				read_timeout:       "5s"

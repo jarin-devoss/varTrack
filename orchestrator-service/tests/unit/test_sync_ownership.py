@@ -562,7 +562,7 @@ def test_redis_json_structure_has_nothing_to_prune_and_key_space_follows_the_pre
     from app.pipeline.sinks.settings import Settings
 
     rule = {"datasource": "redis"}
-    assert RedisSink.prunes_keys(Settings.of("redis", data_structure="JSON"), rule) is False
+    assert RedisSink.prunes_keys(Settings.of("redis"), {**rule, "data_structure": "JSON"}) is False
     assert RedisSink.prunes_keys(Settings.of("redis"), rule) is True
     fixed = Settings.of("redis", key_prefix="fixed")
     a = RedisSink.key_space(fixed, rule, "acme", "staging")
@@ -619,7 +619,7 @@ def test_mongo_only_prunes_the_key_value_strategy_and_only_when_it_is_asked_for(
     from app.pipeline.sinks.settings import Settings
 
     def prunes(**fields):
-        return MongoSink.prunes_keys(Settings.of("mongo", **fields), {})
+        return MongoSink.prunes_keys(Settings.of("mongo"), dict(fields))
 
     # Unset is STRATEGY_DOCUMENT: it replaces the file's document on every write, so no key is left to prune.
     assert prunes() is False
@@ -627,8 +627,8 @@ def test_mongo_only_prunes_the_key_value_strategy_and_only_when_it_is_asked_for(
     assert prunes(update_strategy="STRATEGY_KEY_VALUE") is True
     assert prunes(update_strategy="STRATEGY_FILE") is False
     assert prunes(update_strategy="STRATEGY_DOCUMENT") is False
-    with pytest.raises(Exception):  # the proto has no such strategy: config.cue is refused, not read as a default
-        prunes(update_strategy="nonsense")
+    # No such strategy: config.cue is refused at load (checkRuleStrategies); a sink never prunes on a guess.
+    assert prunes(update_strategy="nonsense") is False
 
 
 def test_whole_object_sinks_do_not_prune():

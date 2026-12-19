@@ -23,7 +23,7 @@ bundle: {
 			zookeeper: {
 				hosts:     ["zk1:2181", "zk2:2181", "zk3:2181"] // the whole quorum
 				base_path: "/vartrack"
-				// A znode per key is the only shape ZooKeeper stores: update_strategy is
+				// A znode per key is the only shape ZooKeeper stores: a rule's update_strategy is
 				// STRATEGY_KEY_VALUE or unset.
 			}
 		},

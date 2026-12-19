@@ -10,7 +10,7 @@ To add a new sink:
 """
 from __future__ import annotations
 
-from app.pipeline.sinks.base import BaseSink      # noqa: F401
+from app.pipeline.sinks.base import BaseSink, strategy_of      # noqa: F401
 
 from app.pipeline.sinks.mongo        import MongoSink        # noqa: F401
 from app.pipeline.sinks.redis        import RedisSink        # noqa: F401
@@ -102,8 +102,8 @@ def create_sink(datasource: str, rule_config: dict, tenant_id: str) -> BaseSink:
     from app.pipeline.sinks.settings import for_rule
     settings = for_rule(rule_config, datasource)
     # STRATEGY_SCHEMA is not another way of writing values: it is a sink of its own.
-    if cls is MongoSink and settings.get("update_strategy") == STRATEGY:
+    if cls is MongoSink and strategy_of(rule_config) == STRATEGY:
         cls = MongoSchemaSink
-    if cls is SqlSink and settings.get("update_strategy") == STRATEGY:
+    if cls is SqlSink and strategy_of(rule_config) == STRATEGY:
         cls = SqlSchemaSink
     return cls(settings=settings, rule_config=rule_config, tenant_id=tenant_id)

@@ -43,7 +43,7 @@ import logging
 import threading
 from typing import Any, Iterable, Optional
 
-from app.pipeline import schema_rules
+from app.pipeline import rule_strategies, schema_rules
 from app.pipeline.nested_schema import shape_problem
 from app.pipeline.renamed_options import with_current_names
 from app.pipeline.rule_options import ADMIN_ONLY, MERGEABLE, TENANT_SETTABLE  # noqa: F401 — read from rule.proto's annotations
@@ -247,7 +247,8 @@ def refusal(rule: dict, siblings: Iterable[dict] = ()) -> str:
     values = _values_file_refusal(rule)
     git = _git_refusal(rule, siblings)
     oci = _oci_refusal(rule, siblings)
-    others = [f"{name}: {why}" for why in (mode, apply, shape, structure, values, git, oci) if why]
+    strategy = rule_strategies.problem(rule)
+    others = [f"{name}: {why}" for why in (mode, apply, shape, structure, values, git, oci, strategy) if why]
     return "; ".join(([placement] if placement else []) + others)
 
 

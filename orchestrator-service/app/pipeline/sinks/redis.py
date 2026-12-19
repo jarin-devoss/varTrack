@@ -99,7 +99,7 @@ class RedisSink(BaseSink):
         # destination_template: prefix template, e.g. "{tenant}:{env}".
         # Takes precedence over key_prefix when set.
         self._dest_tpl = rule.get("destination_template", "")
-        self._structure      = self.structure_of(s)
+        self._structure      = self.structure_of(rule)
         self._hash_key  = s.get("hash_key", "vartrack")
         self._ttl       = s.seconds("ttl")
 
@@ -195,21 +195,22 @@ class RedisSink(BaseSink):
             )
 
     @staticmethod
-    def structure_of(settings: Any) -> str:
-        """HASH (the default), STRING or JSON."""
-        return str(settings.get("data_structure") or "HASH").upper()
+    def structure_of(rule_config: dict | None) -> str:
+        """HASH (the default), STRING or JSON: the rule's data_structure."""
+        value = (rule_config or {}).get("data_structure") or "HASH"
+        return str(value).upper().removeprefix("DATA_STRUCTURE_")
 
     @classmethod
     def prunes_keys(cls, settings: Any, rule_config: dict) -> bool:
         # The JSON structure is one string holding everything: written whole.
-        return cls.structure_of(settings) != "JSON"
+        return cls.structure_of(rule_config) != "JSON"
 
     @classmethod
     def key_space(cls, settings: Any, rule_config: dict, tenant_id: str, env: str) -> str:
         datasource = rule_config.get("datasource") or settings.name
         prefix = cls._prefix_of(rule_config.get("destination_template", ""), settings.get("key_prefix", ""),
                                 tenant_id, datasource, env)
-        if cls.structure_of(settings) == "HASH":
+        if cls.structure_of(rule_config) == "HASH":
             return f"{prefix}:{settings.get('hash_key', 'vartrack')}"
         return prefix
 

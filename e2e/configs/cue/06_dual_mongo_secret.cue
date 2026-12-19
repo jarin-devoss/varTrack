@@ -30,7 +30,6 @@ bundle: {
 				port:            27017
 				database:        "vartrack"
 				collection:      "primary_vars"
-				update_strategy: "STRATEGY_KEY_VALUE"
 				max_pool_size:   5
 			}
 		},
@@ -42,7 +41,6 @@ bundle: {
 				port:            27017
 				database:        "vartrack"
 				collection:      "dr_vars"
-				update_strategy: "STRATEGY_KEY_VALUE"
 				max_pool_size:   5
 			}
 		},
@@ -81,6 +79,7 @@ bundle: {
 		{
 			platform:             "gitea"
 			datasource:           "mongo-primary"
+			update_strategy: "STRATEGY_KEY_VALUE"
 			file_name:            "app-settings.yaml"
 			repositories:         ["vartrack-demo/demo-configs"]
 			branch_as_env:        false
@@ -92,6 +91,7 @@ bundle: {
 		{
 			platform:             "gitea"
 			datasource:           "mongo-dr"
+			update_strategy: "STRATEGY_KEY_VALUE"
 			file_name:            "app-settings.yaml"
 			repositories:         ["vartrack-demo/demo-configs"]
 			branch_as_env:        false

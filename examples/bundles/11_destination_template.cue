@@ -31,7 +31,6 @@ bundle: {
 				endpoint:        "mongodb://mongo:27017"
 				database:        "vartrack"
 				collection:      "variables" // used only by a rule with no template
-				update_strategy: "STRATEGY_DOCUMENT"
 			}
 		},
 		{

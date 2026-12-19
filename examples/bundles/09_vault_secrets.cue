@@ -45,7 +45,6 @@ bundle: {
 				password:        {ref: {path: "vartrack/mongo", key: "password"}}
 				database:        "vartrack"
 				collection:      "variables"
-				update_strategy: "STRATEGY_DOCUMENT"
 			}
 		},
 		{

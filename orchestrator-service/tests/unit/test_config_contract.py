@@ -262,9 +262,9 @@ def test_the_demo_stacks_configs_load_through_the_real_program_and_these_protos(
 
 ADOPT_RULE = ('bundle: {platforms: [{gitea: {endpoint: "http://gitea:3000"}}], '
               'datasources: [{sql: {tag: "orders", engine: "postgres", host: "db", database: "orders", '
-              'username: "vt", password: "x", update_strategy: "STRATEGY_SCHEMA"}}], '
+              'username: "vt", password: "x"}}], '
               'rules: [{platform: "gitea", datasource: "sql-orders", repositories: ["acme/orders"], '
-              'file_name: "db/schema.yaml", branch_map: {main: "production"}, '
+              'file_name: "db/schema.yaml", update_strategy: "STRATEGY_SCHEMA", branch_map: {main: "production"}, '
               'adopt: {production: {through: "0002_create_orders", shape: "%s"}}}]}\n')
 
 

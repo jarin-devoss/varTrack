@@ -2,7 +2,6 @@ syntax = "proto3";
 
 package vartrack.v1;
 
-import "vartrack/v1/enums/strategy.proto";
 import "vartrack/v1/options.proto";
 import "vartrack/v1/utils/secret_ref.proto";
 import "buf/validate/validate.proto";
@@ -25,13 +24,8 @@ message MongoConfig {
   optional string collection = 9;
   bool env_as_collection = 10;
   repeated string hosts = 11;
-  // How the config is stored in the collection:
-  //   STRATEGY_DOCUMENT (default)   one document per file, nested: {data: {db: {host: "x"}}}
-  //   STRATEGY_KEY_VALUE            one document per key: {key: "db.host", value: "x"}
-  //   STRATEGY_FILE                 one document per file, as it parsed: nested, or flat for .env / .properties
-  //   STRATEGY_SCHEMA               the file is the database's structure: indexes, validators and data migrations.
-  //                                 destination_template names the database, and no collection is needed here
-  Strategy update_strategy = 12 [(buf.validate.field).enum.defined_only = true];
+  reserved 12;
+  reserved "update_strategy";
 
   string auth_source = 13 [(vartrack.v1.config) = {unused_reason: "the mongo sink does not read it yet, so set in config.cue it has no effect"}];
   optional string auth_mechanism = 14 [(vartrack.v1.config) = {unused_reason: "the mongo sink does not read it yet, so set in config.cue it has no effect"}];
@@ -54,11 +48,5 @@ message MongoConfig {
     id: "mongo.auth_consistency",
     message: "Password is required when username is provided",
     expression: "(has(this.username) && has(this.password)) || (!has(this.username) && !has(this.password))"
-  };
-  option (buf.validate.message).cel = {
-    id: "mongo.collection_required",
-    message: "collection is required when env_as_collection is false",
-    // STRATEGY_SCHEMA (4) names its collections in the file.
-    expression: "this.env_as_collection || has(this.collection) || this.update_strategy == 4"
   };
 }

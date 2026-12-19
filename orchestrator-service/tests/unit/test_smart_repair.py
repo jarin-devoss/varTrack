@@ -181,10 +181,11 @@ def test_zookeeper_that_cannot_be_read_gets_every_znode_and_says_so(zk_sink):
 class NoSuchKey(Exception): ...
 
 
-def _s3(held: dict | None, **cfg):
+def _s3(held: dict | None, update_strategy: str = "", **cfg):
     from app.pipeline.sinks.s3 import S3Sink
 
-    sink = S3Sink(settings=Settings.of("s3", bucket="b", **cfg))
+    rule = {"update_strategy": update_strategy} if update_strategy else {}
+    sink = S3Sink(settings=Settings.of("s3", bucket="b", **cfg), rule_config=rule)
     sink._s3 = MagicMock()
     sink._s3.exceptions.NoSuchKey = NoSuchKey
     if held is None:
@@ -244,12 +245,13 @@ def test_s3_one_object_per_key_puts_only_the_keys_that_differ():
 
 # ── a file on a Linux server ──────────────────────────────────────────────────
 
-def _linux(tmp_path, **cfg):
+def _linux(tmp_path, update_strategy: str = "", **cfg):
     from app.pipeline.sinks.linux_server import LinuxServerSink
 
     target = tmp_path / "app.env"
+    rule = {"update_strategy": update_strategy} if update_strategy else {}
     sink = LinuxServerSink(settings=Settings.of("linux_server", file_paths=[str(target)], **cfg),
-                           rule_config={"env_as_filename": False})
+                           rule_config={"env_as_filename": False, **rule})
     return sink, target
 
 

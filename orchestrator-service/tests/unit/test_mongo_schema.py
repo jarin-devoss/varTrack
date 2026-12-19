@@ -154,10 +154,11 @@ class FakeClient:
 
 
 def _sink(client=None, *, prune=None, template="shop_{env}"):
-    rule = {"platform": "gh", "datasource": "mongo", "destination_template": template}
+    rule = {"platform": "gh", "datasource": "mongo", "destination_template": template,
+            "update_strategy": "STRATEGY_SCHEMA"}
     if prune is not None:
         rule["prune"] = prune
-    sink = MongoSchemaSink(settings=Settings.of("mongo", update_strategy="STRATEGY_SCHEMA", database="fallback"),
+    sink = MongoSchemaSink(settings=Settings.of("mongo", database="fallback"),
                            rule_config=rule)
     sink._client = client or FakeClient()
     sink._converted["db/users.cue"] = dict(USERS)
@@ -596,18 +597,18 @@ def test_a_secret_field_is_refused():
 
 
 @pytest.mark.parametrize("strategy, cls", [("STRATEGY_SCHEMA", MongoSchemaSink), ("STRATEGY_DOCUMENT", MongoSink)])
-def test_the_datasources_strategy_picks_the_sink(monkeypatch, strategy, cls):
-    bundle = {"datasources": [{"mongo": {"endpoint": "mongodb://h:27017", "collection": "c",
-                                         "update_strategy": strategy}}]}
+def test_the_rules_strategy_picks_the_sink(monkeypatch, strategy, cls):
+    bundle = {"datasources": [{"mongo": {"endpoint": "mongodb://h:27017", "collection": "c"}}]}
     monkeypatch.setattr(datasource_settings, "_bundle", lambda: bundle)
-    assert type(create_sink(datasource="mongo", rule_config={"datasource": "mongo"}, tenant_id="default")) is cls
+    rule = {"datasource": "mongo", "update_strategy": strategy}
+    assert type(create_sink(datasource="mongo", rule_config=rule, tenant_id="default")) is cls
 
 
 # ── What the rest of varTrack says about such a rule ──────────────────────────
 
-SCHEMA_BUNDLE = {"datasources": [{"mongo": {"endpoint": "mongodb://h:27017",
-                                            "update_strategy": "STRATEGY_SCHEMA"}}]}
-RULE = {"platform": "gh", "datasource": "mongo", "destination_template": "shop_{env}", "prune": True}
+SCHEMA_BUNDLE = {"datasources": [{"mongo": {"endpoint": "mongodb://h:27017"}}]}
+RULE = {"platform": "gh", "datasource": "mongo", "destination_template": "shop_{env}", "prune": True,
+        "update_strategy": "STRATEGY_SCHEMA"}
 
 
 def test_the_target_of_a_schema_rule_is_a_database(monkeypatch):
@@ -752,7 +753,7 @@ def test_a_small_collection_and_one_the_server_cannot_count_are_not_warned_about
     _db(sink)["users"].total = 99_999
     assert sink.plan(changed, "production", FILE)["reports"] == []
     _db(sink)["users"].total = 10
-    sink._settings = Settings.of("mongo", update_strategy="STRATEGY_SCHEMA", database="fallback",
+    sink._settings = Settings.of("mongo", database="fallback",
                                  large_collection_documents=5)
     assert len(sink.plan(changed, "production", FILE)["reports"]) == 1
     _db(sink)["users"].estimated_document_count = lambda: (_ for _ in ()).throw(OSError("no"))

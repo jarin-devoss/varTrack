@@ -31,7 +31,6 @@ bundle: {
 				endpoint:        "mongodb://mongo:27017"
 				database:        "vartrack"
 				collection:      "kv_vars"
-				update_strategy: "STRATEGY_KEY_VALUE"
 			}
 		},
 		{
@@ -54,6 +53,7 @@ bundle: {
 		{
 			platform:     "github"
 			datasource:   "mongo-kv"
+			update_strategy: "STRATEGY_KEY_VALUE"
 			repositories: ["acme-corp/configs"]
 			file_name:    "configs/app.yaml"
 			branch_map: {main: "production", develop: "staging"}
