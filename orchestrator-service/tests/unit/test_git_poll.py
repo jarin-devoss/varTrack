@@ -398,8 +398,9 @@ def test_what_waits_is_released_when_the_environment_it_waits_for_syncs():
         push_attempts.note(tenant="acme", datasource=datasource, repo_url="https://git/acme/db", branch="main",
                            sha="a" * 40, outcome=outcome, client=redis)
     assert push_attempts.release(tenant="acme", datasources=["sql-prod", "sql-done"], client=redis) == 1
-    kept = lambda ds: push_attempts.read(tenant="acme", datasource=ds, repo_url="https://git/acme/db", branch="main",
-                                         client=redis)["outcome"]
+    def kept(ds):
+        return push_attempts.read(tenant="acme", datasource=ds, repo_url="https://git/acme/db", branch="main",
+                                  client=redis)["outcome"]
     assert (kept("sql-prod"), kept("sql-other"), kept("sql-done")) == (
         push_attempts.RETRY, push_attempts.WAITING, push_attempts.DONE)
     assert not push_attempts.held(push_attempts.read(tenant="acme", datasource="sql-prod",
