@@ -690,3 +690,42 @@ def test_a_migration_on_a_table_with_many_rows_is_warned_about_by_the_servers_ow
         assert quiet.plan({"migrations": {"0001_age": {"sql": sql}}}, "production", FILE)["reports"] == []
     finally:
         quiet.close()
+
+
+def test_two_databases_of_one_rule_are_compared_by_their_history_and_their_shape(server):
+    from app.pipeline import environment_compare as compare
+
+    names = {env: f"{server.name}_{env}" for env in ("staging", "production")}
+    for name in names.values():
+        server.query(f"CREATE DATABASE {name}", on=server.admin)
+    rule = {"destination_template": f"{server.name}_{{env}}",
+            "branch_map": {"develop": "staging", "main": "production"}}
+
+    def sync(env: str, migrations: dict) -> None:
+        sink = server.sink(rule)
+        data = {"migrations": migrations}
+        try:
+            sink.write(flat_data=transformer._flatten(data), data=data, sync_mode=None, datasource="sql", env=env,
+                       repo="acme/shop", branch="main", commit_sha="a" * 40, file_path=FILE)
+        finally:
+            sink.close()
+
+    def held(env: str) -> dict:
+        sink = server.sink(rule)
+        try:
+            return sink.contents(env)
+        finally:
+            sink.close()
+
+    try:
+        sync("staging", {"0001_init": USERS, "0002_phone": PHONE})
+        sync("production", {"0001_init": USERS})
+        said = [d["message"] for d in compare.differences("staging", held("staging"), "production", held("production"))]
+        assert said == ["migration 0002_phone is in staging and not in production",
+                        "column users.phone is in staging and not in production"]
+        sync("production", {"0001_init": USERS, "0002_phone": PHONE})
+        assert compare.report("staging", held("staging"), "production", held("production"))["same"] is True
+    finally:
+        for name in names.values():
+            force = " WITH (FORCE)" if server.engine == "postgres" else ""
+            server.query(f"DROP DATABASE IF EXISTS {name}{force}", on=server.admin)

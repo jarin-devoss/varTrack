@@ -118,8 +118,8 @@ class FakeDB:
         self.validators[name] = validator
         self.actions[name] = validationAction
 
-    def list_collections(self, filter):
-        wanted = filter["name"]["$in"]
+    def list_collections(self, filter=None):
+        wanted = filter["name"]["$in"] if filter else list(self.validators)
         return [{"name": n, "options": ({"validator": v, "validationAction": self.actions.get(n, "error")} if v else {})}
                 for n, v in self.validators.items() if n in wanted]
 
@@ -757,3 +757,23 @@ def test_a_small_collection_and_one_the_server_cannot_count_are_not_warned_about
     assert len(sink.plan(changed, "production", FILE)["reports"]) == 1
     _db(sink)["users"].estimated_document_count = lambda: (_ for _ in ()).throw(OSError("no"))
     assert sink.plan(changed, "production", FILE)["reports"] == []
+
+
+def test_a_database_says_what_it_holds_one_entry_for_each_object():
+    sink = _sink()
+    _sync(sink)
+    held = sink.contents("production")
+    assert any(name.startswith("migration ") for name in held)
+    assert "collection users" in held and "index users.email_1" in held
+    assert "unique" in held["index users.email_1"] or "email" in held["index users.email_1"]
+    assert not any("_vartrack_migrations" in name for name in held)
+
+
+def test_two_environments_of_the_file_differ_by_what_one_has_not_run_yet():
+    from app.pipeline import environment_compare as compare
+
+    sink = _sink()
+    _sync(sink, env="staging")
+    found = compare.differences("staging", sink.contents("staging"), "production", sink.contents("production"))
+    assert found and all(d["state"] == "only_a" for d in found)
+    assert any(d["message"].startswith("index users.email_1 is in staging and not in production") for d in found)

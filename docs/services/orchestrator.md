@@ -149,6 +149,7 @@ The web UI reads everything it shows from these endpoints. They cover every regi
 | `GET` | `/v1/ui/rules` | Every visible rule, of every tenant, with one target per synced environment; `hidden` counts rules on platforms the user has not connected |
 | `GET` | `/v1/ui/rules/{platform}/{datasource}` | One rule |
 | `GET` | `/v1/ui/rules/{platform}/{datasource}/targets/{env}/keys` | Desired value (Git) and current value (sink) of every key |
+| `GET` | `/v1/ui/rules/{platform}/{datasource}/targets/{env}/compare?with_target={env}` | The objects one environment's database holds that another's does not |
 | `POST` | `/v1/ui/rules/{platform}/{datasource}/sync` | Re-sync environments from the branch head in Git — body `{"envs": [], "dryRun": false, "prune": false}` |
 | `GET` | `/v1/ui/events?rule=&limit=` | Pushes, syncs, drift and heals, newest first |
 | `GET` | `/v1/ui/tasks?rule=&limit=` | Sync tasks, newest first |

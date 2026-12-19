@@ -156,7 +156,7 @@ class FakeCursor:
         elif query.startswith("CREATE TABLE IF NOT EXISTS"):
             db.history = {} if db.history is None else db.history
         elif query.startswith("SELECT id, sha256"):
-            self._answer([(r[0], r[1], r[2], r[6]) for r in db.history.values()])
+            self._answer([(r[0], r[1], r[2], r[6], r[7] if len(r) > 7 else None) for r in db.history.values()])
         elif query.startswith("SELECT id, seen_sha256"):
             self._answer([(i, db.seen[i]) for i in db.history if i in db.seen and db.history[i][7] == "defined"])
         elif query.startswith("UPDATE") and "seen_sha256" in query:
@@ -1410,3 +1410,20 @@ def test_the_threshold_is_the_datasources_and_an_estimate_the_server_has_not_mad
     assert _sink().plan(data, "production", FILE)["reports"] == []
     database.row_counts.clear()                                                # never analysed: no number
     assert _sink(large_table_rows=1).plan(data, "production", FILE)["reports"] == []
+
+
+def test_a_database_says_what_it_holds_one_entry_for_each_object(database):
+    _sync(_sink())
+    database.shape["tables"]["users"] = {}
+    database.shape["columns"]["users.email"] = {"type": "text", "null": False, "default": None}
+    held = _sink().contents("production")
+    assert held["migration 0001_init"].startswith("sha256 ") and len(held["migration 0001_init"]) == len("sha256 ") + 12
+    assert held["table users"] == "" and held["column users.email"] == "text not null"
+    assert not any(name.startswith("migration _") or "fingerprint" in name for name in held)
+
+
+def test_a_view_a_found_migration_and_an_adopted_one_say_how_they_came_to_be(database):
+    _sync(_sink())
+    database.history["0001_init"] = (*database.history["0001_init"][:7], "found")
+    held = _sink().contents("production")
+    assert held["migration 0001_init"].endswith(", found")

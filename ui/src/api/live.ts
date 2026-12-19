@@ -3,6 +3,7 @@ import { ApiError, requestJson } from './http';
 import type {
   AuthSession,
   BundleView,
+  EnvironmentComparison,
   FileResult,
   FileStatus,
   HiddenRules,
@@ -123,6 +124,14 @@ export function createLiveApi(cfg: LiveConfig): VarTrackApi {
       const url = orch(`/v1/ui/rules/${rulePath(rule)}/targets/${encodeURIComponent(env)}/keys${tenantQuery(tenant)}`);
       const { body } = await requestJson<{ keys: KeyEntry[] }>(url, auth);
       return body.keys;
+    },
+
+    async compareEnvironments(rule, env, withEnv, tenant) {
+      const query = new URLSearchParams({ with_target: withEnv });
+      if (tenant) query.set('tenant', tenant);
+      const url = orch(`/v1/ui/rules/${rulePath(rule)}/targets/${encodeURIComponent(env)}/compare?${query}`);
+      const { body } = await requestJson<EnvironmentComparison>(url, auth);
+      return body;
     },
 
     async listEvents(query = {}) {

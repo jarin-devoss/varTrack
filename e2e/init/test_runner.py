@@ -3649,6 +3649,23 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
                          bool(built) and built.state == "SUCCEEDED"
                          and _history("postgres", PG_DATABASES["held"]) == ["0001_init"], built.said() if built else "")
 
+        # Two databases of the rule side by side: the taken one has the second migration and its column, the rebuilt one
+        # has the first only.
+        resp = ui_session(orchestrator, gitea_url).get(
+            f"{orchestrator}/v1/ui/rules/gitea/sql-pg/targets/taken/compare", params={"with_target": "held"}, timeout=60)
+        said = [d.get("message") for d in (resp.json().get("differences") or [])] if resp.ok else []
+        result.add_check("postgres, compare: a migration one database has and the other not is said",
+                         "migration 0002_add_phone is in taken and not in held" in said, f"{resp.status_code} {said}"[:300])
+        result.add_check("postgres, compare: so is the column it added",
+                         "column users.phone is in taken and not in held" in said, str(said)[:300])
+        result.add_check("postgres, compare: the migration both have differs only in how it came to be",
+                         any(m.startswith("migration 0001_init differs:") and "adopted in taken" in m for m in said)
+                         and not any(m.startswith("migration 0001_init is in") for m in said), str(said)[:300])
+        missing = ui_session(orchestrator, gitea_url).get(
+            f"{orchestrator}/v1/ui/rules/gitea/sql-pg/targets/taken/compare", params={"with_target": "nowhere"}, timeout=30)
+        result.add_check("postgres, compare: an environment never synced is not found", missing.status_code == 404,
+                         str(missing.status_code))
+
         _, dropped = push("sql-pg", PG_DROP, "postgres, DROP without destructive")
         if dropped:
             check_rejected(result, dropped, "0003_drop_users", "postgres, DROP without destructive: ")
