@@ -339,6 +339,10 @@ An index the database has under **another name than the file's** is named before
 
 A data migration on a live database runs once and is recorded, as on any other. One whose `filter` matches nothing still runs, and matches nothing.
 
+### Size warnings
+
+A step that rebuilds an index (`force`), creates a unique index, or runs a data migration on a collection with at least `large_collection_documents` documents (default 100000, `estimatedDocumentCount`, in the database that sync changes) is said in the dry run and in the sync's note, and still runs: `rebuild index users.email_1 (force): the index is dropped first, so queries that used it scan the collection until the new one is built: users has about 3.1M documents here`.
+
 ### Staging first
 
 `after: {production: "staging"}` in the rule makes `production` wait until staging has applied the data migrations it would run, with the same text. Indexes and validators are state and are not waited for. How it looks, and how it ends, is the same as for [SQL](sql.md#staging-first): the sync ends with nothing written and `waiting for staging: migration 0001_backfill_phone is not applied there yet`, it is listed in *Needs attention*, and it follows when staging has synced.

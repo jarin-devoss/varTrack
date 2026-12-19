@@ -55,6 +55,7 @@ One rule serves every environment: `develop` changes `orders_staging` and `main`
 | `lock_timeout` | 10 s | How long to wait for another sync of the database, and for a table's lock |
 | `history_table` | `vartrack_schema_history` | The table that records the migrations that ran |
 | `schema_fingerprint` | `true` | Report a change made to the tables by hand ([Drift](#drift)) |
+| `large_table_rows` | 100000 | A migration that locks or rewrites a table with at least this many rows (in the database it changes) is reported: [Lock and size warnings](#lock-and-size-warnings) |
 
 `update_strategy` can only be `STRATEGY_SCHEMA`, which is what it is when unset.
 
@@ -384,6 +385,22 @@ The next sync, with the lock held:
 Once the history holds migrations, `adopt` does nothing, and the dry run says `adopt is done: it can be removed from the rule`.
 
 The shape is always pinned: there is no way to say "any shape". With `schema_fingerprint: false` the sink does not claim the whole database, so it is not refused for holding tables; when the first migration of an empty history then fails because its table exists, the error ends with `this database already has it: if it is live, take it over with adopt`.
+
+---
+
+## Lock and size warnings
+
+Some statements lock a table, or rewrite it. When one of them is in a migration that is about to run, and the table has at least `large_table_rows` rows **in the database that sync changes**, the dry run and the sync's note say so. A warning never stops a sync: stopping is the schema's job, and your own CUE can refuse a non-concurrent index.
+
+| Engine | Statement | Warning |
+|---|---|---|
+| Postgres | `CREATE INDEX` without `CONCURRENTLY` | blocks writes to the table while it builds |
+| Postgres | `ALTER TABLE … ALTER COLUMN … TYPE` | rewrites the table, blocking reads and writes |
+| Postgres | `SET NOT NULL`, or `ADD CONSTRAINT` (foreign key or check) without `NOT VALID` | reads the whole table under a lock |
+| MySQL | `ALTER TABLE` with `MODIFY` or `CHANGE` | copies the table: add `ALGORITHM=INSTANT` or `INPLACE` to make it fail instead |
+| both | `UPDATE`, `DELETE` | locks every row it changes until it ends: split it over several migrations |
+
+For example: `migration 0044_country_not_null reads the whole of users under a lock: users has about 2.1M rows here`. The row count is the server's own estimate (`pg_class.reltuples`, MySQL's `TABLE_ROWS`), so a table never analysed has none and is not reported. Each environment's database is weighed by its own rows, so staging's small tables do not warn and production's large ones do. The statement is read outside strings and comments, so a word inside a string is not one.
 
 ---
 
