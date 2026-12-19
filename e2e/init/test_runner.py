@@ -3434,7 +3434,7 @@ PG_VIEW = PG_AFTER_HAND + """definitions:
 """
 PG_VIEW_CHANGED = PG_AFTER_HAND + """definitions:
   active_emails:
-    view: SELECT id, email, phone FROM users WHERE email <> ''
+    view: SELECT id, email, lower(email) AS lowered FROM users WHERE email <> ''
 """
 
 ADOPTED_SHAPE = "93384d4ff73ddb3a7adc94ed421e0869b9368f83130224e6669b2e07acc08e96"      # as config.cue's adopt has it
@@ -3617,7 +3617,7 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
                              "replaced view active_emails" in note(wider), note(wider))
         result.add_check("postgres, a view changed in Git: the database has the new text",
                          _sql("postgres", "SELECT definition FROM pg_views WHERE viewname = 'active_emails'",
-                              PG_DATABASES["next"])[0][0].find("phone") >= 0, "")
+                              PG_DATABASES["next"])[0][0].find("lowered") >= 0, "")
 
         # A live database nothing has told the rule about is refused, and says its shape; the same database, named in
         # adopt, is taken over.
