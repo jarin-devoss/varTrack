@@ -302,3 +302,27 @@ def test_an_index_with_the_files_keys_under_another_name_is_refused_with_the_nam
         _sync(sink, _data())
     assert list(db["users"].index_information()) == ["_id_", "email_unique"]
     sink.close()
+
+
+def test_a_database_says_what_it_holds_and_a_second_one_differs_by_a_hand_made_index(server, repository):
+    from app.pipeline import environment_compare as compare
+
+    _kind, url, name, db = server
+    other = f"{name}_b"
+    sink, sibling = _sink(url, name), _sink(url, other)
+    data = _data()
+    _sync(sink, data)
+    _sync(sibling, data)
+    try:
+        assert compare.report("a", sink.contents("production"), "b", sibling.contents("production"))["same"] is True
+        db["users"].create_index([("nickname", 1)], name="nickname_1")
+        held = sink.contents("production")
+        assert held["migration 0001_backfill_phone"].startswith("sha256 ")
+        assert held["index users.nickname_1"] == "nickname:1"
+        assert "unique" in held["index users.email_1"] and f"collection {HISTORY}" not in held
+        said = [d["message"] for d in compare.differences("a", held, "b", sibling.contents("production"))]
+        assert said == ["index users.nickname_1 is in a and not in b"]
+    finally:
+        sink.close()
+        sibling.close()
+        db.client.drop_database(other)

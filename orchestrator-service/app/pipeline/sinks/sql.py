@@ -305,8 +305,8 @@ class _Engine:
         """{id: the history row}; {} when there is no history table yet."""
         if not self.has_history():
             return {}
-        found = self.rows(f"SELECT id, sha256, sql_text, file FROM {self.qualified()}")
-        return {r[0]: {"sha256": r[1], "sql": r[2], "file": r[3]} for r in found}
+        found = self.rows(f"SELECT id, sha256, sql_text, file, how FROM {self.qualified()}")
+        return {r[0]: {"sha256": r[1], "sql": r[2], "file": r[3], "how": r[4]} for r in found}
 
     def record(self, row: tuple) -> None:
         """id, sha256, sql_text, commit_sha, duration_ms, rule, file, how."""
@@ -995,6 +995,30 @@ class SqlSink(BaseSink):
         if kept is None:
             return []                  # a row an older release kept: a hash, with nothing to compare with
         return sql_shape.diff(kept, db.shape())
+
+    def contents(self, env: str) -> dict[str, str]:
+        """The history and the shape of the database of *env*, one entry for each object."""
+        db = self._for(env)
+        db.connect()
+        out: dict[str, str] = {}
+        for record_id, row in db.records().items():
+            if record_id == _FINGERPRINT:
+                continue
+            how = f", {row['how']}" if row.get("how") and row["how"] != "ran" else ""
+            what = (f"{sql_definitions.kind_of(row['sql'])} {sql_definitions.name_of(record_id)}"
+                    if sql_definitions.is_definition(record_id) else f"migration {record_id}")
+            out[what] = f"sha256 {row['sha256'][:12]}{how}"
+        shape = db.shape()
+        for name in shape["tables"]:
+            out[f"table {name}"] = ""
+        for name, column in shape["columns"].items():
+            default = "" if column["default"] is None else f" default {column['default']}"
+            out[f"column {name}"] = f"{column['type']}{'' if column['null'] else ' not null'}{default}"
+        for name, index in shape["indexes"].items():
+            out[f"index {name}"] = f"on {index['table']}: {index['def']}"
+        for name, constraint in shape["constraints"].items():
+            out[f"constraint {name}"] = constraint["def"]
+        return out
 
     # ── Waiting for another environment ──────────────────────────────────────
 

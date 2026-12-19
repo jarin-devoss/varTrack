@@ -7,6 +7,8 @@ Read API for the web UI, mounted under /v1/ui.
   GET  /ui/rules/{platform}/{datasource}              one rule
   GET  /ui/rules/{platform}/{datasource}/targets/{env}/keys
                                                       current vs desired, key by key
+  GET  /ui/rules/{platform}/{datasource}/targets/{env}/compare?with_target=
+                                                      two environments' databases, side by side
   DELETE /ui/rules/{platform}/{datasource}/targets/{env}   forget an environment no branch feeds ({env} may hold slashes)
   POST /ui/rules/{platform}/{datasource}/sync         re-sync environments from Git
   GET  /ui/events?rule=&limit=                        newest first
@@ -42,6 +44,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
+from app.pipeline import environment_compare as compare_report
 from app.ui import access, ledger, recorder, sessions, views
 
 logger = logging.getLogger(__name__)
@@ -361,6 +364,57 @@ def list_keys(request: Request, platform: str, datasource: str, env: str, tenant
         return {"keys": views.key_entries(rule, tenant, record)}
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+def _contents_of(rule: dict, tenant: str, env: str) -> dict[str, str]:
+    """What the database of *env* holds, read now; 409 for a rule whose sink keeps nothing to compare, 502 when it
+    cannot be read."""
+    from app.pipeline.sinks import create_sink
+
+    try:
+        sink = create_sink(datasource=rule.get("datasource", ""), rule_config=rule, tenant_id=tenant)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"can't connect to {views.sink_type(rule)}: {exc}") from exc
+    try:
+        found = sink.contents(env)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"can't read {env}: {exc}") from exc
+    finally:
+        try:
+            sink.close()
+        except Exception:
+            pass
+    if found is None:
+        raise HTTPException(status_code=409, detail=f"{views.sink_type(rule)} keeps no objects to compare: only a "
+                                                    "database rule can be compared with another environment")
+    return found
+
+
+@router.get("/rules/{platform}/{datasource}/targets/{env:path}/compare")
+def compare_environments(request: Request, platform: str, datasource: str, env: str,
+                         with_target: str = Query(..., description="the environment to compare it with"),
+                         with_rule: str | None = Query(None, alias="with", description="platform/datasource of the "
+                                                       "rule the other environment belongs to, when it is another"),
+                         tenant: str | None = Query(None), viewer: access.Viewer = Depends(_viewer)) -> dict[str, Any]:
+    """The objects (migrations, tables, columns, indexes, views, collections) one environment's database holds that
+    the other's does not, or holds differently. Reads both databases, changes nothing."""
+    tenant, rule, _, records = _resolve_rule(request, viewer, platform, datasource, tenant)
+    other_rule, other_records = rule, records
+    if with_rule:
+        other_platform, _, other_datasource = with_rule.partition("/")
+        if not other_datasource:
+            raise HTTPException(status_code=400, detail="with is platform/datasource")
+        _, other_rule, _, other_records = _resolve_rule(request, viewer, other_platform, other_datasource, tenant)
+
+    def seen(rule_: dict, all_: list[dict], name: str) -> None:
+        record = next((r for r in all_ if r.get("datasource") == rule_.get("datasource") and r.get("env") == name), None)
+        if record is None or not viewer.can_see_target(rule_, record):
+            raise HTTPException(status_code=404, detail=f"{name} has not been synced yet")
+
+    seen(rule, records, env)
+    seen(other_rule, other_records, with_target)
+    mine, theirs = _contents_of(rule, tenant, env), _contents_of(other_rule, tenant, with_target)
+    return compare_report.report(env, mine, with_target, theirs)
 
 
 def _git_url(record: dict | None, rule: dict) -> str:

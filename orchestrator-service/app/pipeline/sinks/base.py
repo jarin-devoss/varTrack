@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Collection, Mapping
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Optional
 
 from app.utils.factory import IFactory
 from app.pipeline.sinks.labels import VarTrackLabels
@@ -155,6 +155,11 @@ class BaseSink(IFactory, ABC):
         """(name, why) of what the drift report should show about *env* though no key of Git speaks of it. Shown,
         never counted as drift. *keys* are the keys Git holds for the target, for a sink that looks only where they do."""
         return []
+
+    def contents(self, env: str) -> Optional[dict[str, str]]:
+        """What *env* holds, as {"migration 0042_add_phone": "sha256 3fa1c2d9e0b4", …}: one entry for each object, the
+        way the drift report names it. None for a sink that does not keep objects to compare. Read only."""
+        return None
 
     def drift_note(self, env: str) -> str:
         """What the drift report should add about a difference in *env*, such as who made it."""

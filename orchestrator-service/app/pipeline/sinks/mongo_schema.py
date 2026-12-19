@@ -761,6 +761,31 @@ class MongoSchemaSink(BaseSink):
                 found.append((f"{name}.{index}", "index is in the database and not in the file"))
         return found
 
+    def contents(self, env: str) -> dict[str, str]:
+        """The applied data migrations, and each collection's validator and indexes, of the database of *env*."""
+        db = self._database(env)
+        out: dict[str, str] = {}
+        for record in db[HISTORY].find({}):
+            if record.get("state") == "applied":
+                out[f"migration {record['_id']}"] = f"sha256 {str(record.get('sha256') or '')[:12]}"
+        for info in db.list_collections():
+            name = info["name"]
+            if name == HISTORY or name.startswith("system."):
+                continue
+            options = info.get("options") or {}
+            out[f"collection {name}"] = ""
+            if validator := options.get("validator"):
+                action = options.get("validationAction") or _DEFAULT_ACTION
+                out[f"validator {name}"] = f"{_path_of(validator) or 'not installed by varTrack'}, {action}"
+            for index, live in _live_indexes(db[name]).items():
+                spec = _live_index(live)
+                said = " ".join(f"{field_}:{order}" for field_, order in spec.keys)
+                said += "".join(f" {flag}" for flag, on in (("unique", spec.unique), ("sparse", spec.sparse)) if on)
+                if spec.expire_after_seconds is not None:
+                    said += f" expires after {spec.expire_after_seconds}s"
+                out[f"index {name}.{index}"] = said
+        return out
+
     def _matches(self, validator: dict, schema: str) -> bool:
         """Whether *validator* is what the schema at *schema* converts to now."""
         try:
