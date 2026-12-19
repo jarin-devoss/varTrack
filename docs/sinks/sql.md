@@ -437,6 +437,34 @@ The dry run says it too: `waiting for staging: …`.
 
 ---
 
+## Compare two databases
+
+**Compare with…**, a tab of the Environments panel of a database rule (it shows with two written environments or more), reads the databases of two environments and says what one holds that the other does not. The same answer comes from the API:
+
+```text
+GET /v1/ui/rules/{platform}/{datasource}/targets/{env}/compare?with_target={env}
+```
+
+Add `&with={platform}/{datasource}` when the other environment belongs to another rule (staging on another server). It needs permission to read both environments, reads both databases, and changes nothing.
+
+It compares the two things varTrack knows about a database:
+
+- **The history:** a migration or a definition that is in one and not the other, or has a different sha256, or came to be another way (`adopted`, `found`, `defined`).
+- **The shape:** the tables, columns, indexes and constraints, read live, each object that differs. The history table itself is left out.
+
+Each difference is a sentence in the drift report's words:
+
+```text
+migration 0042_add_phone is in staging and not in production
+column users.phone is in staging and not in production
+index orders_tmp is in production and not in staging
+migration 0007_backfill differs: sha256 3fa1c2d9e0b4 in staging, sha256 91be07c4a2d8, adopted in production
+```
+
+The first 200 differences are listed, and the count says how many there are.
+
+---
+
 ## Dry run
 
 A dry run lists the migrations that would run and what would stop them, and changes nothing. It also says which migrations would be adopted (`adopt migrations 0001_init to 0002_orders`), which would be recorded as found (`record migration 0004_phone_index as found`), and when a database is refused for holding tables and no history. Use **Dry run** in the web UI, or:

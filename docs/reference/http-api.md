@@ -61,6 +61,7 @@ Keep it off the public network ([Production checklist](../operations/production-
 | `POST` | `/v1/auth/logout` | session | Sign out |
 | `GET` | `/v1/ui/rules`, `/v1/ui/rules/{platform}/{datasource}` | session | The rules the viewer may see, and one rule's environments |
 | `GET` | `/v1/ui/rules/{platform}/{datasource}/targets/{env}/keys` | session | The keys an environment holds in its sink |
+| `GET` | `/v1/ui/rules/{platform}/{datasource}/targets/{env}/compare?with_target={env}` | session | What the database of one environment holds that another's does not (SQL and MongoDB rules) |
 | `POST` | `/v1/ui/rules/{platform}/{datasource}/sync` | session | Sync or dry-run a rule from the UI |
 | `DELETE` | `/v1/ui/rules/{platform}/{datasource}/targets/{env}` | session | Forget an environment the rule no longer has |
 | `GET` | `/v1/ui/events`, `/v1/ui/tasks`, `/v1/ui/tasks/{task_id}` | session | The history and the task pages |
