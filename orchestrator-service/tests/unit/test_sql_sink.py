@@ -1223,3 +1223,18 @@ def test_what_the_history_holds_of_a_definition_is_what_drift_compares(database)
     held = _defined().read_values(keys, "sql", "production")
     assert held["definitions.active_users.view"] == "SELECT id, email FROM users WHERE deleted_at IS NULL"
     assert held["definitions.big_orders.uses.0"] is UNREADABLE or isinstance(held["definitions.big_orders.uses.0"], Unreadable)
+
+
+def test_what_a_migration_leaves_and_removes_is_not_drift(database):
+    data = {"migrations": {
+        "0001_init": {"sql": "CREATE TABLE users (id int)", "leaves": {"tables": ["users"]}},
+        "0002_drop": {"sql": "DROP TABLE legacy", "destructive": True, "removes": {"tables": ["legacy"]}}}}
+    database.shape["tables"]["legacy"] = {}
+    database.effects["CREATE TABLE users"] = lambda db: db.shape["tables"].update(users={})
+    database.effects["DROP TABLE legacy"] = lambda db: db.shape["tables"].pop("legacy")
+    _sync(_sink(schema_fingerprint=False), data)
+    keys = list(transformer._flatten(data))
+    held = _sink().read_values(keys, "sql", "production")
+    assert set(held) == set(keys)                                          # every key is answered
+    assert held["migrations.0001_init.sql"] == "CREATE TABLE users (id int)"
+    assert all(isinstance(v, Unreadable) for k, v in held.items() if not k.endswith(".sql"))

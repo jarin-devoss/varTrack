@@ -1201,10 +1201,10 @@ class SqlSink(BaseSink):
                 row = records[sql_definitions.PREFIX + parts[1]]
                 out[key] = row["sql"] if parts[2] in sql_definitions.KINDS and len(parts) == 3 else UNREADABLE
                 continue
-            if len(parts) != 3 or parts[0] != "migrations" or parts[1] not in records:
+            if len(parts) < 3 or parts[0] != "migrations" or parts[1] not in records:
                 continue
-            # transaction and destructive say how to run it: the database holds neither.
-            out[key] = records[parts[1]]["sql"] if parts[2] == "sql" else UNREADABLE
+            # transaction, destructive, leaves and removes say how to run it and what it does: the database holds none.
+            out[key] = records[parts[1]]["sql"] if parts[2:] == ["sql"] else UNREADABLE
         return out
 
     def unmanaged(self, env: str, keys: Collection[str] = ()) -> list[tuple[str, str]]:
