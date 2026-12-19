@@ -26,7 +26,6 @@ bundle: {
 				tag:            "redis-hash-sink"
 				hosts:          ["redis:6379"]
 				database:       2
-				data_structure: "HASH"
 			}
 		},
 		{
@@ -35,7 +34,6 @@ bundle: {
 				tag:            "redis-string-sink"
 				hosts:          ["redis:6379"]
 				database:       3
-				data_structure: "STRING"
 			}
 		},
 		{
@@ -71,6 +69,7 @@ bundle: {
 		{
 			platform:             "gitea"
 			datasource:           "redis-string-sink"
+			data_structure: "STRING"
 			file_name:            "app-settings.yaml"
 			repositories:         ["vartrack-demo/demo-configs"]
 			branch_as_env:        false

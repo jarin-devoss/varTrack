@@ -28,7 +28,6 @@ bundle: {
 				port:            27017
 				database:        "vartrack"
 				collection:      "variables"
-				update_strategy: "STRATEGY_KEY_VALUE"
 				max_pool_size:   5
 			}
 		},
@@ -40,7 +39,6 @@ bundle: {
 				port:            27017
 				database:        "vartrack"
 				collection:      "snapshots"
-				update_strategy: "STRATEGY_FILE"
 				max_pool_size:   5
 			}
 		},
@@ -73,6 +71,7 @@ bundle: {
 			// Key-value store: collection named after the env
 			platform:             "gitea"
 			datasource:           "mongo-kv"
+			update_strategy: "STRATEGY_KEY_VALUE"
 			file_name:            "app-settings.yaml"
 			repositories:         ["vartrack-demo/demo-configs"]
 			branch_as_env:        true
@@ -89,6 +88,7 @@ bundle: {
 			// File snapshot: one document per file per env
 			platform:             "gitea"
 			datasource:           "mongo-file"
+			update_strategy: "STRATEGY_FILE"
 			file_name:            "app-settings.yaml"
 			repositories:         ["vartrack-demo/demo-configs"]
 			branch_as_env:        true

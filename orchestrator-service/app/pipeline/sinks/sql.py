@@ -179,8 +179,11 @@ class SqlSink(BaseSink):
 
     @classmethod
     def key_space(cls, settings: Any, rule_config: dict, tenant_id: str, env: str) -> str:
-        # Rows are found by tenant, datasource and env: environments never share keys, even in one table.
-        return f"{tenant_id}/{rule_config.get('datasource') or settings.name}/{env}"
+        # Rows are found by tenant, rule and env: environments never share keys, even in one table, and nor do two
+        # rules on one datasource (a row's identity carries the rule's name).
+        from app.pipeline.rule_layers import rule_name
+        server = rule_config.get("datasource") or settings.name
+        return f"{tenant_id}/{server}/{rule_name(rule_config) or server}/{env}"
 
     @classmethod
     def store(cls, settings: Any, rule_config: dict) -> str:

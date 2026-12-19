@@ -184,7 +184,7 @@ def test_a_rule_prunes_keys_or_files_by_its_strategy(strategy, keys, files):
 
 
 def test_a_rules_key_space_is_tenant_datasource_and_environment():
-    assert SqlSink.key_space(_settings(), {"datasource": "sql-config"}, "acme", "staging") == "acme/sql-config/staging"
+    assert SqlSink.key_space(_settings(), {"datasource": "sql-config"}, "acme", "staging") == "acme/sql-config/sql-config/staging"
 
 
 def test_two_datasources_on_one_table_are_one_store_and_a_template_is_another():

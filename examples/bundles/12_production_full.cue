@@ -40,7 +40,6 @@ bundle: {
 				password:           {ref: {path: "vartrack/mongo", key: "password"}}
 				database:           "vartrack"
 				collection:         "variables"
-				update_strategy:    "STRATEGY_DOCUMENT"
 				ssl:                true
 				ssl_ca_path:        "/etc/ssl/acme-ca.pem"
 				connect_timeout_ms: 5000
@@ -54,7 +53,6 @@ bundle: {
 				password:           {ref: {path: "vartrack/mongo", key: "password"}}
 				database:           "vartrack"
 				collection:         "variables"
-				update_strategy:    "STRATEGY_DOCUMENT"
 				ssl:                true
 				ssl_ca_path:        "/etc/ssl/acme-ca.pem"
 				connect_timeout_ms: 5000

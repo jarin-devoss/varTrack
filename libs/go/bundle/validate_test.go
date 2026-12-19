@@ -58,12 +58,12 @@ func TestAMongoUsernameWithoutItsPasswordIsRefused(t *testing.T) {
 
 func TestEveryViolationIsReportedInOneError(t *testing.T) {
 	text := wholeBundle(`token: "t"`,
-		`{redis: {hosts: ["r:6379"], database: 99}}, {mongo: {endpoint: "mongodb://m:27017", database: "v", username: "u"}}`, ``)
+		`{redis: {hosts: ["r:6379"], database: 99}}, {mongo: {endpoint: "mongodb://m:27017", database: "v", collection: "c", username: "u"}}`, ``)
 	err := loadWhole(t, text)
 	if err == nil {
 		t.Fatal("a config with several broken rules loaded")
 	}
-	for _, want := range []string{"breaks 3 rules", "datasources[0].redis.database", "datasources[1].mongo"} {
+	for _, want := range []string{"breaks 2 rules", "datasources[0].redis.database", "datasources[1].mongo"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the error does not say %q:\n%v", want, err)
 		}

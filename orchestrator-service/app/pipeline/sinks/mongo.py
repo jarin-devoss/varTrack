@@ -318,9 +318,11 @@ class MongoSink(BaseSink):
 
     @classmethod
     def key_space(cls, settings: Any, rule_config: dict, tenant_id: str, env: str) -> str:
-        # Documents are filtered by tenant, datasource and env: environments
-        # never share keys, even in one collection.
-        return f"{tenant_id}/{rule_config.get('datasource') or settings.name}/{env}"
+        # Documents are filtered by tenant, datasource, rule and env: environments never share keys, even in
+        # one collection, and nor do two rules on one datasource (each stamps its own name).
+        from app.pipeline.rule_layers import rule_name
+        server = rule_config.get("datasource") or settings.name
+        return f"{tenant_id}/{server}/{rule_name(rule_config) or server}/{env}"
 
     def delete_keys(self, keys: "Collection[str]", *, datasource: str, env: str) -> int:
         if not keys:

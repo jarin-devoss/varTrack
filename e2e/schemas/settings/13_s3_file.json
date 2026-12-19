@@ -1,7 +1,8 @@
 [
   {
     "platform": "gitea",
-    "datasource": "s3-file",
+    "datasource": "s3",
+    "name": "s3-file",
     "repo_url": "http://gitea:3000/vartrack-demo/demo-configs.git",
     "file_name": "app-settings.yaml",
     "repositories": [

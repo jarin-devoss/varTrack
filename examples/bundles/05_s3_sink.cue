@@ -36,8 +36,6 @@ bundle: {
 				// MinIO or another S3-compatible store:
 				// endpoint:         "http://minio:9000"
 				// force_path_style: true
-
-				update_strategy: "STRATEGY_FILE"
 			}
 		},
 		{
@@ -53,6 +51,7 @@ bundle: {
 		{
 			platform:     "github"
 			datasource:   "s3"
+			update_strategy: "STRATEGY_FILE" // the file as a file; unset is one config.json with the keys flat
 			repositories: ["acme-corp/configs"]
 			file_name:    "configs/app.yaml"
 			branch_map: {main: "production", develop: "staging"}

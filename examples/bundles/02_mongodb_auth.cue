@@ -27,7 +27,6 @@ bundle: {
 
 				database:        "vartrack"
 				collection:      "variables"
-				update_strategy: "STRATEGY_DOCUMENT"
 
 				// TLS: the server's certificate is checked against this CA.
 				ssl:         true

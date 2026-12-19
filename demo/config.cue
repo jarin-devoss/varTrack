@@ -38,26 +38,6 @@ bundle: {
 				database: "shop"
 				username: "vartrack"
 				password: "VarTrack123"
-				update_strategy: "STRATEGY_SCHEMA"
-			}
-		},
-		{
-			// Config values as rows in a table of the same database: a row for each key (step 10 of the tour).
-			sql: {
-				tag:      "config"
-				engine:   "postgres"
-				host:     "postgres"
-				database: "shop"
-				username: "vartrack"
-				password: "VarTrack123"
-			}
-		},
-		{
-			// MongoDB whose indexes and validators are kept in Git: the rule names the database.
-			mongo: {
-				tag:             "schema"
-				endpoint:        "mongodb://mongo:27017"
-				update_strategy: "STRATEGY_SCHEMA"
 			}
 		},
 		{
@@ -75,7 +55,6 @@ bundle: {
 				buffer_size:                    100
 				max_pool_size:                  5
 				connect_timeout_ms:             5000
-				update_strategy:                "STRATEGY_DOCUMENT"
 			}
 		},
 		{
@@ -86,31 +65,11 @@ bundle: {
 			}
 		},
 		{
-			// File-strategy MongoDB sink — one MongoDB document per synced file, the file as it parsed.
-			mongo: {
-				tag:                            "file"
-				endpoint:                       "mongodb://mongo:27017"
-				host:                           "mongo"
-				port:                           27017
-				database:                       "vartrack"
-				collection:                     "files"
-				env_as_collection:              false
-				auth_source:                    "admin"
-				ssl:                            false
-				ssl_allow_invalid_certificates: false
-				buffer_size:                    100
-				max_pool_size:                  5
-				connect_timeout_ms:             5000
-				update_strategy:                "STRATEGY_FILE"
-			}
-		},
-		{
 			// Redis sink for the HASH suites: one hash per environment, database 2.
 			redis: {
 				tag:            "hash"
 				hosts:          ["redis:6379"]
 				database:       2
-				data_structure: "HASH"
 			}
 		},
 		{
@@ -119,7 +78,6 @@ bundle: {
 				tag:            "string"
 				hosts:          ["redis:6379"]
 				database:       3
-				data_structure: "STRING"
 			}
 		},
 		{
@@ -212,7 +170,10 @@ bundle: {
 		},
 		{
 			platform:   "gitea"
-			datasource: "mongo-file"
+			datasource: "mongo"
+			name:       "mongo-file"
+			update_strategy:      "STRATEGY_FILE"
+			destination_template: "files"
 			repositories: ["vartrack-demo/demo-configs"]
 		},
 		{
@@ -225,6 +186,7 @@ bundle: {
 			// the UI shows it refused, and says why. Step 7 of the tour (README.md) adds its entry to bundle.json.
 			platform:   "gitea"
 			datasource: "redis-string"
+			data_structure: "STRING"
 			repositories: ["vartrack-demo/demo-configs"]
 		},
 		{
@@ -246,6 +208,7 @@ bundle: {
 		{
 			platform:   "gitea"
 			datasource: "sql-shop"
+			update_strategy: "STRATEGY_SCHEMA"
 			repositories: ["vartrack-demo/demo-configs"]
 			file_name: "db/postgres.yaml"
 			branch_map: {main: "default"}
@@ -256,7 +219,8 @@ bundle: {
 		// Step 10 of the tour: config values in a table. The file is not there until that step.
 		{
 			platform:   "gitea"
-			datasource: "sql-config"
+			datasource: "sql-shop"
+			name:       "sql-config"
 			repositories: ["vartrack-demo/demo-configs"]
 			file_name: "config/app.yaml"
 			branch_map: {main: "default"}
@@ -264,7 +228,9 @@ bundle: {
 		},
 		{
 			platform:   "gitea"
-			datasource: "mongo-schema"
+			datasource: "mongo"
+			name:       "mongo-schema"
+			update_strategy: "STRATEGY_SCHEMA"
 			repositories: ["vartrack-demo/demo-configs"]
 			file_name: "db/mongo.yaml"
 			branch_map: {main: "default"}

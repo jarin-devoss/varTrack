@@ -29,7 +29,6 @@ bundle: {
 				endpoint:        "mongodb://mongo-primary.internal:27017"
 				database:        "vartrack"
 				collection:      "variables"
-				update_strategy: "STRATEGY_DOCUMENT"
 			}
 		},
 		{
@@ -38,7 +37,6 @@ bundle: {
 				endpoint:        "mongodb://mongo-dr.internal:27017"
 				database:        "vartrack"
 				collection:      "variables"
-				update_strategy: "STRATEGY_DOCUMENT"
 			}
 		},
 		{

@@ -24,12 +24,16 @@ bundle: {
 		},
 	]
 
-	// The MongoDB datasources store a file as ONE document per environment (STRATEGY_DOCUMENT, the default): the config nested
-	// under `data`, with its types and arrays. `mongo-kv` is the one that stores one document per KEY (STRATEGY_KEY_VALUE, a
-	// `key` and a string `value`): the shape that keeps single keys, so it is the one prune and per-key drift apply to.
-	// `mongo-document` is the document shape with its own collection, and `mongo-file` stores the file as it parsed.
+	// A datasource is a server; a rule says what is stored there and in what shape. The `mongo` datasource is one MongoDB
+	// that six rules write to, each to a collection of its own (its destination_template): a file as ONE document per
+	// environment (STRATEGY_DOCUMENT, the default) with the config nested under `data`; `mongo-file` stores the file as it
+	// parsed; `mongo-schema` keeps the database's structure. `mongo-kv` stores one document per KEY (STRATEGY_KEY_VALUE, a
+	// `key` and a string `value`): the shape that keeps single keys, so prune and per-key drift apply to it. It is a
+	// datasource of its own because suite 27 limits its syncs, and a limit is a datasource's.
 	datasources: [
 		{
+			// One MongoDB server: every rule of the mongo family writes here, each to the collection its destination_template
+			// names, in the shape its update_strategy says.
 			mongo: {
 				tag:                            ""
 				endpoint:                       "mongodb://mongo:27017"
@@ -44,7 +48,6 @@ bundle: {
 				buffer_size:                    100
 				max_pool_size:                  5
 				connect_timeout_ms:             5000
-				update_strategy:                "STRATEGY_DOCUMENT"
 			}
 		},
 		{
@@ -55,26 +58,8 @@ bundle: {
 			}
 		},
 		{
-			// Primary MongoDB sink — document strategy, collection: primary_vars.
-			mongo: {
-				tag:                            "primary"
-				endpoint:                       "mongodb://mongo:27017"
-				host:                           "mongo"
-				port:                           27017
-				database:                       "vartrack"
-				collection:                     "primary_vars"
-				env_as_collection:              false
-				auth_source:                    "admin"
-				ssl:                            false
-				ssl_allow_invalid_certificates: false
-				buffer_size:                    100
-				max_pool_size:                  5
-				connect_timeout_ms:             5000
-				update_strategy:                "STRATEGY_DOCUMENT"
-			}
-		},
-		{
-			// Per-key MongoDB sink — key-value strategy, collection: kv_vars (one document per key).
+			// The datasource of the one rule that stores a document per key (suite 27 holds its sync slot, which is a datasource's,
+			// so no other rule shares it).
 			mongo: {
 				tag:                            "kv"
 				endpoint:                       "mongodb://mongo:27017"
@@ -89,64 +74,6 @@ bundle: {
 				buffer_size:                    100
 				max_pool_size:                  5
 				connect_timeout_ms:             5000
-				update_strategy:                "STRATEGY_KEY_VALUE"
-			}
-		},
-		{
-			// DR MongoDB sink — same instance, document strategy, separate collection: dr_vars.
-			mongo: {
-				tag:                            "dr"
-				endpoint:                       "mongodb://mongo:27017"
-				host:                           "mongo"
-				port:                           27017
-				database:                       "vartrack"
-				collection:                     "dr_vars"
-				env_as_collection:              false
-				auth_source:                    "admin"
-				ssl:                            false
-				ssl_allow_invalid_certificates: false
-				buffer_size:                    100
-				max_pool_size:                  5
-				connect_timeout_ms:             5000
-				update_strategy:                "STRATEGY_DOCUMENT"
-			}
-		},
-		{
-			// Document-strategy MongoDB sink — one MongoDB document per synced file, always nested.
-			mongo: {
-				tag:                            "document"
-				endpoint:                       "mongodb://mongo:27017"
-				host:                           "mongo"
-				port:                           27017
-				database:                       "vartrack"
-				collection:                     "documents"
-				env_as_collection:              false
-				auth_source:                    "admin"
-				ssl:                            false
-				ssl_allow_invalid_certificates: false
-				buffer_size:                    100
-				max_pool_size:                  5
-				connect_timeout_ms:             5000
-				update_strategy:                "STRATEGY_DOCUMENT"
-			}
-		},
-		{
-			// File-strategy MongoDB sink — one MongoDB document per synced file, the file as it parsed.
-			mongo: {
-				tag:                            "file"
-				endpoint:                       "mongodb://mongo:27017"
-				host:                           "mongo"
-				port:                           27017
-				database:                       "vartrack"
-				collection:                     "files"
-				env_as_collection:              false
-				auth_source:                    "admin"
-				ssl:                            false
-				ssl_allow_invalid_certificates: false
-				buffer_size:                    100
-				max_pool_size:                  5
-				connect_timeout_ms:             5000
-				update_strategy:                "STRATEGY_FILE"
 			}
 		},
 		{
@@ -155,7 +82,6 @@ bundle: {
 				tag:            "hash"
 				hosts:          ["redis:6379"]
 				database:       2
-				data_structure: "HASH"
 			}
 		},
 		{
@@ -164,7 +90,6 @@ bundle: {
 				tag:            "string"
 				hosts:          ["redis:6379"]
 				database:       3
-				data_structure: "STRING"
 			}
 		},
 		{
@@ -177,6 +102,7 @@ bundle: {
 				password:       "VarTrack123"
 				base_directory: "/tmp/vartrack"
 				file_paths:     ["app.env"]
+				create_directories: true
 				// The target is a throwaway container with a host key generated at every
 				// start; strict checking (the default) would refuse it. accept-new
 				// records the key in a file outside any volume, so the next stack
@@ -195,35 +121,6 @@ bundle: {
 				access_key_id:     "minioadmin"
 				secret_access_key: "minioadmin"
 				force_path_style:  true
-			}
-		},
-		{
-			// S3 with the FILE strategy (suite 26): the object is the file itself, in its own format.
-			s3: {
-				tag:               "file"
-				endpoint:          "http://minio:9002"
-				region:            "us-east-1"
-				bucket:            "vartrack"
-				access_key_id:     "minioadmin"
-				secret_access_key: "minioadmin"
-				force_path_style:  true
-				update_strategy:   "STRATEGY_FILE"
-			}
-		},
-		{
-			// SSH file sink with the FILE strategy (suite 26): the file at the rule's path, in its own format.
-			linux_server: {
-				tag:                   "file"
-				host:                  "linux-target"
-				port:                  22
-				username:              "vartrack"
-				password:              "VarTrack123"
-				base_directory:        "/tmp/vartrack"
-				file_paths:            ["app.env"]
-				create_directories:    true
-				update_strategy:       "STRATEGY_FILE"
-				host_key_verification: "accept-new"
-				known_hosts_file:      "/tmp/vt_known_hosts"
 			}
 		},
 		{
@@ -259,7 +156,6 @@ bundle: {
 				database: "e2e_schema"
 				username: "vartrack"
 				password: "VarTrack123"
-				update_strategy: "STRATEGY_SCHEMA"
 			}
 		},
 		{
@@ -270,7 +166,6 @@ bundle: {
 				database: "e2e_schema"
 				username: "vartrack"
 				password: "VarTrack123"
-				update_strategy: "STRATEGY_SCHEMA"
 			}
 		},
 		{
@@ -295,15 +190,6 @@ bundle: {
 				username: "vartrack"
 				password: "VarTrack123"
 				table:    "e2e_config_file"
-				update_strategy: "STRATEGY_FILE"
-			}
-		},
-		{
-			// The file says which indexes and validators the database has; the rule names the database.
-			mongo: {
-				tag:             "schema"
-				endpoint:        "mongodb://mongo:27017"
-				update_strategy: "STRATEGY_SCHEMA"
 			}
 		},
 		{
@@ -356,13 +242,19 @@ bundle: {
 		},
 		{
 			platform:   "gitea"
-			datasource: "mongo-document"
+			datasource: "mongo"
+			name:       "mongo-document"
 			repositories: ["vartrack-demo/demo-configs"]
+			update_strategy:      "STRATEGY_DOCUMENT"
+			destination_template: "documents"
 		},
 		{
 			platform:   "gitea"
-			datasource: "mongo-file"
+			datasource: "mongo"
+			name:       "mongo-file"
 			repositories: ["vartrack-demo/demo-configs"]
+			update_strategy:      "STRATEGY_FILE"
+			destination_template: "files"
 		},
 		{
 			platform:   "gitea"
@@ -373,6 +265,7 @@ bundle: {
 			platform:   "gitea"
 			datasource: "redis-string"
 			repositories: ["vartrack-demo/demo-configs"]
+			data_structure: "STRING"
 			// The gateway judges a CLI call (the Playground, vt sync) by this rule alone: it names the two branches the
 			// rule reads as environments. (The browser suite's tenant bundle.json also sets branch_as_env; the two agree.)
 			branch_map: {develop: "develop", main: "main"}
@@ -381,6 +274,8 @@ bundle: {
 			platform:   "gitea"
 			datasource: "linux_server"
 			repositories: ["vartrack-demo/demo-configs"]
+			// Two rules on one server write two places: the suites' bundle.json says the same.
+			destination_template: "/tmp/vartrack/{env}.env"
 		},
 		{
 			platform:   "gitea"
@@ -389,28 +284,38 @@ bundle: {
 		},
 		{
 			platform:   "gitea"
-			datasource: "s3-file"
+			datasource: "s3"
+			name:       "s3-file"
 			repositories: ["vartrack-demo/demo-configs"]
+			update_strategy: "STRATEGY_FILE"
 		},
 		{
 			platform:   "gitea"
-			datasource: "linux_server-file"
+			datasource: "linux_server"
+			name:       "linux_server-file"
 			repositories: ["vartrack-demo/demo-configs"]
+			update_strategy: "STRATEGY_FILE"
+			destination_template: "/tmp/e2e-formats/{env}"
 		},
 		{
 			platform:   "gitea"
-			datasource: "mongo-primary"
+			datasource: "mongo"
+			name:       "mongo-primary"
 			repositories: ["vartrack-demo/demo-configs"]
+			destination_template: "primary_vars"
 		},
 		{
 			platform:   "gitea"
 			datasource: "mongo-kv"
 			repositories: ["vartrack-demo/demo-configs"]
+			update_strategy: "STRATEGY_KEY_VALUE"
 		},
 		{
 			platform:   "gitea"
-			datasource: "mongo-dr"
+			datasource: "mongo"
+			name:       "mongo-dr"
 			repositories: ["vartrack-demo/demo-configs"]
+			destination_template: "dr_vars"
 		},
 		{
 			// Suite 28's rule: branches and environments of its own, so no other suite and no browser test feeds it.
@@ -435,6 +340,7 @@ bundle: {
 			platform:   "gitea"
 			datasource: "sql-pg"
 			repositories: ["vartrack-demo/demo-configs"]
+			update_strategy: "STRATEGY_SCHEMA"
 			file_name: "e2e-db/postgres.yaml"
 			// `held` is a live database the rule has not been told about; `taken` is one it has: both were built by hand
 			// with the same table, so both have the shape adopt pins.
@@ -449,6 +355,7 @@ bundle: {
 			platform:   "gitea"
 			datasource: "sql-mysql"
 			repositories: ["vartrack-demo/demo-configs"]
+			update_strategy: "STRATEGY_SCHEMA"
 			file_name: "e2e-db/mysql.yaml"
 			branch_map: {"e2e-db": "live"}
 			schema_shape:      "nested"
@@ -471,6 +378,7 @@ bundle: {
 			platform:   "gitea"
 			datasource: "sql-config-file"
 			repositories: ["vartrack-demo/demo-configs"]
+			update_strategy: "STRATEGY_FILE"
 			file_name: "e2e-sql/file.yaml"
 			branch_map: {"e2e-sqlfile": "live"}
 			schema_shape: "nested"
@@ -479,8 +387,10 @@ bundle: {
 		},
 		{
 			platform:   "gitea"
-			datasource: "mongo-schema"
+			datasource: "mongo"
+			name:       "mongo-schema"
 			repositories: ["vartrack-demo/demo-configs"]
+			update_strategy: "STRATEGY_SCHEMA"
 			file_name: "e2e-db/mongo.yaml"
 			branch_map: {"e2e-db": "live"}
 			destination_template: "e2e_schema_{env}"

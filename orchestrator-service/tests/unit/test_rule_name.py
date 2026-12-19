@@ -48,3 +48,19 @@ def test_where_a_named_rule_writes_follows_its_datasources_settings():
     rule = {"platform": "gitea", "datasource": "mongo", "name": "mongo-kv"}
     named = destination_of("mongo-kv", rule, "acme", "production")
     assert named == destination_of("mongo", {**rule, "name": ""}, "acme", "production")
+
+
+def test_two_rules_on_one_datasource_keep_their_documents_and_rows_apart():
+    from app.pipeline.sinks.settings import Settings
+    from app.pipeline.sinks.sql import SqlSink
+
+    kv = {"datasource": "mongo", "name": "mongo-kv"}
+    docs = {"datasource": "mongo", "name": "mongo-docs"}
+    mongo = Settings.of("mongo")
+    assert MongoSink.key_space(mongo, kv, "acme", "production") == "acme/mongo/mongo-kv/production"
+    assert MongoSink.key_space(mongo, kv, "acme", "production") != MongoSink.key_space(mongo, docs, "acme", "production")
+    sql = Settings.of("sql", engine="postgres")
+    assert SqlSink.key_space(sql, {**kv, "datasource": "sql"}, "acme", "production") != \
+        SqlSink.key_space(sql, {**docs, "datasource": "sql"}, "acme", "production")
+    # an unnamed rule is named by its datasource
+    assert MongoSink.key_space(mongo, {"datasource": "mongo"}, "acme", "production") == "acme/mongo/mongo/production"

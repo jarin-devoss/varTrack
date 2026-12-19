@@ -28,7 +28,6 @@ bundle: {
 				port:            27017
 				database:        "vartrack"
 				collection:      "variables"
-				update_strategy: "STRATEGY_KEY_VALUE"
 				max_pool_size:   5
 			}
 		},
@@ -45,7 +44,6 @@ bundle: {
 				tag:            "redis-data"
 				hosts:          ["redis:6379"]
 				database:       2
-				data_structure: "HASH"
 			}
 		},
 		{
@@ -87,6 +85,7 @@ bundle: {
 		{
 			platform:             "gitea"
 			datasource:           "mongo-kv"
+			update_strategy: "STRATEGY_KEY_VALUE"
 			file_name:            "app-settings.yaml"
 			repositories:         ["vartrack-demo/demo-configs"]
 			branch_as_env:        true
@@ -109,6 +108,7 @@ bundle: {
 		{
 			platform:             "gitea"
 			datasource:           "redis-data"
+			data_structure: "HASH"
 			file_name:            "app-settings.yaml"
 			repositories:         ["vartrack-demo/demo-configs"]
 			branch_as_env:        true
