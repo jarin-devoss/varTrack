@@ -490,6 +490,17 @@ message Rule {
     (vartrack.v1.config) = {settable_in: CONFIG_CUE}
   ];
 
+  // Database rules (SQL and MongoDB schema): an environment that waits for another, by environment, like
+  // file_path_map. {production: "staging"} makes a sync of production wait until staging's history holds
+  // what it would apply, with the same sha256. The value is an environment of this rule, or of the one other rule
+  // of the tenant that reads the same repository and file_name (staging on another server). A sync that waits
+  // changes nothing and ends with a "waiting" note; it follows when staging has synced. Only config.cue sets it:
+  // a repository cannot skip staging.
+  map<string, string> after = 55 [
+    (google.api.field_behavior) = OPTIONAL,
+    (vartrack.v1.config) = {settable_in: CONFIG_CUE}
+  ];
+
   // ── Metadata (output only) ───────────────────────────────────────────────────
 
   google.protobuf.Timestamp last_applied_at = 23 [(google.api.field_behavior) = OUTPUT_ONLY];

@@ -53,3 +53,47 @@ def test_a_recorder_that_cannot_write_does_not_stop_the_sync():
     with patch.object(recorder, "ledger") as ledger:
         ledger.record_task.side_effect = ConnectionError("redis is down")
         recorder.task_waiting(task, tenant="acme", message="waiting")     # does not raise
+
+
+def test_an_environment_that_waits_for_another_is_recorded_with_what_it_waits_for_and_is_not_a_written_one():
+    from types import SimpleNamespace
+
+    why = "waiting for staging: migration 0042_add_phone is not applied there yet"
+    task = {"taskId": "t1", "state": "RUNNING", "message": "running", "trigger": "git_poll", "rule": "gitea/sql",
+            "datasource": "sql", "createdAt": "2026-12-18T10:00:00Z", "ref": "main", "revision": "abc",
+            "_platform": "gitea", "_repoUrl": "http://gitea/acme/db.git", "dryRun": False}
+    results = [SimpleNamespace(file_path="db/schema.yaml", env="production", status="skipped", sync_mode="", written=0,
+                               pruned=0, unchanged=0, sync_note=why, waiting=why, events=[], root_key="", replaced=0,
+                               replaced_by="", key_space="", shared_with=None, error="", prune_pending=None,
+                               prune_skipped=[], prune_error="", let_go=None, validation="", schema="",
+                               schema_source="", schema_note="")]
+    with patch.object(recorder, "ledger") as ledger:
+        ledger.now_iso.return_value = "2026-12-18T10:00:05Z"
+        recorder.task_finished(task, tenant="acme", etl=None, results=results, note=why)
+    assert task["state"] == "SUCCEEDED" and task["message"] == why
+    ledger.record_waiting.assert_called_once()
+    assert ledger.record_waiting.call_args.kwargs["sync"]["waiting"] == why
+    ledger.record_target.assert_not_called()
+    reasons = [c.kwargs["reason"] for c in ledger.record_event.call_args_list]
+    assert reasons == ["SyncWaiting"]
+
+
+def test_the_events_a_sink_names_are_recorded_for_the_environment():
+    from types import SimpleNamespace
+
+    task = {"taskId": "t1", "state": "RUNNING", "message": "running", "trigger": "webhook", "rule": "gitea/sql",
+            "datasource": "sql", "createdAt": "2026-12-18T10:00:00Z", "ref": "main", "revision": "abc",
+            "_platform": "gitea", "_repoUrl": "http://gitea/acme/db.git", "dryRun": False}
+    said = [{"reason": "DatabaseAdopted", "message": "adopted migration 0001_init of shop"}]
+    result = SimpleNamespace(file_path="db/schema.yaml", env="production", status="ok", sync_mode="", written=1,
+                             pruned=0, unchanged=0, sync_note="", waiting="", events=said, root_key="", replaced=0,
+                             replaced_by="", key_space="", shared_with=None, error="", prune_pending=None,
+                             prune_skipped=[], prune_error="", let_go=None, validation="", schema="",
+                             schema_source="", schema_note="")
+    etl = SimpleNamespace(files=[SimpleNamespace(file_path="db/schema.yaml", env="production", flat_data={},
+                                                 secret_fields=set())])
+    with patch.object(recorder, "ledger") as ledger:
+        ledger.now_iso.return_value = "2026-12-18T10:00:05Z"
+        recorder.task_finished(task, tenant="acme", etl=etl, results=[result])
+    reasons = [c.kwargs["reason"] for c in ledger.record_event.call_args_list]
+    assert reasons == ["DatabaseAdopted", "SyncSucceeded"]

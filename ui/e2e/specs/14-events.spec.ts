@@ -27,6 +27,11 @@ const REASONS: [id: string, label: string][] = [
   ['HealFailed', 'Heal failed'],
   ['SchemaRefreshed', 'Schema refreshed'],
   ['RuleRefused', 'Rule refused'],
+  ['SyncWaiting', 'Waiting'],
+  ['DatabaseAdopted', 'Database adopted'],
+  ['MigrationFound', 'Migration found'],
+  ['DefinitionChanged', 'Definition changed'],
+  ['DefinitionDropped', 'Definition dropped'],
 ];
 
 const RULE = 'gitea/redis-string'; // strict_validation, branch_as_env: develop reads app-settings.yaml on develop

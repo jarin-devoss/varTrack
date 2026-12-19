@@ -61,7 +61,9 @@ To see what a sync would run, use **Dry run** in the web UI, or `vt sync --revis
 
 The push syncs the rule. The *Rules* page shows the result, and a failed migration says which one stopped and why. Fix it with a new commit; the failed commit is not retried on its own.
 
-`vt sync --file` is refused for these rules. `vt sync --revision` applies the file of another branch or tag, and needs the same push access to the environment's branch that merging does.
+`vt sync --file` is refused for these rules, except with `--dry-run`. `vt sync --revision` applies the file of another branch or tag, and needs the same push access to the environment's branch that merging does.
+
+**Check the pull request first.** Run `vt sync --file db/schema.yaml --datasource sql-orders --env production --dry-run --wait` in CI, once for each environment. It reads the real database and reports what would run, what would be found already done, and what would stop: nothing is created or locked.
 
 ---
 
@@ -80,6 +82,18 @@ The first sync of a database that already holds tables is refused, and changes n
 4. The next sync records the migrations up to `through` as adopted, and runs the ones after it. From then on the database is an ordinary one, and `adopt` can be removed.
 
 The shape pins one database. If someone changes a column between the review and the sync, the sync is refused and says what the shape is now. See [Taking over a live database](../sinks/sql.md#taking-over-a-live-database).
+
+---
+
+## Send a change through staging first
+
+Add `after` to the rule, in `config.cue`:
+
+```cue
+after: {production: "staging"}
+```
+
+A push to `main` then waits until staging's history has what it would apply. The Home page lists production under *Needs attention* with what staging lacks (`waiting for staging: migration 0042_add_phone is not applied there yet`), and production follows on its own when the change has reached staging: merge it to `develop`. A fix that cannot wait removes the entry from `after` in a reviewed pull request. See [Staging first](../sinks/sql.md#staging-first).
 
 ---
 
@@ -107,4 +121,4 @@ On a large table, copy in several migrations: one migration has to finish within
 | `variables_map` | refused: the file is applied as written |
 | `@secret()` | refused in these files |
 | `vartrack.json` | cannot change [which branch changes which database, or how it is checked](../configuration/per-repo-overrides.md#rules-that-change-a-database) |
-| `vt sync --file` | refused |
+| `vt sync --file` | refused, except as a dry run |

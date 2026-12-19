@@ -689,3 +689,71 @@ def test_a_schema_that_is_not_in_the_repository_is_said(monkeypatch, tmp_path):
     sink = _sink()
     with pytest.raises(SchemaFileError, match="db/missing.cue is not in the schema repository"):
         sink._convert("db/missing.cue")
+
+
+# ── Staging first: after ──────────────────────────────────────────────────────────────────────────────────
+
+def _after_sink():
+    sink = _sink()
+    sink._rule = {**sink._rule, "branch_map": {"develop": "staging", "main": "production"},
+                  "after": {"production": "staging"}}
+    return sink
+
+
+def test_production_waits_for_a_data_migration_staging_has_not_applied():
+    sink = _after_sink()
+    held = _sync(sink)
+    assert held["written"] == 0
+    assert held["waiting"] == "waiting for staging: migration 0001_backfill_phone is not applied there yet"
+    assert "users" not in _db(sink).validators and _db(sink).log == []          # nothing was made in production
+    _sync(sink, env="staging")
+    assert "waiting" not in _sync(sink)
+    assert _db(sink)[HISTORY].docs["0001_backfill_phone"]["state"] == "applied"
+
+
+def test_a_data_migration_with_other_text_in_staging_holds_production_back_and_the_dry_run_says_so():
+    sink = _after_sink()
+    other = _data()
+    other["migrations"]["0001_backfill_phone"]["update"] = {"$set": {"phone": "none"}}
+    _sync(sink, other, env="staging")
+    assert _sync(sink)["waiting"] == "waiting for staging: migration 0001_backfill_phone is not the same there"
+    report = sink.plan(_data(), "production", FILE)
+    assert report["waiting"].startswith("waiting for staging") and report["plan"][-1] == report["waiting"]
+    assert "waiting" not in sink.plan(_data(), "staging", FILE)
+
+
+# ── Size warnings ─────────────────────────────────────────────────────────────────────────────────────────
+
+def test_a_rebuild_a_unique_index_and_a_data_migration_on_a_large_collection_are_warned_about_and_still_run():
+    sink = _sink()
+    first = _data()
+    _sync(sink, first)
+    db = _db(sink)
+    db["users"].total = 3_100_000
+    changed = _data()
+    changed["collections"]["users"]["indexes"]["email_1"].update(sparse=True, force=True)
+    changed["collections"]["users"]["indexes"]["name_1"] = {"keys": [{"field": "name", "order": 1}], "unique": True}
+    changed["migrations"]["0002_more"] = {"collection": "users", "filter": {}, "update": {"$set": {"x": 1}}}
+    report = sink.plan(changed, "production", FILE)["reports"]
+    assert ("rebuild index users.email_1 (force): the index is dropped first, so queries that used it scan the "
+            "collection until the new one is built: users has about 3.1M documents here") in report
+    assert ("create index users.name_1: it is unique, and fails part way if the documents there repeat a value: "
+            "users has about 3.1M documents here") in report
+    assert ("migration 0002_more: one updateMany over every document that matches, within 240 s: "
+            "users has about 3.1M documents here") in report
+    assert "rebuild index users.email_1 (force)" in _sync(sink, changed)["note"]       # said, and it ran
+
+
+def test_a_small_collection_and_one_the_server_cannot_count_are_not_warned_about():
+    sink = _sink()
+    _sync(sink)
+    changed = _data()
+    changed["migrations"]["0002_more"] = {"collection": "users", "filter": {}, "update": {"$set": {"x": 1}}}
+    _db(sink)["users"].total = 99_999
+    assert sink.plan(changed, "production", FILE)["reports"] == []
+    _db(sink)["users"].total = 10
+    sink._settings = Settings.of("mongo", update_strategy="STRATEGY_SCHEMA", database="fallback",
+                                 large_collection_documents=5)
+    assert len(sink.plan(changed, "production", FILE)["reports"]) == 1
+    _db(sink)["users"].estimated_document_count = lambda: (_ for _ in ()).throw(OSError("no"))
+    assert sink.plan(changed, "production", FILE)["reports"] == []

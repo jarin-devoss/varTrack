@@ -55,6 +55,25 @@ def strict_of(rule_config: Optional[dict]) -> bool:
     return bool((rule_config or {}).get("strict_validation")) or is_schema_rule(rule_config)
 
 
+def waited_for(rule: dict, tenant_id: str, after: str) -> Optional[dict]:
+    """The rule whose environment *after* is, when it is not one of *rule*'s: the one other rule of the tenant that
+    reads the same repository and file. None when *rule* has the environment itself. ValueError when no rule has it, or
+    more than one does."""
+    if after in {str(e) for e in (rule.get("branch_map") or {}).values()}:
+        return None
+    from app.pipeline.schema_utils import rules_from_bundle_all
+
+    same = [r for r in rules_from_bundle_all(tenant_id)
+            if r.get("datasource") != rule.get("datasource") and r.get("repo_url") == rule.get("repo_url")
+            and r.get("file_name") == rule.get("file_name")
+            and after in {str(e) for e in (r.get("branch_map") or {}).values()}]
+    if not same:
+        raise ValueError(f"after names {after}, which is an environment of no rule that reads the same repository and file")
+    if len(same) > 1:
+        raise ValueError(f"after names {after}, which {len(same)} rules that read the same repository and file have")
+    return same[0]
+
+
 def problem(rule: dict) -> str:
     """Why a database-structure *rule* (as its layers build it) is refused, or ""."""
     from app.pipeline.sinks.settings import kind_of
@@ -63,6 +82,8 @@ def problem(rule: dict) -> str:
     if rule.get("adopt") and not sql:
         return "adopt applies to a sql rule only: it takes over a database that is already live"
     if not is_schema_rule(rule):
+        if rule.get("after"):
+            return "after applies to a database rule only: it makes an environment wait for another's migrations"
         return ""
     found = []
     environments_of = {str(env) for env in (rule.get("branch_map") or {}).values()}
@@ -70,6 +91,20 @@ def problem(rule: dict) -> str:
         if env not in environments_of:
             found.append(f"adopt names {env}, which is not an environment of the rule (branch_map names "
                          f"{', '.join(sorted(environments_of)) or 'none'})")
+    after = rule.get("after") or {}
+    for env in sorted(after):
+        if env not in environments_of:
+            found.append(f"after names {env}, which is not an environment of the rule (branch_map names "
+                         f"{', '.join(sorted(environments_of)) or 'none'})")
+        elif after[env] == env:
+            found.append(f"after: {env} waits for itself")
+        else:
+            chain, at = [env], after[env]
+            while at in after and at not in chain:       # an environment of this rule that waits in turn
+                chain.append(at)
+                at = after[at]
+            if at == env and len(chain) > 1:
+                found.append(f"after: {' waits for '.join(chain + [env])}: they wait for each other")
     environments = [key for key in ("pr_as_env", "tag_as_env") if rule.get(key)]
     if environments:
         found.append(f"a pull request or a tag never changes a database: remove {' and '.join(environments)}")

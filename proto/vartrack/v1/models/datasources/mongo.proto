@@ -46,6 +46,9 @@ message MongoConfig {
   // How long to wait to reach the server, in milliseconds, before a write or a read fails. 0 keeps the driver's own 20 s connect and 30 s server-selection waits.
   int32 connect_timeout_ms = 22 [(buf.validate.field).int32.gte = 0];
   optional string replica_set = 23 [(vartrack.v1.config) = {unused_reason: "the mongo sink does not read it yet, so set in config.cue it has no effect"}];
+  // STRATEGY_SCHEMA: a change that rebuilds an index or runs over every document is reported when the collection has at
+  // least this many documents (estimatedDocumentCount) in the database it changes. Default 100000. Only reports.
+  int64 large_collection_documents = 24 [(buf.validate.field).int64.gte = 0];
 
   option (buf.validate.message).cel = {
     id: "mongo.auth_consistency",

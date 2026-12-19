@@ -772,6 +772,15 @@ def run_stage_sync(
                     )
                     _write_elapsed = time.perf_counter() - _t_write
 
+                    if write_result.get("waiting"):
+                        # Held back by the rule's after: nothing was written, and no commit is remembered as written,
+                        # so the poll still sees the environment behind Git.
+                        sync_result.status = "skipped"
+                        sync_result.waiting = sync_result.sync_note = write_result["waiting"]
+                        logger.info("%s of %s: %s", etl_file.file_path, datasource, sync_result.waiting)
+                        results.append(sync_result)
+                        continue
+
                     if etl_file.logger_fields:
                         emit_field_changes(
                             logger_fields=etl_file.logger_fields,
@@ -788,6 +797,7 @@ def run_stage_sync(
                     sync_result.written   = write_result.get("written", 0)
                     sync_result.unchanged = write_result.get("unchanged", 0) or 0
                     sync_result.sync_note = write_result.get("note", "") or ""
+                    sync_result.events    = list(write_result.get("events") or [])
                     sync_result.key_space = _recorded_key_space(sink, rule_config, tenant_id, etl_file.env)
                     sync_result.replaced  = write_result.get("replaced", 0) or 0
                     sync_result.replaced_by = write_result.get("strategy", "") if sync_result.replaced else ""
@@ -913,6 +923,7 @@ def sync_result_to_dict(r: SyncResult) -> dict:
         "root_key":  r.root_key,
         **({"unchanged": r.unchanged} if r.unchanged else {}),
         **({"note": r.sync_note} if r.sync_note else {}),
+        **({"waiting": r.waiting} if r.waiting else {}),
         **({"replaced": r.replaced, "replaced_by": r.replaced_by} if r.replaced else {}),
         **({"error": r.error} if r.error else {}),
         **({"prune_pending": r.prune_pending} if r.prune_pending is not None else {}),

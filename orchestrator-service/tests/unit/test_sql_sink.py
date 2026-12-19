@@ -58,6 +58,7 @@ class FakeDatabase:
         self.views: set[str] = set()
         self.effects: dict[str, Any] = {}           # {part of a statement: what it does to the shape}
         self.defs: dict[tuple[str, str], str] = {}  # {(kind, name): the database's own text of a view or function}
+        self.row_counts: dict[str, int] = {}        # {table: the server's estimate of its rows}
         self.seen: dict[str, str] = {}              # {definition id: seen_sha256}
         self.used: dict[str, str] = {}              # {definition: what depends on it, which a drop refuses}
         self.fail_once: dict[str, Exception] = {}   # as fail, for the first statement only
@@ -139,6 +140,9 @@ class FakeCursor:
             self._answer([] if text is None else [(text,)])
         elif "vartrack: functions" in query:
             self._answer([(f"{name}()",) for kind, name in sorted(db.defs) if kind == "function" and name == args[1]])
+        elif "vartrack: rows" in query:
+            table = args[1]
+            self._answer([(db.row_counts[table],)] if table in db.row_counts else [])
         elif "vartrack: views" in query:
             self._answer([(name,) for name in sorted(db.views)])
         elif "vartrack: " in query:
@@ -1225,16 +1229,184 @@ def test_what_the_history_holds_of_a_definition_is_what_drift_compares(database)
     assert held["definitions.big_orders.uses.0"] is UNREADABLE or isinstance(held["definitions.big_orders.uses.0"], Unreadable)
 
 
+# ── Staging first: after ──────────────────────────────────────────────────────────────────────────────────
+
+def _after(engine="postgres", **more):
+    rule = {"platform": "gh", "datasource": "sql", "destination_template": "orders_{env}",
+            "branch_map": {"develop": "staging", "main": "production"}, "after": {"production": "staging"}, **more}
+    return SqlSink(settings=_settings(engine), rule_config=rule)
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_production_waits_until_staging_has_what_it_would_apply(server, engine):
+    sink = _after(engine)
+    held = _sync_env(sink, "production")
+    assert held["written"] == 0
+    assert held["waiting"] == ("waiting for staging: migration 0001_init is not applied there yet; "
+                               "migration 0002_add_phone is not applied there yet")
+    assert held["note"] == held["waiting"]
+    assert server["orders_production"].history is None and server["orders_production"].ran == []   # nothing was made
+    _sync_env(sink, "staging")
+    done = _sync_env(sink, "production")
+    assert "waiting" not in done and done["written"] == 2
+    assert list(server["orders_production"].history) == ["0001_init", "0002_add_phone", "_fingerprint"]
+
+
+def test_only_what_staging_lacks_is_named_and_a_different_text_there_holds_it_back(server):
+    sink = _after()
+    first = {"migrations": {"0001_init": {"sql": "CREATE TABLE users (id int)"}}}
+    _sync_env(sink, "staging", first)
+    both = {"migrations": {**first["migrations"], "0002_x": {"sql": "SELECT 2"}}}
+    assert _sync_env(sink, "production", both)["waiting"] == "waiting for staging: migration 0002_x is not applied there yet"
+    other = {"migrations": {"0001_init": {"sql": "CREATE TABLE users (id bigint)"}}}
+    assert _sync_env(sink, "production", other)["waiting"] == (
+        "waiting for staging: migration 0001_init is not the same there")
+
+
+def test_production_waits_for_a_definition_staging_has_not_made_yet(server):
+    sink = _after()
+    data = _data(VIEWS)
+    held = _sync_env(sink, "production", data)
+    assert held["waiting"] == ("waiting for staging: view active_users is not made there yet; "
+                               "view big_orders is not made there yet")
+    _sync_env(sink, "staging", data)
+    assert "waiting" not in _sync_env(sink, "production", data)
+
+
+def test_a_sync_of_an_environment_nothing_waits_for_is_not_held(server):
+    assert "waiting" not in _sync_env(_after(), "staging")
+
+
+def test_more_than_three_lacks_are_counted(server):
+    data = {"migrations": {f"000{i}_m": {"sql": f"SELECT {i}"} for i in range(1, 6)}}
+    held = _sync_env(_after(), "production", data)
+    assert held["waiting"].endswith("and 2 more") and held["waiting"].count("migration") == 3
+
+
+def test_the_dry_run_says_production_would_wait(server):
+    sink = _after()
+    report = sink.plan(_data(), "production", FILE)
+    assert report["waiting"].startswith("waiting for staging: migration 0001_init is not applied there yet")
+    assert report["plan"][-1] == report["waiting"]
+    assert "waiting" not in sink.plan(_data(), "staging", FILE)
+
+
+@pytest.mark.parametrize("after, says", [
+    ({"production": "qa"}, ""),                                  # qa is another rule's: known at the sync
+    ({"qa": "staging"}, "after names qa, which is not an environment of the rule"),
+    ({"production": "production"}, "after: production waits for itself"),
+    ({"production": "staging", "staging": "production"}, "they wait for each other"),
+])
+def test_after_that_cannot_be_right_is_refused_at_load(after, says):
+    rule = {"platform": "gh", "datasource": "sql-orders", "branch_map": {"develop": "staging", "main": "production"},
+            "after": after}
+    found = schema_rules.problem(rule)
+    assert says in found if says else found == ""
+
+
+def test_after_is_for_a_database_rule_only():
+    assert "after applies to a database rule only" in schema_rules.problem(
+        {"platform": "gh", "datasource": "redis", "after": {"production": "staging"}})
+
+
+def test_what_a_sync_did_is_told_to_the_event_list(database):
+    first = _sync(_defined(prune=True), _data(VIEWS))
+    assert first["events"] == [
+        {"reason": "DefinitionChanged", "message": "created view active_users in shop"},
+        {"reason": "DefinitionChanged", "message": "created view big_orders in shop"}]
+    smaller = _data(VIEWS)
+    del smaller["definitions"]["big_orders"]
+    assert _sync(_defined(prune=True), smaller)["events"] == [
+        {"reason": "DefinitionDropped", "message": "dropped view big_orders in shop"}]
+    assert "events" not in _sync(_defined(prune=True), smaller)
+
+
 def test_what_a_migration_leaves_and_removes_is_not_drift(database):
     data = {"migrations": {
-        "0001_init": {"sql": "CREATE TABLE users (id int)", "leaves": {"tables": ["users"]}},
+        "0001_init": {"sql": "CREATE TABLE users (id int)", "leaves": {"tables": ["users"], "columns": ["users.id"]}},
         "0002_drop": {"sql": "DROP TABLE legacy", "destructive": True, "removes": {"tables": ["legacy"]}}}}
     database.shape["tables"]["legacy"] = {}
     database.effects["CREATE TABLE users"] = lambda db: db.shape["tables"].update(users={})
     database.effects["DROP TABLE legacy"] = lambda db: db.shape["tables"].pop("legacy")
+    data["migrations"]["0001_init"]["leaves"]["columns"] = []
     _sync(_sink(schema_fingerprint=False), data)
     keys = list(transformer._flatten(data))
     held = _sink().read_values(keys, "sql", "production")
     assert set(held) == set(keys)                                          # every key is answered
     assert held["migrations.0001_init.sql"] == "CREATE TABLE users (id int)"
     assert all(isinstance(v, Unreadable) for k, v in held.items() if not k.endswith(".sql"))
+
+
+# ── Lock and size warnings ────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("engine, sql, table, what", [
+    ("postgres", "CREATE INDEX users_email ON users (email)", "users", "blocks writes to users while it builds"),
+    ("postgres", "CREATE UNIQUE INDEX IF NOT EXISTS i ON ONLY billing.invoices (n)", "billing.invoices",
+     "blocks writes to billing.invoices while it builds"),
+    ("postgres", "ALTER TABLE users ALTER COLUMN age TYPE bigint", "users", "rewrites users, blocking reads and writes"),
+    ("postgres", "ALTER TABLE users ALTER age SET DATA TYPE bigint", "users", "rewrites users, blocking reads and writes"),
+    ("postgres", "ALTER TABLE users ALTER COLUMN age SET NOT NULL", "users", "reads the whole of users under a lock"),
+    ("postgres", "ALTER TABLE orders ADD CONSTRAINT o_u FOREIGN KEY (u) REFERENCES users (id)", "orders",
+     "reads the whole of orders under a lock"),
+    ("postgres", "ALTER TABLE orders ADD CONSTRAINT c CHECK (n > 0)", "orders", "reads the whole of orders under a lock"),
+    ("mysql", "ALTER TABLE users MODIFY COLUMN age bigint", "users",
+     "copies users: add ALGORITHM=INSTANT or INPLACE to make it fail instead"),
+    ("mysql", "ALTER TABLE users CHANGE age years bigint", "users",
+     "copies users: add ALGORITHM=INSTANT or INPLACE to make it fail instead"),
+    ("postgres", "UPDATE users SET a = 1", "users",
+     "locks every row of users it changes until it ends: split it over several migrations"),
+    ("mysql", "DELETE FROM `users` WHERE a = 1", "users",
+     "locks every row of users it changes until it ends: split it over several migrations"),
+])
+def test_a_statement_that_locks_or_rewrites_a_table_is_recognised(engine, sql, table, what):
+    from app.pipeline.sinks import sql_warnings
+    assert sql_warnings.findings(sql, engine) == [(table, what)]
+
+
+@pytest.mark.parametrize("engine, sql", [
+    ("postgres", "CREATE INDEX CONCURRENTLY i ON users (email)"),
+    ("postgres", "ALTER TABLE orders ADD CONSTRAINT c CHECK (n > 0) NOT VALID"),
+    ("postgres", "ALTER TABLE users ADD COLUMN age int"),
+    ("postgres", "SELECT 'UPDATE users SET a = 1'"),
+    ("postgres", "INSERT INTO log (m) VALUES ('ALTER TABLE users ALTER COLUMN a TYPE int')"),
+    ("mysql", "ALTER TABLE users MODIFY age bigint, ALGORITHM=INPLACE"),
+    ("mysql", "ALTER TABLE users ADD COLUMN age int"),
+    ("mysql", "CREATE INDEX i ON users (email)"),               # an online change in MySQL
+])
+def test_what_does_not_lock_or_rewrite_a_table_is_not_recognised(engine, sql):
+    from app.pipeline.sinks import sql_warnings
+    assert sql_warnings.findings(sql, engine) == []
+
+
+@pytest.mark.parametrize("rows, said", [(999, "999"), (120_000, "120K"), (2_100_000, "2.1M"), (3_000_000, "3M")])
+def test_a_row_count_is_said_short(rows, said):
+    from app.pipeline.sinks import sql_warnings
+    assert sql_warnings.about(rows) == said
+
+
+def test_a_large_table_is_warned_about_in_the_dry_run_and_the_note_and_a_small_one_is_not(database):
+    data = {"migrations": {"0001_init": {"sql": "CREATE TABLE users (id int)"},
+                           "0002_age": {"sql": "ALTER TABLE users ALTER COLUMN age SET NOT NULL"}}}
+    database.shape["tables"]["users"] = {}
+    database.history = {}
+    database.row_counts["users"] = 2_100_000
+    sink = _sink()
+    said = "migration 0002_age reads the whole of users under a lock: users has about 2.1M rows here"
+    assert said in sink.plan(data, "production", FILE)["reports"]
+    database.row_counts["users"] = 99_999
+    assert not any("under a lock" in r for r in sink.plan(data, "production", FILE)["reports"])
+    database.row_counts["users"] = 2_100_000
+    assert said in _sync(sink, data)["note"]                                  # said, and the sync still ran
+    assert "ALTER TABLE users ALTER COLUMN age SET NOT NULL" in database.ran
+
+
+def test_the_threshold_is_the_datasources_and_an_estimate_the_server_has_not_made_is_no_warning(database):
+    data = {"migrations": {"0001_a": {"sql": "UPDATE users SET a = 1"}}}
+    database.history = {}
+    database.row_counts["users"] = 5_000
+    assert _sink(large_table_rows=1000).plan(data, "production", FILE)["reports"] == [
+        "migration 0001_a locks every row of users it changes until it ends: split it over several migrations: "
+        "users has about 5K rows here"]
+    assert _sink().plan(data, "production", FILE)["reports"] == []
+    database.row_counts.clear()                                                # never analysed: no number
+    assert _sink(large_table_rows=1).plan(data, "production", FILE)["reports"] == []

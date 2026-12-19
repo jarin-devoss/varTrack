@@ -84,6 +84,7 @@ in `vartrack.json` they are ignored and logged.
 
 <!-- rule-options:admin-only -->
 - [`adopt`](rule-options.md#adopt)
+- [`after`](rule-options.md#after)
 - [`exclude_repositories`](rule-options.md#exclude_repositories)
 - [`force`](rule-options.md#force)
 - [`overrides`](rule-options.md#overrides)

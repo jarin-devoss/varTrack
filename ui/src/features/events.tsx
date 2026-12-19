@@ -26,6 +26,11 @@ export const REASON: Record<EventReason, { label: string; icon: IconName; tone: 
   HealFailed: { label: 'Heal failed', icon: 'xCircle', tone: 'critical' },
   SchemaRefreshed: { label: 'Schema refreshed', icon: 'file', tone: 'neutral' },
   RuleRefused: { label: 'Rule refused', icon: 'xCircle', tone: 'critical' },
+  SyncWaiting: { label: 'Waiting', icon: 'loader', tone: 'warning' },
+  DatabaseAdopted: { label: 'Database adopted', icon: 'checkCircle', tone: 'good' },
+  MigrationFound: { label: 'Migration found', icon: 'file', tone: 'neutral' },
+  DefinitionChanged: { label: 'Definition changed', icon: 'refresh', tone: 'neutral' },
+  DefinitionDropped: { label: 'Definition dropped', icon: 'trash', tone: 'warning' },
 };
 
 export interface EventGroup {

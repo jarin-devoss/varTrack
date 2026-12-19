@@ -78,4 +78,12 @@ message SqlConfig {
   // Report a change made to the tables by hand since the last sync. Default true; turn it off for a database whose
   // tables something else also manages. It only reports.
   optional bool schema_fingerprint = 16 [(google.api.field_behavior) = OPTIONAL];
+  // A migration that locks a table, or rewrites it, is reported when the table has at least this many rows in the
+  // database it changes (an estimate: pg_class.reltuples, TABLES.TABLE_ROWS). Default 100000. Each environment's
+  // database is weighed by its own rows, so a small staging does not warn and a large production does. Only reports.
+  int64 large_table_rows = 17 [
+    (buf.validate.field).int64.gte = 1,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (google.api.field_behavior) = OPTIONAL
+  ];
 }

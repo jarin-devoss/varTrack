@@ -464,10 +464,14 @@ def process_webhook_task(
         # What was left alone, and why (write_order: a newer commit, or this one, is already written), and that the
         # newest commit could not be asked for.
         said = list(dict.fromkeys(r.sync_note for r in sync_results
-                                  if r.status == "skipped" and r.sync_note.startswith("skipped:")))
+                                  if r.status == "skipped" and r.sync_note.startswith(("skipped:", "waiting for "))))
         said = ([newest_note] if newest_note else []) + said
-        noted(push_attempts.DONE if not failed else
+        waiting = any(r.waiting for r in sync_results)
+        noted(push_attempts.DONE if not failed and not waiting else
+              push_attempts.WAITING if not failed else
               push_attempts.RETRY if any(r.transient for r in failed) else push_attempts.FAILED)
+        if not failed and not waiting and not dry_run:
+            push_attempts.release_after(tenant=tenant_id, synced={r.env for r in sync_results if r.status == "ok"})
         let_go = ui_recorder.task_finished(ui_task, tenant=tenant_id, etl=etl, results=sync_results,
                                            message=overall if failed else "", note="; ".join(said))
         if let_go and not failed:

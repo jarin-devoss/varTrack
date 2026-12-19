@@ -287,3 +287,13 @@ def test_a_rule_whose_config_cue_names_the_environments_needs_nothing_more_of_bu
     bundle = {"rules": [{"platform": "gitea", "datasource": "mongo", "repositories": ["acme/*"], "branch_as_env": True}]}
     monkeypatch.setattr("app.pipeline.datasource_settings._bundle", lambda: bundle)
     assert config_validator.validate("bundle.json", json.dumps([{"platform": "gitea", "datasource": "mongo", "file_name": "app.yaml"}]), "acme").errors == []
+
+
+@pytest.mark.parametrize("interval, says", [(0, True), (180, False)])
+def test_after_is_warned_about_only_when_the_git_poll_that_releases_it_is_off(monkeypatch, interval, says):
+    monkeypatch.setattr("app.config.settings.GIT_POLL_INTERVAL_SECONDS", interval, raising=False)
+    result = config_validator.Result()
+    config_validator._after_without_poll({"after": {"production": "staging"}}, "bundle.json: the rule", result)
+    assert bool(result.warnings) is says
+    config_validator._after_without_poll({}, "bundle.json: the rule", result := config_validator.Result())
+    assert result.warnings == []
