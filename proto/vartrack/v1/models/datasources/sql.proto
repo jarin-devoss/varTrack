@@ -4,7 +4,6 @@ package vartrack.v1;
 
 import "vartrack/v1/enums/strategy.proto";
 import "vartrack/v1/utils/secret_ref.proto";
-import "vartrack/v1/options.proto";
 import "buf/validate/validate.proto";
 import "google/api/field_behavior.proto";
 import "google/protobuf/duration.proto";
@@ -125,15 +124,13 @@ message SqlConfig {
   string table = 18 [
     (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
     (buf.validate.field).string.pattern = "^[A-Za-z_][A-Za-z0-9_]{0,62}$",
-    (google.api.field_behavior) = OPTIONAL,
-    (vartrack.v1.config) = {unused_reason: "the sql sink does not store config values yet, so set in config.cue it has no effect"}
+    (google.api.field_behavior) = OPTIONAL
   ];
   // Postgres only: the channel a sync that changed config values notifies (pg_notify, in the same transaction, so a
   // change that was rolled back is never announced). The payload names no key and holds no value. Unset, nothing is sent.
   string notify_channel = 19 [
     (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
     (buf.validate.field).string.pattern = "^[A-Za-z_][A-Za-z0-9_]{0,62}$",
-    (google.api.field_behavior) = OPTIONAL,
-    (vartrack.v1.config) = {unused_reason: "the sql sink does not store config values yet, so set in config.cue it has no effect"}
+    (google.api.field_behavior) = OPTIONAL
   ];
 }

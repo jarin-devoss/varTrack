@@ -345,7 +345,7 @@ SINKS = REPO / "orchestrator-service" / "app" / "pipeline" / "sinks"
 _READ = re.compile(r"\b(?:s|settings)\.(?:get|secret|seconds|has|raw)\(\s*[\"'](\w+)[\"']")
 _FILES = {"helm": ("helm.py", "strategies/helm/__init__.py"), "git": ("git.py", "../git_rules.py"),
           "oci": ("oci.py", "../oci_rules.py"), "mongo": ("mongo.py", "mongo_schema.py"),
-          "sql": ("sql_schema.py",)}
+          "sql": ("sql.py", "sql_schema.py")}
 
 
 def _sink_files(kind: str) -> list[pathlib.Path]:

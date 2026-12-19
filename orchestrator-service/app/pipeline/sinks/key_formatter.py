@@ -53,6 +53,7 @@ SINK_ALLOWED_FORMATS: dict[str, list[KeyFormat]] = {
     "zookeeper":    [KeyFormat.SLASH, KeyFormat.SLASH_DOT],
     "configmap":    [KeyFormat.FLAT, KeyFormat.DOT],
     "linux_server": [KeyFormat.DOT, KeyFormat.FLAT],
+    "sql":          [KeyFormat.DOT, KeyFormat.FLAT],
 }
 
 SINK_DEFAULT_FORMAT: dict[str, KeyFormat] = {
@@ -65,6 +66,7 @@ SINK_DEFAULT_FORMAT: dict[str, KeyFormat] = {
     "zookeeper":    KeyFormat.SLASH,
     "configmap":    KeyFormat.FLAT,
     "linux_server": KeyFormat.DOT,
+    "sql":          KeyFormat.DOT,
 }
 
 

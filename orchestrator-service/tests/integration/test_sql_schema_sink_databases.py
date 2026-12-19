@@ -278,6 +278,18 @@ def test_a_view_is_not_part_of_the_shape(server):
     assert _unmanaged(server) == []
 
 
+def test_a_table_of_config_values_is_not_part_of_the_shape(server):
+    """A database holding both halves: the values table changes with every sync of the values datasource."""
+    _sync(server.sink(), FIRST)
+    server.query("CREATE TABLE vartrack_config (_vt_id char(64) PRIMARY KEY, value text)")
+    server.query("CREATE INDEX vartrack_config_value ON vartrack_config (value(20))" if server.engine == "mysql"
+                 else "CREATE INDEX vartrack_config_value ON vartrack_config (value)")
+    server.query("INSERT INTO vartrack_config VALUES ('a', 'b')")
+    assert _unmanaged(server) == []
+    server.query("CREATE TABLE not_config (id int PRIMARY KEY)")
+    assert _unmanaged(server) == [("not_config", "table added outside varTrack")]
+
+
 def test_an_index_that_is_not_valid_is_named(server):
     if server.engine != "postgres":
         pytest.skip("a failed CREATE INDEX CONCURRENTLY is a Postgres thing")
