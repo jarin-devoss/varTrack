@@ -87,6 +87,10 @@ def create_sink(datasource: str, rule_config: dict, tenant_id: str) -> BaseSink:
     # Datasource names follow the "type-tag" convention from config.cue:
     #   "mongo-primary" → type="mongo", tag="primary"
     #   "redis-dr"      → type="redis", tag="dr"
+    from app.pipeline.sinks.settings import server_of
+
+    # The pipeline names a rule by its name; the datasource it writes to is the rule's own field.
+    datasource = server_of(rule_config, datasource)
     cls = sink_class(datasource)
     if cls is None:
         raise ValueError(

@@ -119,7 +119,9 @@ def commit_message(settings: Any, *, rule: str, tenant_id: str, env: str, repo: 
 
 
 def rule_name(rule: dict) -> str:
-    return f"{rule.get('platform')}/{rule.get('datasource')}"
+    from app.pipeline.rule_layers import rule_name as identity
+
+    return f"{rule.get('platform')}/{identity(rule)}"
 
 
 # ── Why a rule is refused ────────────────────────────────────────────────────
@@ -207,8 +209,8 @@ def git_problem(rule: dict, *, settings: Any = None, siblings: Iterable[dict] = 
 
     bundle = rule_layers._bundle()
     cues = rule_layers.cue_rules(bundle)
-    mine = (rule.get("platform"), rule.get("datasource"))
-    others = [r for r in [*cues, *siblings] if (r.get("platform"), r.get("datasource")) != mine]
+    mine = (rule.get("platform"), rule_layers.rule_name(rule))
+    others = [r for r in [*cues, *siblings] if (r.get("platform"), rule_layers.rule_name(r)) != mine]
 
     repository = repository_of(str(settings.get("url", "")))
     ours = [str(settings.get(k, "") or "").replace("{env}", "*") for k in ("branch", "push_branch")]

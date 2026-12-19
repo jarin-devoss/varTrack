@@ -58,10 +58,11 @@ def waited_for(rule: dict, tenant_id: str, after: str) -> Optional[dict]:
     more than one does."""
     if after in {str(e) for e in (rule.get("branch_map") or {}).values()}:
         return None
+    from app.pipeline.rule_layers import rule_name
     from app.pipeline.schema_utils import rules_from_bundle_all
 
     same = [r for r in rules_from_bundle_all(tenant_id)
-            if r.get("datasource") != rule.get("datasource") and r.get("repo_url") == rule.get("repo_url")
+            if rule_name(r) != rule_name(rule) and r.get("repo_url") == rule.get("repo_url")
             and r.get("file_name") == rule.get("file_name")
             and after in {str(e) for e in (r.get("branch_map") or {}).values()}]
     if not same:

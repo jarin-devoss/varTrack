@@ -454,7 +454,7 @@ def _grpc_webhook(rule, repo):
         def set_details(self, details):
             self.details = details
 
-    request = MagicMock(platform="github", datasource="mongo", raw_payload=_body(repo).decode(), headers={},
+    request = MagicMock(platform="github", rule="mongo", raw_payload=_body(repo).decode(), headers={},
                         received_at=None)
     servicer = OrchestratorServicer({"github:mongo": rule})
     ctx = Context()

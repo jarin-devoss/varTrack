@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from app.pipeline import push_attempts
+from app.pipeline.rule_layers import rule_name
 
 logger = logging.getLogger(__name__)
 
@@ -165,7 +166,7 @@ def heads_to_ask(rules: list[dict]) -> list[Head]:
         if rule.get("suspend"):
             continue
         tenant = rule.get("tenant_id") or "default"
-        platform, datasource = str(rule.get("platform") or ""), str(rule.get("datasource") or "")
+        platform, datasource = str(rule.get("platform") or ""), rule_name(rule)
         for env in ledger.list_envs(tenant, datasource):
             target = ledger.get_target(tenant, datasource, env) or {}
             if target.get("platform") not in (None, "", platform):

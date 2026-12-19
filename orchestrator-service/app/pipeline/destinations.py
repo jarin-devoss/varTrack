@@ -30,8 +30,9 @@ def destination_of(datasource: str, rule_config: dict, tenant_id: str, env: str,
     """The place a sync of *env* writes for the rule, or "" for a kind that has none to name: the
     datasource's typed settings (config.cue's block) and the rule's own destination_template. Nothing is
     connected to."""
-    from app.pipeline.sinks.settings import for_rule
+    from app.pipeline.sinks.settings import for_rule, server_of
 
+    datasource = server_of(rule_config, datasource)
     kind = _kind(datasource)
     if not kind:
         return ""

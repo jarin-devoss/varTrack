@@ -261,7 +261,7 @@ def resolve_bundle_rules(data: Any, origin: Optional[Origin], source: str,
         if not wanted:
             out.append(rule)
             continue
-        where = f"the {rule.get('platform')}/{rule.get('datasource')} rule"
+        where = f"the {rule.get('platform')}/{rule.get('name') or rule.get('datasource')} rule"
         if resolver is None:
             raise PresetError(f"{source}: {where} extends presets, but where they live is unknown")
         try:

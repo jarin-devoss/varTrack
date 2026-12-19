@@ -87,7 +87,7 @@ def test_the_rpc_answers_with_platform_datasource_and_tenant(manager):
 
     resp = OrchestratorServicer({}).ListWatchTargets(MagicMock(), MagicMock())
 
-    assert [(t.platform, t.datasource, t.tenant_id) for t in resp.targets] == [("gitea-team", "mongo-primary", "acme")]
+    assert [(t.platform, t.rule, t.tenant_id) for t in resp.targets] == [("gitea-team", "mongo-primary", "acme")]
 
 
 def test_the_rpc_answers_an_empty_list_when_nothing_self_heals(manager):

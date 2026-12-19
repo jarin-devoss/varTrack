@@ -108,7 +108,9 @@ def place_of(settings: Any, tenant_id: str, env: str) -> str:
 
 
 def rule_name(rule: dict) -> str:
-    return f"{rule.get('platform')}/{rule.get('datasource')}"
+    from app.pipeline.rule_layers import rule_name as identity
+
+    return f"{rule.get('platform')}/{identity(rule)}"
 
 
 # ── Why a rule is refused ────────────────────────────────────────────────────
@@ -181,9 +183,9 @@ def oci_problem(rule: dict, *, settings: Any = None, siblings: Iterable[dict] = 
         return ("the rule has several environments and they would all write one tag: put {env} in the datasource's "
                 "repository or tag_template (tag_template is {env} when left out)")
 
-    mine = (rule.get("platform"), rule.get("datasource"))
+    mine = (rule.get("platform"), rule_layers.rule_name(rule))
     others = [r for r in [*rule_layers.cue_rules(rule_layers._bundle()), *siblings]
-              if (r.get("platform"), r.get("datasource")) != mine]
+              if (r.get("platform"), rule_layers.rule_name(r)) != mine]
     for other in others:
         if kind_of(str(other.get("datasource") or "")) != "oci":
             continue

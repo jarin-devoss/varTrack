@@ -85,7 +85,7 @@ def open_orchestrator(monkeypatch):
 
 def test_a_rule_is_described_by_the_repositories_the_pipeline_checks_payloads_against():
     facts = authz_client.rule_facts(RULE, envs=["staging", "production", "staging"])
-    assert (facts.platform, facts.datasource) == ("gitea", "mongo")
+    assert (facts.platform, facts.name) == ("gitea", "mongo")
     assert list(facts.repositories) == ["acme/configs", "acme/extra"]          # overrides folded in
     assert list(facts.exclude_repositories) == ["acme/legacy-*", "acme/x"]
     assert dict(facts.branch_map) == {"main": "production"} and not facts.branch_as_env
@@ -105,7 +105,7 @@ def test_decide_sends_the_question_and_returns_the_answer(engine):
     assert [(i.platform, i.token) for i in sent.identities] == [("gitea", "tok-a"), ("github", "tok-b")]
     assert (sent.action, sent.env, sent.source_repo, sent.tenant_id, sent.via) == (
         "sync", "production", "acme/configs", "acme", "ui")
-    assert sent.rule.datasource == "mongo" and list(sent.rule.envs) == ["production"]
+    assert sent.rule.name == "mongo" and list(sent.rule.envs) == ["production"]
     assert got == authz_client.Decision(allowed=False, reason="permission denied: no", denied_by="git", login="alice",
                                         platform="gitea", admin=False, permission="read", branch="main")
 
@@ -116,7 +116,7 @@ def test_readable_rules_returns_what_may_be_done_by_position(engine):
                                          [["production"], []], tenant="acme")
     assert admin is False and found == {1: authz_client.RuleAccess("write", True)}
     sent = servicer.seen["readable"]
-    assert [r.datasource for r in sent.rules] == ["mongo", "redis"] and sent.tenant_id == "acme"
+    assert [r.name for r in sent.rules] == ["mongo", "redis"] and sent.tenant_id == "acme"
     assert list(sent.rules[0].envs) == ["production"]
 
 
