@@ -1944,6 +1944,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#lock-and-size-warnings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Lock and size warnings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#staging-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Staging first
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#dry-run" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2835,6 +2857,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#lock-and-size-warnings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Lock and size warnings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#staging-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Staging first
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#dry-run" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2986,6 +3030,11 @@
 <td><code>schema_fingerprint</code></td>
 <td><code>true</code></td>
 <td>Report a change made to the tables by hand (<a href="#drift">Drift</a>)</td>
+</tr>
+<tr>
+<td><code>large_table_rows</code></td>
+<td>100000</td>
+<td>A migration that locks or rewrites a table with at least this many rows (in the database it changes) is reported: <a href="#lock-and-size-warnings">Lock and size warnings</a></td>
 </tr>
 </tbody>
 </table>
@@ -3334,11 +3383,76 @@
 <p>Once the history holds migrations, <code>adopt</code> does nothing, and the dry run says <code>adopt is done: it can be removed from the rule</code>.</p>
 <p>The shape is always pinned: there is no way to say "any shape". With <code>schema_fingerprint: false</code> the sink does not claim the whole database, so it is not refused for holding tables; when the first migration of an empty history then fails because its table exists, the error ends with <code>this database already has it: if it is live, take it over with adopt</code>.</p>
 <hr />
-<h2 id="dry-run">Dry run<a class="headerlink" href="#dry-run" title="Permanent link">&para;</a></h2>
-<p>A dry run lists the migrations that would run and what would stop them, and changes nothing. It also says which migrations would be adopted (<code>adopt migrations 0001_init to 0002_orders</code>), which would be recorded as found (<code>record migration 0004_phone_index as found</code>), and when a database is refused for holding tables and no history. Use <strong>Dry run</strong> in the web UI, or:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>vt<span class="w"> </span>sync<span class="w"> </span>--revision<span class="w"> </span>main<span class="w"> </span>--datasource<span class="w"> </span>sql-orders<span class="w"> </span>--env<span class="w"> </span>production<span class="w"> </span>--dry-run
+<h2 id="lock-and-size-warnings">Lock and size warnings<a class="headerlink" href="#lock-and-size-warnings" title="Permanent link">&para;</a></h2>
+<p>Some statements lock a table, or rewrite it. When one of them is in a migration that is about to run, and the table has at least <code>large_table_rows</code> rows <strong>in the database that sync changes</strong>, the dry run and the sync's note say so. A warning never stops a sync: stopping is the schema's job, and your own CUE can refuse a non-concurrent index.</p>
+<table>
+<thead>
+<tr>
+<th>Engine</th>
+<th>Statement</th>
+<th>Warning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Postgres</td>
+<td><code>CREATE INDEX</code> without <code>CONCURRENTLY</code></td>
+<td>blocks writes to the table while it builds</td>
+</tr>
+<tr>
+<td>Postgres</td>
+<td><code>ALTER TABLE … ALTER COLUMN … TYPE</code></td>
+<td>rewrites the table, blocking reads and writes</td>
+</tr>
+<tr>
+<td>Postgres</td>
+<td><code>SET NOT NULL</code>, or <code>ADD CONSTRAINT</code> (foreign key or check) without <code>NOT VALID</code></td>
+<td>reads the whole table under a lock</td>
+</tr>
+<tr>
+<td>MySQL</td>
+<td><code>ALTER TABLE</code> with <code>MODIFY</code> or <code>CHANGE</code></td>
+<td>copies the table: add <code>ALGORITHM=INSTANT</code> or <code>INPLACE</code> to make it fail instead</td>
+</tr>
+<tr>
+<td>both</td>
+<td><code>UPDATE</code>, <code>DELETE</code></td>
+<td>locks every row it changes until it ends: split it over several migrations</td>
+</tr>
+</tbody>
+</table>
+<p>For example: <code>migration 0044_country_not_null reads the whole of users under a lock: users has about 2.1M rows here</code>. The row count is the server's own estimate (<code>pg_class.reltuples</code>, MySQL's <code>TABLE_ROWS</code>), so a table never analysed has none and is not reported. Each environment's database is weighed by its own rows, so staging's small tables do not warn and production's large ones do. The statement is read outside strings and comments, so a word inside a string is not one.</p>
+<hr />
+<h2 id="staging-first">Staging first<a class="headerlink" href="#staging-first" title="Permanent link">&para;</a></h2>
+<p>One change should reach production only after it has reached staging. <code>after</code>, in the rule in <code>config.cue</code>, makes an environment wait for another:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>rules: [{
+</span><span id="__span-16-2"><a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a>    datasource:           &quot;sql-orders&quot;
+</span><span id="__span-16-3"><a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a>    branch_map:           {develop: &quot;staging&quot;, main: &quot;production&quot;}
+</span><span id="__span-16-4"><a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a>    destination_template: &quot;orders_{env}&quot;
+</span><span id="__span-16-5"><a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a>    after:                {production: &quot;staging&quot;}
+</span><span id="__span-16-6"><a id="__codelineno-16-6" name="__codelineno-16-6" href="#__codelineno-16-6"></a>}]
 </span></code></pre></div>
-<p><code>vt sync --file</code> is refused for a database: a change comes from Git.</p>
+<p>A sync of <code>production</code> first reads staging's history table. Whatever it would apply (each migration, each definition) has to be there with the <strong>same sha256</strong>. If something is missing, nothing runs and nothing is created:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>waiting for staging: migration 0042_add_phone is not applied there yet
+</span></code></pre></div>
+<p>The value is an environment of this rule, or of the one other rule of the tenant that reads the same repository and file (staging on another server has its own datasource and its own rule). A name no rule has, or that two have, fails the sync with that said. <code>after</code> is refused at load when its key is not an environment of the rule, when an environment waits for itself or for one that waits for it, and on a rule that is not a database rule.</p>
+<p><strong>A waiting sync ends <code>SUCCEEDED</code> with nothing written.</strong> The environment is behind Git, so:</p>
+<ul>
+<li><strong>Needs attention</strong> on the Home page lists it at once, with what staging lacks and the two ways out: bring the change to staging (merge it to staging's branch), or remove it from <code>after</code> in a reviewed pull request. It leaves the list when production syncs.</li>
+<li>The environment shows <code>waiting for staging</code> and an event, <em>Waiting</em>, is recorded.</li>
+<li>It is released when the environment it waits for syncs successfully: the next Git poll pass syncs it. As a safety net the poll also tries a waiting head again after an hour. <strong>The Git poll has to be on</strong> (<code>GIT_POLL_INTERVAL</code> above <code>0</code>) for this.</li>
+</ul>
+<p>An urgent fix for production: remove the entry from <code>after</code> in <code>config.cue</code> in a reviewed pull request. No command skips it.</p>
+<p>The dry run says it too: <code>waiting for staging: …</code>.</p>
+<hr />
+<h2 id="dry-run">Dry run<a class="headerlink" href="#dry-run" title="Permanent link">&para;</a></h2>
+<p>A dry run lists the migrations that would run and what would stop them, and changes nothing. It also says which migrations would be adopted (<code>adopt migrations 0001_init to 0002_orders</code>), which would be recorded as found (<code>record migration 0004_phone_index as found</code>), the <a href="#definitions">definitions</a> it would make (<code>create view active_users</code>), and when a database is refused for holding tables and no history. Use <strong>Dry run</strong> in the web UI, or:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>vt<span class="w"> </span>sync<span class="w"> </span>--revision<span class="w"> </span>main<span class="w"> </span>--datasource<span class="w"> </span>sql-orders<span class="w"> </span>--env<span class="w"> </span>production<span class="w"> </span>--dry-run
+</span></code></pre></div>
+<p><strong>On a pull request,</strong> the file of the branch can be checked against the real database before it is merged:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>vt<span class="w"> </span>sync<span class="w"> </span>--file<span class="w"> </span>db/schema.yaml<span class="w"> </span>--datasource<span class="w"> </span>sql-orders<span class="w"> </span>--env<span class="w"> </span>production<span class="w"> </span>--dry-run<span class="w"> </span>--wait
+</span></code></pre></div>
+<p>It only reads: it takes no lock and creates nothing, not even the history table. The step fails when the plan has a problem (an edited migration, a half-done step, a database that holds tables and no history). Run it once for each environment. A write of a local file is still refused: <code>vt sync --file</code> without <code>--dry-run</code> fails, because a change comes from Git.</p>
 <hr />
 <h2 id="drift">Drift<a class="headerlink" href="#drift" title="Permanent link">&para;</a></h2>
 <p>The history table is compared with the file: a migration in Git that the database has not run shows as out of sync.</p>

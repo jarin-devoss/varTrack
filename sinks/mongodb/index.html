@@ -1748,6 +1748,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#size-warnings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Size warnings
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#staging-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Staging first
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#dry-run-and-drift" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2963,6 +2985,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#size-warnings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Size warnings
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#staging-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Staging first
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#dry-run-and-drift" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3366,8 +3410,12 @@ the regression uses to check prune and per-key drift.</p>
 <p>A collection is state, so there is nothing to adopt: a collection and an index that are already there with the name and the spec the file gives are simply in place, and the sync counts them as unchanged. The first sync of a live database only creates what is missing.</p>
 <p>An index the database has under <strong>another name than the file's</strong> is named before anything is created, because MongoDB would refuse the create: <code>users already has these keys as email_unique: use that name in the file</code>. Rename the index in the file to the database's name (or drop it by hand and let the sync create it).</p>
 <p>A data migration on a live database runs once and is recorded, as on any other. One whose <code>filter</code> matches nothing still runs, and matches nothing.</p>
+<h3 id="size-warnings">Size warnings<a class="headerlink" href="#size-warnings" title="Permanent link">&para;</a></h3>
+<p>A step that rebuilds an index (<code>force</code>), creates a unique index, or runs a data migration on a collection with at least <code>large_collection_documents</code> documents (default 100000, <code>estimatedDocumentCount</code>, in the database that sync changes) is said in the dry run and in the sync's note, and still runs: <code>rebuild index users.email_1 (force): the index is dropped first, so queries that used it scan the collection until the new one is built: users has about 3.1M documents here</code>.</p>
+<h3 id="staging-first">Staging first<a class="headerlink" href="#staging-first" title="Permanent link">&para;</a></h3>
+<p><code>after: {production: "staging"}</code> in the rule makes <code>production</code> wait until staging has applied the data migrations it would run, with the same text. Indexes and validators are state and are not waited for. How it looks, and how it ends, is the same as for <a href="../sql/#staging-first">SQL</a>: the sync ends with nothing written and <code>waiting for staging: migration 0001_backfill_phone is not applied there yet</code>, it is listed in <em>Needs attention</em>, and it follows when staging has synced.</p>
 <h3 id="dry-run-and-drift">Dry run and drift<a class="headerlink" href="#dry-run-and-drift" title="Permanent link">&para;</a></h3>
-<p>A dry run lists what would be created, changed, run and dropped, and changes nothing. The keys of the file are compared with what the database holds, so a dropped index or a changed validator is out of sync. With <code>self_heal</code>, indexes and validators are put back. A data migration is never run again.</p>
+<p>A dry run lists what would be created, changed, run and dropped, and changes nothing. It can be run from a pull request on the file of its branch (<code>vt sync --file db/mongo.yaml --datasource mongo-orders --env production --dry-run</code>), where it also counts the documents a new validator would fail. The keys of the file are compared with what the database holds, so a dropped index or a changed validator is out of sync. With <code>self_heal</code>, indexes and validators are put back. A data migration is never run again.</p>
 <p>An index someone made in a collection the file names, and the file does not, is shown as an <em>unmanaged</em> row of the drift view, named <code>users.email_unique</code>, with the reason <code>index is in the database and not in the file</code>. It is shown and not counted as drift; <code>prune</code> drops it. <code>drift_ignore: ["users.tmp_*"]</code> shows the ones that match as <em>ignored</em>, as it does for a SQL database's tables.</p>
 <hr />
 <h2 id="per-environment-collections">Per-environment collections<a class="headerlink" href="#per-environment-collections" title="Permanent link">&para;</a></h2>

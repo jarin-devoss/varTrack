@@ -1783,6 +1783,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#after" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        after
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -3391,6 +3402,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#after" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        after
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -3744,6 +3766,14 @@
 <tr>
 <td><a href="#adopt"><code>adopt</code></a></td>
 <td>object</td>
+<td>yes</td>
+<td>—</td>
+<td>—</td>
+<td>only <code>config.cue</code> sets it</td>
+</tr>
+<tr>
+<td><a href="#after"><code>after</code></a></td>
+<td>object (string → string)</td>
 <td>yes</td>
 <td>—</td>
 <td>—</td>
@@ -4677,6 +4707,30 @@
 <tr>
 <td>Type</td>
 <td>object</td>
+</tr>
+<tr>
+<td>Set in</td>
+<td><code>config.cue</code></td>
+</tr>
+<tr>
+<td>Across layers</td>
+<td>only <code>config.cue</code> sets it</td>
+</tr>
+</tbody>
+</table>
+<h2 id="after"><code>after</code><a class="headerlink" href="#after" title="Permanent link">&para;</a></h2>
+<p>Database rules (SQL and MongoDB schema): an environment that waits for another, by environment, like file_path_map. {production: "staging"} makes a sync of production wait until staging's history holds what it would apply, with the same sha256. The value is an environment of this rule, or of the one other rule of the tenant that reads the same repository and file_name (staging on another server). A sync that waits changes nothing and ends with a "waiting" note; it follows when staging has synced. Only config.cue sets it: a repository cannot skip staging.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Type</td>
+<td>object (string → string)</td>
 </tr>
 <tr>
 <td>Set in</td>

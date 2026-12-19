@@ -2900,6 +2900,7 @@ fail if the value was not written (<code>--wait</code>).</p>
 </span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="w">      </span><span class="no">--json</span>
 </span></code></pre></div>
 <p>Nothing is written. The task's <code>message</code> says how many keys each file would write and how its schema validation went — <code>dry run — would write configs/app.yaml: 19 keys, validation ok</code> — and the step fails when the task fails.</p>
+<p><strong>A database file</strong> is checked the same way against the real database, and nothing is created in it: <code>vt sync --file db/schema.yaml --datasource sql-orders --env production --dry-run</code> (or <code>--datasource mongo-orders</code>). Run it once for each environment. Without <code>--dry-run</code>, a database file is refused: it comes from Git. See <a href="../../sinks/sql/#dry-run">SQL</a> and <a href="../../sinks/mongodb/#dry-run-and-drift">MongoDB</a>.</p>
 <hr />
 <h2 id="using-environment-variables">Using environment variables<a class="headerlink" href="#using-environment-variables" title="Permanent link">&para;</a></h2>
 <p>No <code>vt login</code> needed in CI/CD — just set the environment variables:</p>
