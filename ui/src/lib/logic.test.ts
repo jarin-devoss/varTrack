@@ -60,6 +60,34 @@ describe('status roll-ups', () => {
   });
 });
 
+describe('an environment that waits for another', () => {
+  const why = 'waiting for staging: migration 0042_add_phone is not applied there yet';
+  const waiting = target({
+    env: 'production',
+    drift: 'in_sync',
+    lastSync: makeSync({ taskId: 'w', state: 'SUCCEEDED', waiting: why, startedAt: '2026-12-18T10:00:00Z' }),
+  });
+
+  it('is out of sync, however its (empty) desired state compares, and says what it waits for', () => {
+    expect(targetSync(waiting)).toBe('OutOfSync');
+    expect(targetNote(waiting)).toBe('waiting for staging');
+  });
+
+  it('is listed in needs attention at once, with what staging lacks and the two ways out', () => {
+    const items = needsAttention([makeRule({ targets: [waiting] })]);
+    expect(items).toHaveLength(1);
+    expect(items[0].kind).toBe('waiting');
+    expect(items[0].title).toBe('Waiting for staging');
+    expect(items[0].detail).toContain('migration 0042_add_phone is not applied there yet');
+    expect(items[0].detail).toContain('after');
+  });
+
+  it('leaves the list when production syncs', () => {
+    const done = { ...waiting, lastSync: makeSync({ taskId: 'x', state: 'SUCCEEDED', startedAt: '2026-12-18T11:00:00Z' }) };
+    expect(needsAttention([makeRule({ targets: [done] })])).toEqual([]);
+  });
+});
+
 describe('current vs desired', () => {
   it('calls an environment OutOfSync while it differs from Git, healing or not', () => {
     expect(targetSync(target({ drift: 'in_sync' }))).toBe('Synced');
