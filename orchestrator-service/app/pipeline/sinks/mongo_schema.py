@@ -440,7 +440,8 @@ class MongoSchemaSink(BaseSink):
 
     def _size_warnings(self, db: Any, plan: _Plan) -> list[str]:
         """What a step does to a collection that holds many documents here. Only said, never a stop."""
-        threshold = int(self._settings.get("large_collection_documents") or DEFAULT_LARGE_COLLECTION_DOCUMENTS)
+        settings = self._settings
+        threshold = int(settings.get("large_collection_documents") or DEFAULT_LARGE_COLLECTION_DOCUMENTS)
         sizes: dict[str, Optional[int]] = {}
         said = []
         for collection, step, what in plan.weigh:

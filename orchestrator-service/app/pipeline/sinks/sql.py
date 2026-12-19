@@ -875,7 +875,8 @@ class SqlSink(BaseSink):
 
     def _lock_warnings(self, db: _Engine, pending: list[Migration]) -> list[str]:
         """What the migrations to run do to a table the database holds many rows of. Only said, never a stop."""
-        threshold = int(self._settings.get("large_table_rows") or sql_warnings.DEFAULT_LARGE_TABLE_ROWS)
+        settings = self._settings
+        threshold = int(settings.get("large_table_rows") or sql_warnings.DEFAULT_LARGE_TABLE_ROWS)
         said: list[str] = []
         sizes: dict[str, Optional[int]] = {}
         for migration in pending:
