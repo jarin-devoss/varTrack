@@ -528,3 +528,27 @@ def test_a_repositorys_vartrack_json_cannot_be_the_only_place_the_file_is_named(
     monkeypatch.setattr(ds, "_bundle", lambda: cue)
     assert rule_for("gitea", "mongo-primary", None, "default", set()) is None
     assert "names no file to read" in rule_layers.refusal_of("default", "gitea", "mongo-primary")
+
+
+def test_two_rules_on_one_datasource_are_told_apart_by_their_name(monkeypatch):
+    cue = {**CUE, "rules": [
+        {"platform": "gitea", "datasource": "mongo", "name": "mongo-kv", "repositories": ["acme/configs"],
+         "file_name": "app.yaml", "branch_map": {"main": "production"}},
+        {"platform": "gitea", "datasource": "mongo", "name": "mongo-docs", "repositories": ["acme/configs"],
+         "file_name": "doc.yaml", "branch_map": {"main": "production"}},
+    ]}
+    monkeypatch.setattr(ds, "_bundle", lambda: cue)
+
+    # The tenant's bundle.json rule lays over the config.cue rule of the same name, not over its sibling.
+    mine = {"platform": "gitea", "datasource": "mongo", "name": "mongo-docs", "root_key": "docs"}
+    claimed = {("acme", "gitea", "mongo-docs")}
+    acme = tenant_rules([mine], "acme", claimed)
+    assert [(r["name"], r.get("root_key")) for r in acme] == [("mongo-docs", "docs")]
+    assert acme[0]["file_name"] == "doc.yaml"
+
+    # What nobody claimed stays with "default": the sibling.
+    assert [r["name"] for r in tenant_rules([], "default", claimed)] == ["mongo-kv"]
+    assert rule_for("gitea", "mongo-kv", None, "default", claimed)["file_name"] == "app.yaml"
+    assert rule_for("gitea", "mongo-docs", None, "default", claimed) is None
+    assert rule_layers.rule_name({"datasource": "mongo", "name": "mongo-kv"}) == "mongo-kv"
+    assert rule_layers.rule_name({"datasource": "mongo"}) == "mongo"

@@ -162,7 +162,7 @@ class SchemaRegistryManager:
                          if e.tenant_id == tenant_id and e.bundle_error), "")
 
     def claimed_rules(self) -> set[tuple]:
-        """The (tenant, platform, datasource) of the tenants' bundle.json rules.
+        """The (tenant, platform, rule name) of the tenants' bundle.json rules.
         A registered tenant not loaded yet is loaded first: until then its
         rules would count as tenant "default"'s."""
         self.sync_declared()
@@ -174,8 +174,10 @@ class SchemaRegistryManager:
                 self.get_or_clone(tenant_id)
             except Exception:
                 logger.warning("schema repo of tenant %s could not be loaded", tenant_id)
+        from app.pipeline.rule_layers import rule_name
+
         with self._lock:
-            return {(e.tenant_id, r.get("platform"), r.get("datasource"))
+            return {(e.tenant_id, r.get("platform"), rule_name(r))
                     for e in self._entries.values() for r in e.rules}
 
     def sync_declared(self) -> None:
@@ -445,7 +447,7 @@ class SchemaRegistryManager:
         Celery workers on different processes avoid repeatedly deserialising
         bundle.json. Returns None if no match is found.
         """
-        from app.pipeline.rule_layers import rule_for
+        from app.pipeline.rule_layers import rule_for, rule_name
         from app.utils.redis_cache import get_cache as _get_cache
         reason = self.bundle_error(tenant_id)
         if reason:
@@ -466,7 +468,7 @@ class SchemaRegistryManager:
             for k, entry in self._entries.items():
                 if k.startswith(f"{tenant_id}:"):
                     for rule in entry.rules:
-                        if rule.get("platform") == platform and rule.get("datasource") == datasource:
+                        if rule.get("platform") == platform and rule_name(rule) == datasource:
                             found = rule
                             break
                 if found is not None:
@@ -737,7 +739,7 @@ def _log_missing_schemas(tenant_id: str, local_dir: Path, bundle_rules: list[dic
         for rule in rules:
             for i, entry in enumerate(rule.get("schema_map") or []):
                 if isinstance(entry, dict) and isinstance(entry.get("schema"), str):
-                    named.append((f"{label} rule {rule.get('platform')}/{rule.get('datasource')} schema_map[{i}]",
+                    named.append((f"{label} rule {rule.get('platform')}/{rule.get('name') or rule.get('datasource')} schema_map[{i}]",
                                   entry["schema"], str(entry.get("match", ""))))
     for where, schema, match in named:
         if schema == NONE or schema_problem(schema):

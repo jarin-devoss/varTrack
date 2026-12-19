@@ -37,6 +37,7 @@ import (
 
 	"gateway-service/internal/auth"
 	"gateway-service/internal/models"
+	libbundle "vartrack/libs/bundle"
 	pb "vartrack/libs/gen/vartrack/v1/models"
 )
 
@@ -153,7 +154,7 @@ type Rule struct {
 func RuleOf(r *pb.Rule) Rule {
 	rule := Rule{
 		Platform:    r.GetPlatform(),
-		Datasource:  r.GetDatasource(),
+		Datasource:  libbundle.RuleName(r),
 		BranchMap:   r.GetBranchMap(),
 		BranchAsEnv: r.GetBranchAsEnv(),
 		Branch:      r.GetBranch(),

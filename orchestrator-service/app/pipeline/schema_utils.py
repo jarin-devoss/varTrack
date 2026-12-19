@@ -10,14 +10,15 @@ logger = logging.getLogger(__name__)
 
 
 class AmbiguousRule(ValueError):
-    """Rules on several platforms write to the datasource, and none was named."""
+    """Rules of one name on several platforms, and none was named."""
 
 
 def rule_config_for_datasource(tenant_id: str, datasource: str, platform: str = "") -> dict | None:
     """
-    Return the rule_config dict for a (tenant, platform, datasource) rule.
+    Return the rule_config dict for a (tenant, platform, rule name) rule: *datasource* is the rule's name
+    (its datasource, when it has no name of its own).
     Used by CLI sync, which comes from no git platform: it names the rule's
-    *platform* when rules on several platforms write to the datasource, and
+    *platform* when rules on several platforms have that name, and
     then it is needed. Raises AmbiguousRule when it is needed and missing.
     Returns None when no rule fits in the bundle.
     """
@@ -29,8 +30,9 @@ def rule_config_for_datasource(tenant_id: str, datasource: str, platform: str = 
             mgr.get_or_clone(tenant_id)
         except Exception:
             logger.warning("schema repo of tenant %s could not be refreshed; using the rules already loaded", tenant_id)
+        from app.pipeline.rule_layers import rule_name
         rules = [r for r in mgr.get_all_rules(tenant_id)
-                 if r.get("datasource") == datasource and (not platform or r.get("platform") == platform)]
+                 if rule_name(r) == datasource and (not platform or r.get("platform") == platform)]
     except DependencyError:
         raise   # "cannot read config.cue" is not "no such rule"
     except Exception:
@@ -38,7 +40,7 @@ def rule_config_for_datasource(tenant_id: str, datasource: str, platform: str = 
         return None
     platforms = sorted({str(r.get("platform", "")) for r in rules})
     if len(platforms) > 1:
-        raise AmbiguousRule(f"datasource {datasource!r} has rules on {', '.join(platforms)}: say which platform")
+        raise AmbiguousRule(f"rule {datasource!r} has rules on {', '.join(platforms)}: say which platform")
     return rules[0] if rules else None
 
 
@@ -99,30 +101,32 @@ def _reload_due(tenant_id: str) -> bool:
 def _loaded_rule(mgr, platform: str, datasource: str) -> dict | None:
     # Entries are keyed "tenant_id:slug"; scan every tenant already loaded,
     # skipping a bundle.json rule its tenant may not layer (rule_layers).
-    from app.pipeline.rule_layers import rule_for
+    from app.pipeline.rule_layers import rule_for, rule_name
 
     with mgr._lock:
         found = [(rule, rule.get("tenant_id") or entry.tenant_id)
                  for entry in mgr._entries.values() for rule in entry.rules
-                 if rule.get("platform") == platform and rule.get("datasource") == datasource]
+                 if rule.get("platform") == platform and rule_name(rule) == datasource]
     claimed = _claimed(mgr)
     return next((r for r in (rule_for(platform, datasource, rule, tid, claimed) for rule, tid in found)
                  if r is not None), None)
 
 
 def _claimed(mgr) -> set[tuple]:
-    # The (tenant, platform, datasource) of the loaded bundle.json rules.
+    # The (tenant, platform, rule name) of the loaded bundle.json rules.
+    from app.pipeline.rule_layers import rule_name
+
     with mgr._lock:
-        return {(e.tenant_id, r.get("platform"), r.get("datasource"))
+        return {(e.tenant_id, r.get("platform"), rule_name(r))
                 for e in mgr._entries.values() for r in e.rules}
 
 
 def _unclaimed_rule(mgr, platform: str, datasource: str) -> dict | None:
     # A config.cue rule no bundle.json names: its owner's — unless the owner's
     # bundle.json cannot be used, and then the owner has no rules at all.
-    from app.pipeline.rule_layers import cue_rules, owner, rule_for
+    from app.pipeline.rule_layers import cue_rules, owner, rule_for, rule_name
 
-    cue = next((c for c in cue_rules() if c.get("platform") == platform and c.get("datasource") == datasource), None)
+    cue = next((c for c in cue_rules() if c.get("platform") == platform and rule_name(c) == datasource), None)
     if cue is None:
         return None
     tenant_id = owner(cue)
