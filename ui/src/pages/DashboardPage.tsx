@@ -118,7 +118,7 @@ function AttentionPanel({ rules, onSync }: { rules: RuleView[]; onSync: (rule: R
     return true;
   });
   return (
-    <Panel title="Needs attention" subtitle={items.length ? `${items.length} environment${items.length === 1 ? '' : 's'} with drift, an unknown state or a failed sync` : 'Nothing to do'}>
+    <Panel title="Needs attention" subtitle={items.length ? `${items.length} environment${items.length === 1 ? '' : 's'} with drift, an unknown state${items.some(i => i.kind === 'waiting') ? ', a failed sync or a wait for another environment' : ' or a failed sync'}` : 'Nothing to do'}>
       {items.length === 0 ? (
         <EmptyState compact icon="checkCircle" title="Everything is in sync">
           Every watched environment matches Git and every last sync succeeded.

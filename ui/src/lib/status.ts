@@ -77,6 +77,7 @@ export const SYNC: Record<SyncStatus, StatusMeta> = {
 };
 
 export function targetSync(t: Target): SyncStatus {
+  if (t.lastSync?.waiting) return 'OutOfSync'; // held back by the rule's `after`: Git is ahead of it
   if (t.drift === 'in_sync') return 'Synced';
   if (t.drift === 'drifted' || t.drift === 'healing' || t.drift === 'heal_failed') return 'OutOfSync';
   return 'Unknown';
@@ -105,6 +106,7 @@ export function ruleSync(rule: RuleView): SyncStatus {
 
 /** Short words for what is going on with one environment, beyond its sync status. */
 export function targetNote(t: Target): string {
+  if (t.lastSync?.waiting) return t.lastSync.waiting.split(':')[0];
   if (t.drift === 'heal_failed') return 'self-heal gave up';
   if (t.drift === 'healing') return 'self-heal in progress';
   if (t.drift === 'drifted') return t.driftedKeys ? (t.driftedKeys === 1 ? '1 key differs' : `${t.driftedKeys} keys differ`) : 'differs from Git';
@@ -162,7 +164,7 @@ export function isActive(state: TaskState): boolean {
 export interface Attention {
   rule: RuleView;
   target: Target;
-  kind: 'drift' | 'sync';
+  kind: 'drift' | 'sync' | 'waiting';
   tone: Tone;
   title: string;
   detail: string;
@@ -187,6 +189,17 @@ export function needsAttention(rules: RuleView[]): Attention[] {
           at: target.driftDetectedAt ?? target.lastPolledAt,
         });
       }
+      if (target.lastSync?.waiting) {
+        items.push({
+          rule,
+          target,
+          kind: 'waiting',
+          tone: 'warning',
+          title: `Waiting for ${target.lastSync.waiting.replace(/^waiting for ([^:]+):.*$/, '$1')}`,
+          detail: `${target.lastSync.waiting}. Bring the change there (merge it to that environment's branch), or remove it from \`after\` in config.cue in a reviewed pull request.`,
+          at: target.lastSync.finishedAt ?? target.lastSync.startedAt,
+        });
+      }
       if (target.lastSync?.state === 'FAILED' && target.drift !== 'heal_failed') {
         items.push({
           rule,
@@ -200,6 +213,6 @@ export function needsAttention(rules: RuleView[]): Attention[] {
       }
     }
   }
-  const rank = (a: Attention) => (a.kind === 'drift' ? DRIFT_SEVERITY.indexOf(a.target.drift) : 0.5);
+  const rank = (a: Attention) => (a.kind === 'drift' ? DRIFT_SEVERITY.indexOf(a.target.drift) : a.kind === 'waiting' ? 0.4 : 0.5);
   return items.sort((a, b) => rank(a) - rank(b) || (b.at ?? '').localeCompare(a.at ?? ''));
 }

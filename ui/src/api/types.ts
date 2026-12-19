@@ -79,6 +79,8 @@ export interface SyncSummary {
   message: string;
   /** First file error of a failed sync. */
   error?: string;
+  /** A database environment that waits for another (the rule's `after`): what that one lacks. Nothing was written. */
+  waiting?: string;
 }
 
 /** One resolved environment of a rule: where a Git ref lands in the sink. */
@@ -205,7 +207,12 @@ export type EventReason =
   | 'HealSucceeded'
   | 'HealFailed'
   | 'SchemaRefreshed'
-  | 'RuleRefused';
+  | 'RuleRefused'
+  | 'SyncWaiting'
+  | 'DatabaseAdopted'
+  | 'MigrationFound'
+  | 'DefinitionChanged'
+  | 'DefinitionDropped';
 
 export interface VtEvent {
   id: string;

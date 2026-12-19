@@ -55,6 +55,7 @@ One rule serves every environment: `develop` changes `orders_staging` and `main`
 | `lock_timeout` | 10 s | How long to wait for another sync of the database, and for a table's lock |
 | `history_table` | `vartrack_schema_history` | The table that records the migrations that ran |
 | `schema_fingerprint` | `true` | Report a change made to the tables by hand ([Drift](#drift)) |
+| `large_table_rows` | 100000 | A migration that locks or rewrites a table with at least this many rows (in the database it changes) is reported: [Lock and size warnings](#lock-and-size-warnings) |
 
 `update_strategy` can only be `STRATEGY_SCHEMA`, which is what it is when unset.
 
@@ -387,15 +388,70 @@ The shape is always pinned: there is no way to say "any shape". With `schema_fin
 
 ---
 
+## Lock and size warnings
+
+Some statements lock a table, or rewrite it. When one of them is in a migration that is about to run, and the table has at least `large_table_rows` rows **in the database that sync changes**, the dry run and the sync's note say so. A warning never stops a sync: stopping is the schema's job, and your own CUE can refuse a non-concurrent index.
+
+| Engine | Statement | Warning |
+|---|---|---|
+| Postgres | `CREATE INDEX` without `CONCURRENTLY` | blocks writes to the table while it builds |
+| Postgres | `ALTER TABLE … ALTER COLUMN … TYPE` | rewrites the table, blocking reads and writes |
+| Postgres | `SET NOT NULL`, or `ADD CONSTRAINT` (foreign key or check) without `NOT VALID` | reads the whole table under a lock |
+| MySQL | `ALTER TABLE` with `MODIFY` or `CHANGE` | copies the table: add `ALGORITHM=INSTANT` or `INPLACE` to make it fail instead |
+| both | `UPDATE`, `DELETE` | locks every row it changes until it ends: split it over several migrations |
+
+For example: `migration 0044_country_not_null reads the whole of users under a lock: users has about 2.1M rows here`. The row count is the server's own estimate (`pg_class.reltuples`, MySQL's `TABLE_ROWS`), so a table never analysed has none and is not reported. Each environment's database is weighed by its own rows, so staging's small tables do not warn and production's large ones do. The statement is read outside strings and comments, so a word inside a string is not one.
+
+---
+
+## Staging first
+
+One change should reach production only after it has reached staging. `after`, in the rule in `config.cue`, makes an environment wait for another:
+
+```cue
+rules: [{
+	datasource:           "sql-orders"
+	branch_map:           {develop: "staging", main: "production"}
+	destination_template: "orders_{env}"
+	after:                {production: "staging"}
+}]
+```
+
+A sync of `production` first reads staging's history table. Whatever it would apply (each migration, each definition) has to be there with the **same sha256**. If something is missing, nothing runs and nothing is created:
+
+```
+waiting for staging: migration 0042_add_phone is not applied there yet
+```
+
+The value is an environment of this rule, or of the one other rule of the tenant that reads the same repository and file (staging on another server has its own datasource and its own rule). A name no rule has, or that two have, fails the sync with that said. `after` is refused at load when its key is not an environment of the rule, when an environment waits for itself or for one that waits for it, and on a rule that is not a database rule.
+
+**A waiting sync ends `SUCCEEDED` with nothing written.** The environment is behind Git, so:
+
+- **Needs attention** on the Home page lists it at once, with what staging lacks and the two ways out: bring the change to staging (merge it to staging's branch), or remove it from `after` in a reviewed pull request. It leaves the list when production syncs.
+- The environment shows `waiting for staging` and an event, *Waiting*, is recorded.
+- It is released when the environment it waits for syncs successfully: the next Git poll pass syncs it. As a safety net the poll also tries a waiting head again after an hour. **The Git poll has to be on** (`GIT_POLL_INTERVAL` above `0`) for this.
+
+An urgent fix for production: remove the entry from `after` in `config.cue` in a reviewed pull request. No command skips it.
+
+The dry run says it too: `waiting for staging: …`.
+
+---
+
 ## Dry run
 
-A dry run lists the migrations that would run and what would stop them, and changes nothing. It also says which migrations would be adopted (`adopt migrations 0001_init to 0002_orders`), which would be recorded as found (`record migration 0004_phone_index as found`), and when a database is refused for holding tables and no history. Use **Dry run** in the web UI, or:
+A dry run lists the migrations that would run and what would stop them, and changes nothing. It also says which migrations would be adopted (`adopt migrations 0001_init to 0002_orders`), which would be recorded as found (`record migration 0004_phone_index as found`), the [definitions](#definitions) it would make (`create view active_users`), and when a database is refused for holding tables and no history. Use **Dry run** in the web UI, or:
 
 ```bash
 vt sync --revision main --datasource sql-orders --env production --dry-run
 ```
 
-`vt sync --file` is refused for a database: a change comes from Git.
+**On a pull request,** the file of the branch can be checked against the real database before it is merged:
+
+```bash
+vt sync --file db/schema.yaml --datasource sql-orders --env production --dry-run --wait
+```
+
+It only reads: it takes no lock and creates nothing, not even the history table. The step fails when the plan has a problem (an edited migration, a half-done step, a database that holds tables and no history). Run it once for each environment. A write of a local file is still refused: `vt sync --file` without `--dry-run` fails, because a change comes from Git.
 
 ---
 

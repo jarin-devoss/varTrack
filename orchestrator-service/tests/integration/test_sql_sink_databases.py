@@ -624,3 +624,69 @@ def test_a_function_definition_is_refused_on_mysql(server):
     with pytest.raises(SqlSyncError, match="a function definition is for Postgres"):
         _sync(server.sink(), TABLES, definitions={"order_total": {"function": FUNCTION.format(n=2)}})
     assert "vartrack_schema_history" not in server.tables()
+
+
+def test_a_dry_run_of_a_file_creates_nothing_in_the_database(server):
+    sink = server.sink()
+    data = {"migrations": {"0001_init": USERS}, "definitions": {"active_users": ACTIVE}}
+    try:
+        report = sink.plan(data, "production", FILE)
+    finally:
+        sink.close()
+    assert report["plan"] == ["apply migration 0001_init", "create view active_users"] and report["problems"] == []
+    assert server.tables() == set()                                        # not even the history table
+
+
+def test_production_waits_for_staging_in_a_database_of_its_own(server):
+    names = {env: f"{server.name}_{env}" for env in ("staging", "production")}
+    for name in names.values():
+        server.query(f"CREATE DATABASE {name}", on=server.admin)
+    rule = {"destination_template": f"{server.name}_{{env}}", "after": {"production": "staging"},
+            "branch_map": {"develop": "staging", "main": "production"}}
+
+    def sync(env: str, migrations: dict) -> dict:
+        sink = server.sink(rule)
+        data = {"migrations": migrations}
+        try:
+            return sink.write(flat_data=transformer._flatten(data), data=data, sync_mode=None, datasource="sql",
+                              env=env, repo="acme/shop", branch="main", commit_sha="a" * 40, file_path=FILE)
+        finally:
+            sink.close()
+
+    try:
+        held = sync("production", {"0001_init": USERS})
+        assert held["written"] == 0 and held["waiting"] == (
+            "waiting for staging: migration 0001_init is not applied there yet")
+        production = server.connect(names["production"])
+        try:
+            assert server.query("SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('public', %s)",
+                                (names["production"],), on=production)[0][0] == 0      # not even the history table
+        finally:
+            production.close()
+        assert sync("staging", {"0001_init": USERS})["written"] == 1
+        assert sync("production", {"0001_init": USERS})["written"] == 1
+        assert "waiting" not in sync("production", {"0001_init": USERS})
+    finally:
+        for name in names.values():
+            force = " WITH (FORCE)" if server.engine == "postgres" else ""
+            server.query(f"DROP DATABASE IF EXISTS {name}{force}", on=server.admin)
+
+
+def test_a_migration_on_a_table_with_many_rows_is_warned_about_by_the_servers_own_estimate(server):
+    server.query("CREATE TABLE users (id int PRIMARY KEY, age int)")
+    for start in range(0, 60, 20):
+        server.query("INSERT INTO users (id, age) VALUES " + ", ".join(f"({i}, 1)" for i in range(start, start + 20)))
+    server.query("ANALYZE TABLE users" if server.engine == "mysql" else "ANALYZE users")
+    sql = ("ALTER TABLE users MODIFY age bigint NOT NULL" if server.engine == "mysql"
+           else "ALTER TABLE users ALTER COLUMN age SET NOT NULL")
+    sink = server.sink(schema_fingerprint=False, large_table_rows=10)
+    try:
+        reports = sink.plan({"migrations": {"0001_age": {"sql": sql}}}, "production", FILE)["reports"]
+    finally:
+        sink.close()
+    assert len(reports) == 1 and reports[0].startswith("migration 0001_age ") and "users has about 60 rows here" in reports[0]
+    quiet = server.sink(schema_fingerprint=False)
+    try:
+        assert quiet.plan({"migrations": {"0001_age": {"sql": sql}}}, "production", FILE)["reports"] == []
+    finally:
+        quiet.close()

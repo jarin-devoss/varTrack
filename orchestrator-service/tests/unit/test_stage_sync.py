@@ -92,6 +92,19 @@ class TestRunStageSync(unittest.TestCase):
         self.assertEqual(results[0].status, "ok")
         self.assertEqual(results[0].file_path, "cfg.yaml")
 
+    def test_a_file_the_sink_holds_back_waits_and_is_not_remembered_as_written(self):
+        sink = MagicMock()
+        sink.write.return_value = {"written": 0, "waiting": "waiting for staging: migration 0001_init is not applied there yet"}
+        with patch("app.pipeline.stage_sync._record_written") as record:
+            results, _ = self._run(_etl(_file("db.yaml")), sink)
+        self.assertEqual((results[0].status, results[0].written), ("skipped", 0))
+        self.assertEqual(results[0].waiting, "waiting for staging: migration 0001_init is not applied there yet")
+        self.assertEqual(results[0].sync_note, results[0].waiting)
+        record.assert_called_once()
+        self.assertEqual(record.call_args.args[0], [])          # no file of it is a written one
+        from app.pipeline.stage_sync import sync_result_to_dict
+        self.assertEqual(sync_result_to_dict(results[0])["waiting"], results[0].waiting)
+
     def test_the_sink_is_told_the_tenant(self):
         _, sink = self._run(_etl(_file("cfg.yaml")))
         self.assertEqual(sink.write.call_args.kwargs["tenant_id"], "acme")

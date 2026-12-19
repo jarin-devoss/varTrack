@@ -50,6 +50,7 @@ Every option a rule can have, and where it may be set. A rule is built from up t
 | [`s3_tag_keys`](#s3_tag_keys) | list | yes | yes | — | the upper layer replaces it |
 | [`xml_root_tag`](#xml_root_tag) | string | yes | yes | — | the upper layer replaces it |
 | [`adopt`](#adopt) | object | yes | — | — | only `config.cue` sets it |
+| [`after`](#after) | object (string → string) | yes | — | — | only `config.cue` sets it |
 
 ## `platform`
 
@@ -467,5 +468,15 @@ SQL schema rules: the databases a rule takes over instead of building, by enviro
 | | |
 |---|---|
 | Type | object |
+| Set in | `config.cue` |
+| Across layers | only `config.cue` sets it |
+
+## `after`
+
+Database rules (SQL and MongoDB schema): an environment that waits for another, by environment, like file_path_map. {production: "staging"} makes a sync of production wait until staging's history holds what it would apply, with the same sha256. The value is an environment of this rule, or of the one other rule of the tenant that reads the same repository and file_name (staging on another server). A sync that waits changes nothing and ends with a "waiting" note; it follows when staging has synced. Only config.cue sets it: a repository cannot skip staging.
+
+| | |
+|---|---|
+| Type | object (string → string) |
 | Set in | `config.cue` |
 | Across layers | only `config.cue` sets it |

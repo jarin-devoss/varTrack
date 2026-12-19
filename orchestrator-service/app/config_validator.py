@@ -157,6 +157,7 @@ def _bundle(data: Any, name: str, tenant_id: str, result: Result) -> None:
             # What config.cue and this bundle.json make of the rule names no environments: it is refused when loaded.
             result.errors.append(f"{where} would be refused and not loaded: {why}")
         _prune_without_effect(layered, datasource, where, result)
+        _after_without_poll(layered, where, result)
         _file_format_against_name(layered, datasource, where, result)
 
 
@@ -259,6 +260,15 @@ def _prune_without_effect(rule: dict, datasource: str, where: str, result: Resul
     if not cls.prunes_keys(settings, rule) and not cls.prunes_files(settings, rule):
         result.warnings.append(f"{where}: prune has no effect on {datasource} — it replaces the whole "
                                f"{cls.object_name} on every write, so no stale key is left")
+
+
+def _after_without_poll(rule: dict, where: str, result: Result) -> None:
+    """An environment that waits for another is released by the Git poll: with the poll off it waits until a new push."""
+    from app.config import settings
+
+    if rule.get("after") and not settings.GIT_POLL_INTERVAL_SECONDS:
+        result.warnings.append(f"{where}: after makes an environment wait, and the Git poll that syncs it when the other "
+                               f"has synced is off (GIT_POLL_INTERVAL=0): it waits until the next push")
 
 
 def _current(options: dict, where: str, result: Result) -> dict:

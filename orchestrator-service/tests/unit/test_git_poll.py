@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -379,3 +380,39 @@ def test_a_stopped_scheduler_takes_its_heartbeat_back(redis):
 
     _beat_until(StopAfterOneBeat(), "one")
     assert HEARTBEAT_PREFIX + "one" not in redis.values
+
+
+# ── A head that waits for another environment (rule.after) ───────────────────────────────────────────────────
+
+def test_a_waiting_head_is_held_for_an_hour_and_then_tried_again():
+    record = {"sha": "a" * 40, "outcome": push_attempts.WAITING, "at": 1000.0, "version": ""}
+    assert push_attempts.held(record, sha="a" * 40, version="", now=1000.0 + 3599, queued_for=900)
+    assert not push_attempts.held(record, sha="a" * 40, version="", now=1000.0 + 3601, queued_for=900)
+    assert not push_attempts.held(record, sha="b" * 40, version="", now=1001.0, queued_for=900)    # a new commit
+
+
+def test_what_waits_is_released_when_the_environment_it_waits_for_syncs():
+    redis = FakeRedis()
+    for datasource, outcome in (("sql-prod", push_attempts.WAITING), ("sql-other", push_attempts.WAITING),
+                                ("sql-done", push_attempts.DONE)):
+        push_attempts.note(tenant="acme", datasource=datasource, repo_url="https://git/acme/db", branch="main",
+                           sha="a" * 40, outcome=outcome, client=redis)
+    assert push_attempts.release(tenant="acme", datasources=["sql-prod", "sql-done"], client=redis) == 1
+    def kept(ds):
+        return push_attempts.read(tenant="acme", datasource=ds, repo_url="https://git/acme/db", branch="main",
+                                  client=redis)["outcome"]
+    assert (kept("sql-prod"), kept("sql-other"), kept("sql-done")) == (
+        push_attempts.RETRY, push_attempts.WAITING, push_attempts.DONE)
+    assert not push_attempts.held(push_attempts.read(tenant="acme", datasource="sql-prod",
+                                                     repo_url="https://git/acme/db", branch="main", client=redis),
+                                  sha="a" * 40, version="", now=time.time(), queued_for=900)
+
+
+def test_the_rules_that_wait_for_an_environment_are_the_ones_released(monkeypatch):
+    redis = FakeRedis()
+    push_attempts.note(tenant="acme", datasource="sql-prod", repo_url="https://git/acme/db", branch="main",
+                       sha="a" * 40, outcome=push_attempts.WAITING, client=redis)
+    monkeypatch.setattr("app.pipeline.schema_utils.rules_from_bundle_all", lambda tenant: [
+        {"datasource": "sql-prod", "after": {"production": "staging"}}, {"datasource": "sql-stage"}])
+    assert push_attempts.release_after(tenant="acme", synced={"qa"}, client=redis) == 0
+    assert push_attempts.release_after(tenant="acme", synced={"staging"}, client=redis) == 1

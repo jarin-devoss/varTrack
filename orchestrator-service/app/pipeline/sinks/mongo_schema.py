@@ -52,6 +52,7 @@ from app.tasks.payload import extract_prune_config
 logger = logging.getLogger(__name__)
 
 HISTORY = "_vartrack_migrations"
+DEFAULT_LARGE_COLLECTION_DOCUMENTS = 100_000
 STRATEGY = "STRATEGY_SCHEMA"
 
 _SYSTEM_DATABASES = ("admin", "config", "local")
@@ -345,6 +346,7 @@ class _Plan:
     problems: list[str] = field(default_factory=list)         # why nothing may run
     reports: list[str] = field(default_factory=list)          # said, and left alone
     unchanged: int = 0
+    weigh: list[tuple[str, str, str]] = field(default_factory=list)   # (collection, the step, what it does to it)
 
     def described(self) -> list[str]:
         return ([s.what for s in self.structure]
@@ -366,6 +368,7 @@ class MongoSchemaSink(BaseSink):
         self._tenant_id = tenant_id
         self._client    = mongo_client(settings)
         self._can_transact: Optional[bool] = None
+        self._others: list[Any] = []                 # the sinks of other rules this one read, to close
         self._converted: dict[str, dict] = {}        # {schema path: the $jsonSchema it converts to}
         # What this sync did to a file's structure, to take back if a later file fails: {(env, file): ...}.
         self._undo: dict[tuple[str, str], list[_Step]] = {}
@@ -429,7 +432,28 @@ class MongoSchemaSink(BaseSink):
         for name, wanted in collections.items():
             self._plan_collection(db, name, wanted, states.get(name), prune, plan)
         self._plan_migrations(db, migrations, file_path, plan)
+        for migration in plan.migrations:
+            plan.weigh.append((migration.collection, f"migration {migration.id}",
+                               "one updateMany over every document that matches, within 240 s"))
+        plan.reports.extend(self._size_warnings(db, plan))
         return plan
+
+    def _size_warnings(self, db: Any, plan: _Plan) -> list[str]:
+        """What a step does to a collection that holds many documents here. Only said, never a stop."""
+        settings = self._settings
+        threshold = int(settings.get("large_collection_documents") or DEFAULT_LARGE_COLLECTION_DOCUMENTS)
+        sizes: dict[str, Optional[int]] = {}
+        said = []
+        for collection, step, what in plan.weigh:
+            if collection not in sizes:
+                try:
+                    sizes[collection] = db[collection].estimated_document_count()
+                except Exception:
+                    sizes[collection] = None             # a warning is never a reason to fail
+            total = sizes[collection]
+            if total is not None and total >= threshold:
+                said.append(f"{step}: {what}: {collection} has about {_about(total)} documents here")
+        return said
 
     def _plan_collection(self, db: Any, name: str, wanted: Collection_, live_state: Optional[tuple[dict, str]],
                          prune: Any, plan: _Plan) -> None:
@@ -470,6 +494,9 @@ class MongoSchemaSink(BaseSink):
                     continue
                 plan.structure.append(_Step(f"create index {what}", partial(_create, collection, index, spec),
                                             partial(collection.drop_index, index)))
+                if getattr(spec, "unique", False) and exists:
+                    plan.weigh.append((name, f"create index {what}",
+                                       "it is unique, and fails part way if the documents there repeat a value"))
                 continue
             different = spec.differs_from(_live_index(live[index]))
             if not different:
@@ -480,6 +507,9 @@ class MongoSchemaSink(BaseSink):
                     f"so it needs force: true on the index")
             else:
                 plan.structure.append(self._rebuild(collection, index, spec, live[index], what))
+                plan.weigh.append((name, f"rebuild index {what} (force)",
+                                   "the index is dropped first, so queries that used it scan the collection until the "
+                                   "new one is built"))
 
         for index in sorted(set(live) - set(wanted.indexes)):
             what = f"{name}.{index}"
@@ -545,11 +575,47 @@ class MongoSchemaSink(BaseSink):
             if record.get("file") == file_path and name not in here:
                 plan.reports.append(f"migration {name} was removed from Git, and stays applied")
 
+    def _waiting(self, plan: _Plan, env: str) -> str:
+        """Why this sync holds back: a data migration it would run that the environment named by the rule's `after` has
+        not applied yet, or has with other text. Indexes and validators are state, so they are not waited for. "" when
+        nothing holds it."""
+        after = (self._rule.get("after") or {}).get(env)
+        if not after or not plan.migrations:
+            return ""
+        from app.pipeline import schema_rules
+        from app.pipeline.sinks import create_sink
+
+        try:
+            other_rule = schema_rules.waited_for(self._rule, self._tenant_id, after)
+        except ValueError as exc:
+            raise SchemaSyncError(str(exc)) from exc
+        if other_rule is None:
+            theirs = self._database(after)
+        else:
+            other = create_sink(datasource=other_rule["datasource"], rule_config=other_rule, tenant_id=self._tenant_id)
+            if not isinstance(other, MongoSchemaSink):
+                raise SchemaSyncError(f"after names {after}, which is not a MongoDB database")
+            self._others.append(other)
+            theirs = other._database(after)
+        records = {r["_id"]: r for r in theirs[HISTORY].find({})}
+        lacks = []
+        for migration in plan.migrations:
+            held = records.get(migration.id)
+            if held is None or held.get("state") != "applied":
+                lacks.append(f"migration {migration.id} is not applied there yet")
+            elif held.get("sha256") != migration.sha256:
+                lacks.append(f"migration {migration.id} is not the same there")
+        if not lacks:
+            return ""
+        more = f" and {len(lacks) - 3} more" if len(lacks) > 3 else ""
+        return f"waiting for {after}: {'; '.join(lacks[:3])}{more}"
+
     def plan(self, data: Any, env: str, file_path: str) -> dict[str, Any]:
         """What a sync of the file would do, with nothing changed: the dry run."""
         planned = self._build(self._database(env), data, file_path)
-        return {"plan": planned.described(), "problems": planned.problems, "reports": planned.reports,
-                "unchanged": planned.unchanged}
+        waiting = self._waiting(planned, env) if not planned.problems else ""
+        return {"plan": planned.described() + ([waiting] if waiting else []), "problems": planned.problems,
+                "reports": planned.reports, "unchanged": planned.unchanged, **({"waiting": waiting} if waiting else {})}
 
     # ── Sync ─────────────────────────────────────────────────────────────────
 
@@ -560,6 +626,10 @@ class MongoSchemaSink(BaseSink):
         plan = self._build(db, data, file_path)
         if plan.problems:
             raise SchemaSyncError("; ".join(plan.problems))
+        waiting = self._waiting(plan, env)
+        if waiting:
+            return {"written": 0, "unchanged": plan.unchanged, "strategy": STRATEGY, "waiting": waiting,
+                    "note": "; ".join([waiting, *plan.reports])}
 
         done: list[_Step] = []
         ran: list[str] = []
@@ -723,6 +793,8 @@ class MongoSchemaSink(BaseSink):
         return {"collections": collections, "migrations": migrations}
 
     def close(self) -> None:
+        for other in self._others:
+            other.close()
         try:
             self._client.close()
         except Exception:

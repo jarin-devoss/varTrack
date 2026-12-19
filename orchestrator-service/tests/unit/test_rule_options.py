@@ -33,7 +33,7 @@ def test_the_options_are_the_ones_a_config_file_can_set():
 def test_what_merges_what_only_config_cue_sets_and_what_a_repo_may_set():
     assert set(rule_options.MERGEABLE) == {"branch_map", "file_path_map", "variables_map", "prune"}
     assert rule_options.ADMIN_ONLY == {
-        "repositories", "exclude_repositories", "overrides", "secret_manager", "self_heal", "adopt", "force", "tenants"}
+        "repositories", "exclude_repositories", "overrides", "secret_manager", "self_heal", "adopt", "after", "force", "tenants"}
     assert rule_options.REPO_OVERRIDABLE == {
         "branch_map", "branch_as_env", "pr_as_env", "tag_as_env", "file_name", "file_path_map",
         "prune", "root_key", "schema_shape", "strict_validation", "sync_mode", "variables_map"}

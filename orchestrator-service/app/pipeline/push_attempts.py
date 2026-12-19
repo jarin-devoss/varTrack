@@ -12,6 +12,7 @@ says here which commit it ran and how it ended. A new commit is always a new att
     done    it did all it had to
     failed  the commit is what is wrong: a file that does not parse or fails its schema, a sink that refuses it
     retry   something passing: a source, a secret, a lock or a sink that could not be reached, a slot that never came
+    waiting a database environment that waits for another (rule.after): held until that one syncs, or for an hour
 
 A failure is held only under the rule and schemas it happened with: a change to either is a reason to try again.
 """
@@ -27,7 +28,8 @@ logger = logging.getLogger(__name__)
 PREFIX = "vt:last-attempt:"
 TTL_SECONDS = 90 * 24 * 3600
 
-QUEUED, DONE, FAILED, RETRY = "queued", "done", "failed", "retry"
+QUEUED, DONE, FAILED, RETRY, WAITING = "queued", "done", "failed", "retry", "waiting"
+WAITING_FOR_SECONDS = 3600.0       # a waiting head is tried again after this, whatever released it
 
 
 # Parts of an exception's class name (its own or a base's) that say the far end was not reached, as the drivers name
@@ -109,7 +111,42 @@ def held(record: dict | None, *, sha: str, version: str, now: float, queued_for:
         return record.get("version", "") == version
     if outcome == QUEUED:
         return now - float(record.get("at", 0)) < queued_for
+    if outcome == WAITING:
+        return now - float(record.get("at", 0)) < WAITING_FOR_SECONDS
     return False
+
+
+def release(*, tenant: str, datasources: list[str], client: Any = None) -> int:
+    """An environment synced: the heads of these datasources that were waiting are tried again at the next poll pass.
+    Returns how many were released."""
+    released = 0
+    try:
+        redis = client if client is not None else _client()
+        for datasource in datasources:
+            for key in redis.scan_iter(match=f"{PREFIX}{tenant}:{datasource}:*"):
+                raw = redis.get(key)
+                record = json.loads(raw) if raw else None
+                if isinstance(record, dict) and record.get("outcome") == WAITING:
+                    redis.set(key, json.dumps({**record, "outcome": RETRY}), ex=TTL_SECONDS)
+                    released += 1
+    except Exception as exc:
+        logger.debug("push attempts: the waiting heads of %s could not be released (%s)", datasources, exc)
+    return released
+
+
+def release_after(*, tenant: str, synced: set[str], client: Any = None) -> int:
+    """The environments *synced* are in the databases now: the heads of the rules that wait for one of them (`after`)
+    are tried at the next poll pass."""
+    if not synced:
+        return 0
+    try:
+        from app.pipeline.schema_utils import rules_from_bundle_all
+        waiting = sorted({str(r.get("datasource")) for r in rules_from_bundle_all(tenant)
+                          if synced & {str(v) for v in (r.get("after") or {}).values()}})
+    except Exception as exc:
+        logger.debug("push attempts: the rules that wait could not be listed (%s)", exc)
+        return 0
+    return release(tenant=tenant, datasources=waiting, client=client) if waiting else 0
 
 
 def noter(*, ctx: Any, trigger: str, dry_run: bool, tenant: str, datasource: str,
