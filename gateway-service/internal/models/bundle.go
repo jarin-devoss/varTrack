@@ -11,6 +11,8 @@ import (
 	"gateway-service/internal/driver"
 	"gateway-service/internal/secrets"
 
+	libbundle "vartrack/libs/bundle"
+
 	pb "vartrack/libs/gen/vartrack/v1/models"
 )
 
@@ -52,10 +54,10 @@ func (s *Bundle) GetSchemaRegistry() *pb.SchemaRegistry {
 	return s.bundle.GetSchemaRegistry()
 }
 
-// FindRule returns the rule matching the given platform and datasource.
+// FindRule returns the rule matching the given platform and rule name (its datasource, when the rule has no name).
 func (s *Bundle) FindRule(platformName, datasourceName string) *pb.Rule {
 	for _, r := range s.bundle.Rules {
-		if r.Platform == platformName && r.Datasource == datasourceName {
+		if r.Platform == platformName && libbundle.RuleName(r) == datasourceName {
 			return r
 		}
 	}
@@ -245,12 +247,12 @@ func (s *Bundle) Tenants() []*pb.Tenant {
 	return s.bundle.GetTenants()
 }
 
-// RulesForDatasource returns every rule that writes to the datasource, one
-// per platform: a rule is identified by its platform and datasource.
+// RulesForDatasource returns every rule of that name, one per platform: a rule is identified by its platform and
+// its name, which is its datasource unless the rule has one of its own.
 func (s *Bundle) RulesForDatasource(datasourceName string) []*pb.Rule {
 	var rules []*pb.Rule
 	for _, r := range s.bundle.Rules {
-		if r.Datasource == datasourceName {
+		if libbundle.RuleName(r) == datasourceName {
 			rules = append(rules, r)
 		}
 	}
