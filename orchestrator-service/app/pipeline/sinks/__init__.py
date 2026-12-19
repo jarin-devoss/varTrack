@@ -23,6 +23,7 @@ from app.pipeline.sinks.git          import GitSink          # noqa: F401
 from app.pipeline.sinks.oci          import OciSink          # noqa: F401
 from app.pipeline.sinks.mongo_schema import MongoSchemaSink, STRATEGY  # noqa: F401
 from app.pipeline.sinks.sql          import SqlSink          # noqa: F401
+from app.pipeline.sinks.sql_schema   import SqlSchemaSink    # noqa: F401
 
 # ── Sink registry: datasource name → sink class ───────────────────────────────
 
@@ -66,7 +67,7 @@ def create_sink(datasource: str, rule_config: dict, tenant_id: str) -> BaseSink:
         "zookeeper"    → ZookeeperSink
         "git"          → GitSink
         "oci"          → OciSink
-        "sql"          → SqlSink
+        "sql"          → SqlSink (SqlSchemaSink for STRATEGY_SCHEMA)
 
     Parameters
     ----------
@@ -99,4 +100,6 @@ def create_sink(datasource: str, rule_config: dict, tenant_id: str) -> BaseSink:
     # STRATEGY_SCHEMA is not another way of writing values: it is a sink of its own.
     if cls is MongoSink and settings.get("update_strategy") == STRATEGY:
         cls = MongoSchemaSink
+    if cls is SqlSink and settings.get("update_strategy") == STRATEGY:
+        cls = SqlSchemaSink
     return cls(settings=settings, rule_config=rule_config, tenant_id=tenant_id)

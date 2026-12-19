@@ -1,25 +1,18 @@
 """
 tests/integration/test_sql_sink_databases.py
 
-The SQL sink against real Postgres and MySQL: their locks, time limits, transactions and schema statements, which
-the unit tests (tests/unit/test_sql_sink.py) only model, and a worker killed in the middle of a migration.
+The SQL sink that stores config values (a row for each key, or for each file), against real Postgres and MySQL: the
+statements the unit tests (tests/unit/test_sql_sink.py) only record, one transaction for an environment, the rows a
+write leaves alone, and the signal a change sends.
 
 Skipped unless VARTRACK_TEST_POSTGRES or VARTRACK_TEST_MYSQL names a server to use, as a user who may create
-databases (a throwaway server: databases named vt_test_* are created and dropped):
-
-    docker run --rm -d -p 25432:5432 -e POSTGRES_USER=vt -e POSTGRES_PASSWORD=vt-pass postgres:17
-    docker run --rm -d -p 23306:3306 -e MYSQL_ROOT_PASSWORD=vt-pass mysql:8
-    VARTRACK_TEST_POSTGRES=postgres://vt:vt-pass@127.0.0.1:25432/vt \
-    VARTRACK_TEST_MYSQL=mysql://root:vt-pass@127.0.0.1:23306/mysql \
-        python -m pytest tests/integration/test_sql_sink_databases.py
+databases (a throwaway server: databases named vt_test_* are created and dropped), as for the structure sink in
+tests/integration/test_sql_schema_sink_databases.py.
 """
 from __future__ import annotations
 
 import json
 import os
-import subprocess
-import sys
-import textwrap
 import threading
 import time
 import uuid
@@ -27,13 +20,16 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from app.pipeline import push_attempts, transformer
+from app.pipeline import transformer
 from app.pipeline.sinks.settings import Settings
-from app.pipeline.sinks.sql import SqlBusy, SqlSink, SqlSyncError
+from app.pipeline.sinks.sql import SqlSink, row_id
+from app.pipeline.sinks.sql_schema import SqlSyncError
+from app.utils.enums.sync_mode import SyncMode
 
 SERVERS = {"postgres": os.environ.get("VARTRACK_TEST_POSTGRES", ""),
            "mysql": os.environ.get("VARTRACK_TEST_MYSQL", "")}
-FILE = "db/schema.yaml"
+FILE = "config/production.yaml"
+ENV = "production"
 
 
 class Server:
@@ -43,9 +39,8 @@ class Server:
         self.engine = engine
         parts = urlsplit(url)
         self.login = {"host": parts.hostname, "port": parts.port, "user": parts.username, "password": parts.password}
-        self.admin_database = parts.path.lstrip("/")
         self.name = f"vt_test_{uuid.uuid4().hex[:8]}"
-        self.admin = self.connect(self.admin_database)
+        self.admin = self.connect(parts.path.lstrip("/"))
         self.query(f"CREATE DATABASE {self.name}", on=self.admin)
         self.conn = self.connect(self.name)
 
@@ -61,28 +56,30 @@ class Server:
             cursor.execute(sql, args)
             return list(cursor.fetchall()) if cursor.description else []
 
-    def tables(self) -> set[str]:
-        schema = "'public'" if self.engine == "postgres" else f"'{self.name}'"
-        return {r[0] for r in self.query(
-            f"SELECT table_name FROM information_schema.tables WHERE table_schema = {schema}")}
+    def q(self, name: str) -> str:
+        return f'"{name}"' if self.engine == "postgres" else f"`{name}`"
 
     def settings(self, **more) -> dict:
         return {"engine": self.engine, "host": self.login["host"], "port": self.login["port"],
                 "database": self.name, "username": self.login["user"], "password": self.login["password"], **more}
 
     def sink(self, rule: dict | None = None, **more) -> SqlSink:
-        return SqlSink(settings=Settings.of("sql", **self.settings(**more)),
-                       rule_config={"platform": "gh", "datasource": "sql", **(rule or {})})
+        return SqlSink(settings=Settings.of("sql", **self.settings(**more)), tenant_id="acme",
+                       rule_config={"platform": "gh", "datasource": "sql-config", **(rule or {})})
 
-    def running(self, part: str) -> int:
-        """How many sessions of the test's database are running a statement holding *part*."""
-        if self.engine == "postgres":
-            sql = ("SELECT count(*) FROM pg_stat_activity WHERE datname = %s AND state = 'active' "
-                   "AND query LIKE %s AND pid <> pg_backend_pid()")
-        else:
-            sql = ("SELECT count(*) FROM information_schema.processlist WHERE db = %s AND command = 'Query' "
-                   "AND info LIKE %s AND id <> connection_id()")
-        return self.query(sql, (self.name, f"%{part}%"))[0][0]
+    def rows(self, table: str = "vartrack_config", where: str = "") -> dict[str, str]:
+        """{key: value} of the table's key rows, read by the test's own connection."""
+        found = self.query(f"SELECT {self.q('key')}, {self.q('value')} FROM {self.q(table)} "
+                           f"WHERE {self.q('key')} IS NOT NULL {where}")
+        return {k: v for k, v in found}
+
+    def count(self, table: str = "vartrack_config") -> int:
+        return self.query(f"SELECT count(*) FROM {self.q(table)}")[0][0]
+
+    def stamps(self, table: str = "vartrack_config") -> dict[str, tuple]:
+        found = self.query(f"SELECT {self.q('key')}, {self.q('_vt_commit')}, {self.q('_vt_updated_at')} "
+                           f"FROM {self.q(table)} WHERE {self.q('key')} IS NOT NULL")
+        return {k: (c, u) for k, c, u in found}
 
     def close(self) -> None:
         self.conn.close()
@@ -101,631 +98,415 @@ def server(request):
     made.close()
 
 
-def _sync(sink: SqlSink, migrations: dict, commit: str = "a" * 40, definitions: dict | None = None) -> dict:
-    data = {"migrations": migrations, **({"definitions": definitions} if definitions else {})}
+def _write(sink: SqlSink, data: dict, *, env: str = ENV, file_path: str = FILE, commit: str = "a" * 40,
+           mode=SyncMode.GIT_SMART_REPAIR, source_text: str = "", commit_it: bool = True) -> dict:
+    out = sink.write(flat_data=transformer._flatten(data), data=data, sync_mode=mode, datasource="sql-config",
+                     env=env, repo="acme/shop", branch="main", commit_sha=commit, file_path=file_path,
+                     tenant_id="acme", source_text=source_text)
+    if commit_it:
+        out["commit"] = sink.commit(env)
+    return out
+
+
+def _sync(server: Server, data: dict, rule: dict | None = None, **more):
+    """One sync of one file, by a sink of its own."""
+    sink = server.sink(rule, **{k: v for k, v in more.items() if k in ("update_strategy", "table", "notify_channel")})
     try:
-        return sink.write(flat_data=transformer._flatten(data), data=data, sync_mode=None, datasource="sql",
-                          env="production", repo="acme/shop", branch="main", commit_sha=commit, file_path=FILE)
+        return _write(sink, data, **{k: v for k, v in more.items() if k not in ("update_strategy", "table",
+                                                                             "notify_channel")})
     finally:
         sink.close()
 
 
-USERS = {"sql": "CREATE TABLE users (id int PRIMARY KEY, email varchar(255) NOT NULL)"}
-PHONE = {"sql": "ALTER TABLE users ADD COLUMN phone varchar(32)"}
+CONFIG = {"database": {"host": "db.internal", "port": 5432}, "cache": {"ttl": 300}}
 
 
-def test_migrations_run_once_and_read_back_as_the_file(server):
-    migrations = {"0001_init": USERS, "0002_phone": PHONE}
-    assert _sync(server.sink(), {"0001_init": USERS})["written"] == 1
-    assert _sync(server.sink(), migrations)["note"] == "applied migration 0002_phone"
-    again = _sync(server.sink(), migrations)
-    assert (again["written"], again["unchanged"], again["note"]) == (0, 2, "")
-    assert server.tables() == {"users", "vartrack_schema_history"}
-
-    flat = transformer._flatten({"migrations": migrations})
-    sink = server.sink()
-    assert sink.read_values(flat, "sql", "production") == flat
-    assert sink.plan({"migrations": {**migrations, "0003_new": {"sql": "SELECT 1"}}}, "production", FILE)["plan"] == [
-        "apply migration 0003_new"]
-    sink.close()
+def test_a_sync_makes_the_table_and_writes_a_row_for_each_key(server):
+    out = _sync(server, CONFIG)
+    assert out["written"] == 3 and out["unchanged"] == 0 and out["strategy"] == "STRATEGY_KEY_VALUE"
+    assert server.rows() == {"database.host": "db.internal", "database.port": "5432", "cache.ttl": "300"}
+    stamp = server.query(f"SELECT {server.q('_vt_tenant')}, {server.q('_vt_datasource')}, {server.q('_vt_env')}, "
+                         f"{server.q('_vt_managed_by')}, {server.q('_vt_repo')}, {server.q('_vt_branch')}, "
+                         f"{server.q('_vt_commit')}, {server.q('_vt_file')} FROM {server.q('vartrack_config')} LIMIT 1")
+    assert stamp == [("acme", "sql-config", ENV, "vartrack", "acme/shop", "main", "a" * 12, FILE)]
 
 
-def test_an_edited_migration_is_refused_and_a_removed_one_reported(server):
-    _sync(server.sink(), {"0001_init": USERS, "0002_phone": PHONE})
-    with pytest.raises(SqlSyncError, match="0002_phone was edited"):
-        _sync(server.sink(), {"0001_init": USERS, "0002_phone": {"sql": PHONE["sql"] + "0"}, "0003_t": {
-            "sql": "CREATE TABLE never (i int)"}})
-    assert "never" not in server.tables()
-    assert _sync(server.sink(), {"0001_init": USERS})["note"] == (
-        "migration 0002_phone was removed from Git, and stays applied")
+def test_the_row_is_found_by_the_sha256_of_its_identity(server):
+    _sync(server, {"a": {"b": "1"}})
+    found = server.query(f"SELECT {server.q('_vt_id')} FROM {server.q('vartrack_config')}")
+    assert found == [(row_id("acme", "sql-config", ENV, "key", "a.b"),)]
 
 
-def test_a_failed_migration_stops_the_file_and_the_earlier_ones_stay(server):
-    broken = {"0001_init": USERS, "0002_broken": {"sql": "ALTER TABLE nobody ADD COLUMN x int"},
-              "0003_after": {"sql": "CREATE TABLE after_it (i int)"}}
-    with pytest.raises(SqlSyncError, match="applied 1 of 3, failed at 0002_broken") as failure:
-        _sync(server.sink(), broken)
-    assert push_attempts.is_passing(failure.value) is False
-    assert server.tables() == {"users", "vartrack_schema_history"}
-    assert server.query("SELECT count(*) FROM vartrack_schema_history WHERE id = '0002_broken'")[0][0] == 0
+def test_a_second_sync_of_the_same_file_writes_nothing_and_moves_no_stamp(server):
+    _sync(server, CONFIG)
+    before = server.stamps()
+    time.sleep(0.05)
+    out = _sync(server, CONFIG, commit="b" * 40)
+    assert (out["written"], out["unchanged"], out["commit"]) == (0, 3, None)
+    assert server.stamps() == before                 # not even _vt_commit moved
 
 
-def test_a_change_of_data_is_undone_with_the_failure_that_follows_it(server):
-    _sync(server.sink(), {"0001_init": USERS})
+def test_a_changed_value_is_the_only_row_written(server):
+    _sync(server, CONFIG)
+    before = server.stamps()
+    out = _sync(server, {"database": {"host": "db2.internal", "port": 5432}, "cache": {"ttl": 300}}, commit="b" * 40)
+    assert (out["written"], out["unchanged"]) == (1, 2)
+    after = server.stamps()
+    assert server.rows()["database.host"] == "db2.internal"
+    assert after["database.host"][0] == "b" * 12 and after["database.port"] == before["database.port"]
+
+
+def test_a_value_changed_by_hand_is_put_back(server):
+    _sync(server, CONFIG)
+    server.query(f"UPDATE {server.q('vartrack_config')} SET {server.q('value')} = 'tampered' "
+                 f"WHERE {server.q('key')} = 'cache.ttl'")
+    out = _sync(server, CONFIG, commit="b" * 40)
+    assert (out["written"], out["unchanged"]) == (1, 2)
+    assert server.rows()["cache.ttl"] == "300"
+
+
+def test_an_explicit_upsert_all_writes_every_row(server):
+    _sync(server, CONFIG)
+    out = _sync(server, CONFIG, commit="b" * 40, mode=SyncMode.GIT_UPSERT_ALL)
+    assert out["written"] == 3
+    assert {c for c, _ in server.stamps().values()} == {"b" * 12}
+
+
+def test_an_update_trigger_fires_only_for_a_row_that_changed(server):
+    _sync(server, CONFIG)
     if server.engine == "postgres":
-        migration = {"sql": "INSERT INTO users VALUES (1, 'a'); INSERT INTO users VALUES (1, 'b')"}
+        server.query("CREATE TABLE touched (k text)")
+        server.query("CREATE FUNCTION touch() RETURNS trigger LANGUAGE plpgsql AS "
+                     "$$ BEGIN INSERT INTO touched VALUES (NEW.key); RETURN NEW; END $$")
+        server.query('CREATE TRIGGER t AFTER UPDATE ON "vartrack_config" FOR EACH ROW EXECUTE FUNCTION touch()')
     else:
-        migration = {"sql": "INSERT INTO users VALUES (1, 'a'), (1, 'b')"}
-    with pytest.raises(SqlSyncError):
-        _sync(server.sink(), {"0001_init": USERS, "0002_data": migration})
-    assert server.query("SELECT count(*) FROM users")[0][0] == 0
+        server.query("CREATE TABLE touched (k text)")
+        server.query("CREATE TRIGGER t AFTER UPDATE ON `vartrack_config` FOR EACH ROW INSERT INTO touched VALUES (NEW.`key`)")
+    _sync(server, CONFIG, commit="b" * 40)
+    assert server.query("SELECT count(*) FROM touched")[0][0] == 0
+    _sync(server, {**CONFIG, "cache": {"ttl": 301}}, commit="c" * 40)
+    assert server.query("SELECT k FROM touched") == [("cache.ttl",)]
 
 
-def test_a_statement_postgres_refuses_in_a_transaction_runs_outside_one(server):
-    if server.engine != "postgres":
-        pytest.skip("Postgres only")
-    index = {"sql": "CREATE INDEX CONCURRENTLY users_email ON users (email)"}
-    with pytest.raises(SqlSyncError, match="cannot run inside a transaction block"):
-        _sync(server.sink(), {"0001_init": USERS, "0002_index": index})
-    assert _sync(server.sink(), {"0001_init": USERS, "0002_index": {**index, "transaction": False}})["written"] == 1
+def test_values_are_data_never_statements(server):
+    nasty = "'; DROP TABLE vartrack_config; --"
+    _sync(server, {"x": {"note": nasty, "quote": 'say "hi"', "pct": "100%", "back": "a\\b"}})
+    assert server.rows() == {"x.note": nasty, "x.quote": 'say "hi"', "x.pct": "100%", "x.back": "a\\b"}
 
 
-def test_two_syncs_of_one_database_do_not_run_together(server):
-    holder = server.connect(server.name)
-    if server.engine == "postgres":
-        import hashlib
-        key = int.from_bytes(hashlib.sha256(b"vartrack:vartrack_schema_history").digest()[:8], "big", signed=True)
-        server.query("SELECT pg_advisory_lock(%s)", (key,), on=holder)
-    else:
-        server.query("SELECT GET_LOCK(%s, 1)", (f"vartrack:{server.name}.vartrack_schema_history",), on=holder)
-    with pytest.raises(SqlBusy) as failure:
-        _sync(server.sink(lock_timeout=1), {"0001_init": USERS})
-    assert push_attempts.is_passing(failure.value) is True
-    holder.close()                                   # a session that ends frees its lock
-    assert _sync(server.sink(lock_timeout=10), {"0001_init": USERS})["written"] == 1
+def test_a_key_called_key_or_value_is_no_trouble(server):
+    _sync(server, {"key": "k", "value": "v", "select": {"from": "where"}})
+    assert server.rows() == {"key": "k", "value": "v", "select.from": "where"}
 
 
-def test_a_sync_of_one_database_does_not_wait_for_another_on_the_same_server(server):
-    """MySQL's named locks are the server's, not a database's: the name has to say which database."""
-    other = Server(server.engine, SERVERS[server.engine])
-    slow = "SELECT pg_sleep(8)" if server.engine == "postgres" else "SELECT SLEEP(8)"
-    first = threading.Thread(target=_sync, args=(server.sink(), {"0001_slow": {"sql": slow}}))
-    first.start()
+def test_unicode_survives(server):
+    _sync(server, {"greeting": "שלום \U0001F600"})
+    assert server.rows() == {"greeting": "שלום \U0001F600"}
+
+
+def test_a_key_given_as_flat_is_stored_flat_and_read_back_as_git_has_it(server):
+    _sync(server, CONFIG, rule={"key_format": "flat"})
+    assert set(server.rows()) == {"database_host", "database_port", "cache_ttl"}
+    sink = server.sink({"key_format": "flat"})
     try:
-        deadline = time.monotonic() + 30
-        while not server.running("leep(8"):
-            assert time.monotonic() < deadline, "the slow migration never started"
-            time.sleep(0.1)
-        assert _sync(other.sink(lock_timeout=1), {"0001_init": USERS})["written"] == 1
-    finally:
-        first.join()
-        other.close()
-
-
-def test_a_migration_that_runs_too_long_is_stopped_and_not_tried_again(server):
-    slow = "SELECT pg_sleep(30)" if server.engine == "postgres" else "DO SLEEP(30)"
-    started = time.monotonic()
-    with pytest.raises(SqlSyncError) as failure:
-        _sync(server.sink(statement_timeout=7, lock_timeout=1), {"0001_slow": {"sql": slow}})
-    assert time.monotonic() - started < 20
-    assert push_attempts.is_passing(failure.value) is False
-    time.sleep(1)
-    assert server.running("sleep(30)") == 0          # not left running on the server
-
-
-def test_a_change_made_by_hand_is_reported(server):
-    _sync(server.sink(), {"0001_init": USERS})
-    assert _sync(server.sink(), {"0001_init": USERS})["note"] == ""
-    server.query("ALTER TABLE users ADD COLUMN by_hand int")
-    assert "changed outside varTrack" in _sync(server.sink(), {"0001_init": USERS})["note"]
-    sink = server.sink()
-    assert sink.unmanaged("production") == [("users.by_hand", "column added outside varTrack")]
-    sink.close()
-
-
-ORDERS = {"sql": "CREATE TABLE orders (id int PRIMARY KEY, user_id int NOT NULL, created varchar(32), "
-                 "CONSTRAINT orders_user FOREIGN KEY (user_id) REFERENCES users (id))"}
-ORDERS_INDEX = {"sql": "CREATE INDEX orders_created ON orders (created)", "transaction": False}
-FIRST = {"0001_init": USERS, "0002_orders": ORDERS, "0003_index": ORDERS_INDEX}
-
-
-def _unmanaged(server) -> list:
-    sink = server.sink()
-    try:
-        return sink.unmanaged("production")
+        assert sink.read_values(["database.host", "cache.ttl"], "sql-config", ENV) == {
+            "database.host": "db.internal", "cache.ttl": "300"}
     finally:
         sink.close()
 
 
-def test_a_column_added_by_hand_is_named(server):
-    _sync(server.sink(), FIRST)
-    assert _unmanaged(server) == []
-    server.query("ALTER TABLE users ADD COLUMN nickname varchar(40)")
-    assert _unmanaged(server) == [("users.nickname", "column added outside varTrack")]
+def test_environments_never_share_rows_even_in_one_table(server):
+    _sync(server, {"a": "1"}, env="staging")
+    _sync(server, {"a": "2"}, env="production")
+    found = server.query(f"SELECT {server.q('_vt_env')}, {server.q('value')} FROM {server.q('vartrack_config')} "
+                         f"ORDER BY {server.q('_vt_env')}")
+    assert found == [("production", "2"), ("staging", "1")]
 
 
-def test_an_index_dropped_by_hand_is_named(server):
-    _sync(server.sink(), FIRST)
-    drop = "DROP INDEX orders_created" if server.engine == "postgres" else "DROP INDEX orders_created ON orders"
-    server.query(drop)
-    name = "orders_created" if server.engine == "postgres" else "orders.orders_created"
-    assert _unmanaged(server) == [(name, "index dropped outside varTrack")]
+def test_a_destination_template_names_a_table_for_each_environment(server):
+    rule = {"destination_template": "config_{env}"}
+    _sync(server, {"a": "1"}, rule=rule, env="staging")
+    _sync(server, {"a": "2"}, rule=rule, env="release/1.0")
+    assert server.rows("config_staging") == {"a": "1"}
+    assert server.rows("config_release_1_0") == {"a": "2"}
 
 
-def test_a_column_retyped_by_hand_says_from_what_to_what(server):
-    _sync(server.sink(), FIRST)
-    if server.engine == "postgres":
-        server.query("ALTER TABLE users ALTER COLUMN email TYPE text")
-        said = "column changed outside varTrack: character varying(255) → text"
-    else:
-        server.query("ALTER TABLE users MODIFY email text NOT NULL")
-        said = "column changed outside varTrack: varchar(255) → text"
-    assert _unmanaged(server) == [("users.email", said)]
-
-
-def test_a_constraint_and_a_table_dropped_by_hand_are_named_once_each(server):
-    _sync(server.sink(), FIRST)
-    server.query("ALTER TABLE orders DROP CONSTRAINT orders_user" if server.engine == "postgres"
-                 else "ALTER TABLE orders DROP FOREIGN KEY orders_user")
-    assert _unmanaged(server) == [("orders.orders_user", "constraint dropped outside varTrack")]
-    server.query("DROP TABLE orders")
-    assert _unmanaged(server) == [("orders", "table dropped outside varTrack")]
-
-
-def test_a_view_is_not_part_of_the_shape(server):
-    _sync(server.sink(), FIRST)
-    server.query("CREATE VIEW recent_orders AS SELECT id FROM orders")
-    assert _unmanaged(server) == []
-
-
-def test_an_index_that_is_not_valid_is_named(server):
-    if server.engine != "postgres":
-        pytest.skip("a failed CREATE INDEX CONCURRENTLY is a Postgres thing")
-    _sync(server.sink(), FIRST)
-    server.query("INSERT INTO users (id, email) VALUES (1, 'a@x'), (2, 'a@x')")
-    with pytest.raises(Exception):
-        server.query("CREATE UNIQUE INDEX CONCURRENTLY users_email_once ON users (email)")    # leaves an invalid one
-    assert ("users_email_once", "index is not valid") in _unmanaged(server)
-
-
-def test_a_history_table_an_older_release_made_is_brought_up_to_date_and_its_fingerprint_is_kept_silently(server):
-    _sync(server.sink(), {"0001_init": USERS})
-    server.query("ALTER TABLE vartrack_schema_history DROP COLUMN how")
-    server.query("ALTER TABLE vartrack_schema_history DROP COLUMN seen_sha256")
-    server.query("UPDATE vartrack_schema_history SET sql_text = '' WHERE id = '_fingerprint'")
-    server.query("ALTER TABLE users ADD COLUMN by_hand int")
-    assert _unmanaged(server) == []                          # an old fingerprint has nothing to compare with
-    assert _sync(server.sink(), {"0001_init": USERS})["note"] == ""
-    assert server.query("SELECT how, seen_sha256 FROM vartrack_schema_history WHERE id = '0001_init'") == [("ran", None)]
-    assert server.query("SELECT sql_text FROM vartrack_schema_history WHERE id = '_fingerprint'")[0][0].startswith("{")
-    server.query("ALTER TABLE users ADD COLUMN again int")
-    assert _unmanaged(server) == [("users.again", "column added outside varTrack")]
-
-
-def test_a_database_that_is_not_there_is_something_passing(server):
-    with pytest.raises(ConnectionError) as failure:
-        _sync(SqlSink(settings=Settings.of("sql", **server.settings(port=1, connect_timeout_ms=1000))),
-              {"0001_init": USERS})
-    assert push_attempts.is_passing(failure.value) is True
-    assert server.login["password"] not in str(failure.value)
-
-
-def test_a_worker_killed_in_the_middle_of_a_migration_leaves_it_to_run_once(server):
-    server.query("CREATE TABLE marks (i int)")
-    if server.engine == "postgres":
-        sql = "INSERT INTO marks VALUES (1); SELECT pg_sleep(6)"
-    else:
-        sql = "INSERT INTO marks SELECT 1 FROM (SELECT SLEEP(6)) AS s"
-    migrations = {"0001_mark": {"sql": sql}}
-    worker = textwrap.dedent(f"""
-        from app.pipeline import transformer
-        from app.pipeline.sinks.settings import Settings
-        from app.pipeline.sinks.sql import SqlSink
-
-        data = {{"migrations": {migrations!r}}}
-        sink = SqlSink(settings=Settings.of("sql", **{json.loads(json.dumps(server.settings(schema_fingerprint=False)))!r}))
-        sink.write(flat_data=transformer._flatten(data), data=data, sync_mode=None, datasource="sql",
-                   env="production", repo="acme/shop", branch="main", commit_sha="a" * 40, file_path={FILE!r})
-    """)
-    process = subprocess.Popen([sys.executable, "-c", worker],
-                               env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)})
+def test_a_template_that_is_not_a_table_name_is_refused_and_nothing_is_made(server):
+    sink = server.sink({"destination_template": "x; DROP TABLE y; --{env}"})
     try:
-        deadline = time.monotonic() + 30
-        while not server.running("marks") and process.poll() is None and time.monotonic() < deadline:
-            time.sleep(0.2)
-        assert server.running("marks") == 1, "the migration did not start"
+        with pytest.raises(SqlSyncError, match="not a table name"):
+            _write(sink, {"a": "1"})
     finally:
-        process.kill()
-        process.wait()
-
-    # The task is delivered again. While the killed worker's session still runs, its lock holds this one off.
-    deadline = time.monotonic() + 30
-    while True:
-        try:
-            _sync(server.sink(lock_timeout=1, schema_fingerprint=False), migrations)
-            break
-        except SqlBusy:
-            assert time.monotonic() < deadline
-    assert _sync(server.sink(schema_fingerprint=False), migrations)["written"] == 0
-    assert server.query("SELECT count(*) FROM marks")[0][0] == 1
-    assert server.query("SELECT count(*) FROM vartrack_schema_history WHERE id = '0001_mark'")[0][0] == 1
+        sink.close()
 
 
-def test_one_rule_changes_a_database_for_each_environment(server):
-    """destination_template names the database: staging has the second migration, production not yet."""
-    names = {env: f"{server.name}_{env}" for env in ("staging", "production")}
-    for name in names.values():
-        server.query(f"CREATE DATABASE {name}", on=server.admin)
+def test_a_table_that_is_not_varTracks_is_refused_and_left_alone(server):
+    server.query("CREATE TABLE vartrack_config (id int PRIMARY KEY, name text)")
+    server.query("INSERT INTO vartrack_config VALUES (1, 'mine')")
+    with pytest.raises(SqlSyncError, match="not a varTrack table: it has no _vt_id column"):
+        _sync(server, CONFIG)
+    assert server.query("SELECT id, name FROM vartrack_config") == [(1, "mine")]
+
+
+def test_a_key_that_left_git_is_deleted_with_the_next_commit_and_only_it(server):
+    _sync(server, CONFIG)
+    sink = server.sink()
     try:
-        def sync(env: str, migrations: dict) -> dict:
-            sink = SqlSink(settings=Settings.of("sql", **server.settings()),
-                           rule_config={"platform": "gh", "datasource": "sql",
-                                        "destination_template": f"{server.name}_{{env}}"})
-            data = {"migrations": migrations}
+        assert sink.delete_keys(["cache.ttl", "never.there"], datasource="sql-config", env=ENV) == 1
+        assert server.count() == 3                    # kept for commit, nothing deleted yet
+        assert sink.commit(ENV) is not None
+    finally:
+        sink.close()
+    assert set(server.rows()) == {"database.host", "database.port"}
+
+
+def test_one_environment_is_one_transaction(server):
+    """A second file that fails to write leaves the first one's rows unwritten: nothing was committed."""
+    sink = server.sink()
+    try:
+        _write(sink, {"a": "1"}, file_path="one.yaml", commit_it=False)
+        server.query("SELECT 1")                      # the table exists, and holds nothing yet
+        assert server.count() == 0
+        with pytest.raises(SqlSyncError):
+            _write(sink, {"migrations": {"0001": {"sql": "SELECT 1"}}}, file_path="two.yaml", commit_it=False)
+    finally:
+        sink.close()                                   # no commit() ever ran
+    assert server.count() == 0
+
+
+def test_a_commit_that_fails_in_the_middle_writes_nothing(server):
+    _sync(server, {"a": "1"})
+    sink = server.sink()
+    try:
+        _write(sink, {"a": "2", "b": "3"}, commit="b" * 40, commit_it=False)
+        # b's row is staged first alphabetically by id: make the second statement fail with an overlong key
+        sink._staged[ENV].rows["z" * 64] = ("z" * 64, "acme", "d", ENV, "k" * 600, "v", None, None, None, "f", "m",
+                                           "r", "b", "c")
+        with pytest.raises(Exception):
+            sink.commit(ENV)
+    finally:
+        sink.close()
+    assert server.rows() == {"a": "1"}
+
+
+def test_two_syncs_of_one_environment_wait_for_each_other(server):
+    _sync(server, {"a": "1"})
+    first, second = server.sink(), server.sink()
+    order: list[str] = []
+    try:
+        _write(first, {"a": "2"}, commit_it=False)
+        _write(second, {"a": "3"}, commit="b" * 40, commit_it=False)
+        # first takes the lock and holds it by running its commit inside a long transaction of the test's own
+        locked = threading.Event()
+        release = threading.Event()
+
+        def hold():
+            sink = server.sink()
             try:
-                return sink.write(flat_data=transformer._flatten(data), data=data, sync_mode=None, datasource="sql",
-                                  env=env, repo="acme/shop", branch="main", commit_sha="a" * 40, file_path=FILE)
+                with sink._transaction(sink._open(), "vartrack_config", ENV):
+                    locked.set()
+                    release.wait(5)
             finally:
                 sink.close()
 
-        assert sync("staging", {"0001_init": USERS, "0002_phone": PHONE})["written"] == 2
-        assert sync("production", {"0001_init": USERS})["written"] == 1
+        thread = threading.Thread(target=hold)
+        thread.start()
+        assert locked.wait(5)
 
-        def columns(database: str) -> set[str]:
-            conn = server.connect(database)
-            try:
-                with conn.cursor() as cursor:
-                    cursor.execute("SELECT column_name FROM information_schema.columns WHERE table_name = 'users' "
-                                   "AND table_schema = " + ("'public'" if server.engine == "postgres" else f"'{database}'"))
-                    return {r[0] for r in cursor.fetchall()}
-            finally:
-                conn.close()
+        def second_commit():
+            second.commit(ENV)
+            order.append("second")
 
-        assert columns(names["staging"]) == {"id", "email", "phone"}
-        assert columns(names["production"]) == {"id", "email"}
-        assert sync("production", {"0001_init": USERS, "0002_phone": PHONE})["note"] == "applied migration 0002_phone"
-        assert "users" not in server.tables()                     # the datasource's own database is untouched
+        waiter = threading.Thread(target=second_commit)
+        waiter.start()
+        time.sleep(0.5)
+        assert order == []                             # still waiting for the environment's lock
+        release.set()
+        thread.join(5)
+        waiter.join(5)
+        assert order == ["second"]
     finally:
-        for name in names.values():
-            force = " WITH (FORCE)" if server.engine == "postgres" else ""
-            server.query(f"DROP DATABASE {name}{force}", on=server.admin)
+        first.close()
+        second.close()
+    assert server.rows() == {"a": "3"}
 
 
-# ── What a step leaves, and a database that is already live ──────────────────
-
-OLD = {"0001_init": {**USERS, "leaves": {"tables": ["users"], "columns": ["users.id", "users.email"]}},
-       "0002_orders": {"sql": "CREATE TABLE orders (id int PRIMARY KEY, user_id int)",
-                       "leaves": {"tables": ["orders"]}},
-       "0003_phone": {**PHONE, "leaves": {"columns": ["users.phone"]}}}
-
-
-def _built_by_hand(server) -> None:
-    server.query(USERS["sql"])
-    server.query("CREATE TABLE orders (id int PRIMARY KEY, user_id int)")
+def test_a_file_holding_migrations_is_refused_by_a_value_datasource(server):
+    data = {"migrations": {"0001_init": {"sql": "CREATE TABLE t (id int)"}}}
+    with pytest.raises(SqlSyncError, match='needs update_strategy: "STRATEGY_SCHEMA"'):
+        _sync(server, data)
+    assert server.query("SELECT count(*) FROM information_schema.tables WHERE table_name = 't'")[0][0] == 0
 
 
-def _rows(server) -> dict:
-    return {r[0]: r[1] for r in server.query("SELECT id, how FROM vartrack_schema_history WHERE id <> '_fingerprint'")}
-
-
-def test_a_database_built_by_hand_is_refused_with_its_shape_and_then_taken_over(server):
-    _built_by_hand(server)
-    with pytest.raises(SqlSyncError, match="already holds 2 tables and no varTrack history") as refused:
-        _sync(server.sink(), OLD)
-    assert "vartrack_schema_history" not in server.tables()                  # nothing was changed
-    import re
-    shape = re.search(r'shape: "([0-9a-f]{64})"', str(refused.value)).group(1)
-    adopt = {"adopt": {"production": {"through": "0002_orders", "shape": shape}}}
-
-    result = _sync(server.sink(adopt), OLD)
-    assert result["written"] == 1
-    assert result["note"] == "adopted migrations 0001_init to 0002_orders; applied migration 0003_phone"
-    assert _rows(server) == {"0001_init": "adopted", "0002_orders": "adopted", "0003_phone": "ran"}
-    assert "phone" in {r[0] for r in server.query(
-        "SELECT column_name FROM information_schema.columns WHERE table_name = 'users'")}
-    sink = server.sink(adopt)
-    assert sink.unmanaged("production") == []
-    assert sink.plan({"migrations": OLD}, "production", FILE)["reports"] == [
-        "adopt is done: it can be removed from the rule"]
-    sink.close()
-    assert _sync(server.sink(), OLD)["note"] == ""                           # and the rule no longer needs it
-
-
-def test_a_database_that_changed_after_adopt_was_written_is_refused(server):
-    _built_by_hand(server)
-    with pytest.raises(SqlSyncError) as refused:
-        _sync(server.sink(), OLD)
-    import re
-    shape = re.search(r'shape: "([0-9a-f]{64})"', str(refused.value)).group(1)
-    server.query("ALTER TABLE orders ADD COLUMN by_hand int")
-    with pytest.raises(SqlSyncError, match="changed since adopt was written: its shape is now [0-9a-f]{64}"):
-        _sync(server.sink({"adopt": {"production": {"through": "0002_orders", "shape": shape}}}), OLD)
-    assert "vartrack_schema_history" not in server.tables()
-
-
-def test_a_step_done_by_hand_is_found_and_one_half_done_stops_the_file(server):
-    _sync(server.sink(), {"0001_init": {**USERS, "leaves": {"tables": ["users"]}}})
-    server.query("ALTER TABLE users ADD COLUMN first_name varchar(20)")
-    split = {"sql": "ALTER TABLE users ADD COLUMN first_name varchar(20)",
-             "leaves": {"columns": ["users.first_name"]}}
-    result = _sync(server.sink(schema_fingerprint=False), {"0001_init": USERS, "0002_first": split})
-    assert result["note"] == "found migration 0002_first: column users.first_name is already there"
-    assert _rows(server)["0002_first"] == "found"
-
-    both = {"sql": "ALTER TABLE users ADD COLUMN a int", "leaves": {"columns": ["users.first_name", "users.a"]}}
-    with pytest.raises(SqlSyncError, match="migration 0003_both is half done: column users.first_name is there, "
-                                           "column users.a is not there"):
-        _sync(server.sink(schema_fingerprint=False), {"0001_init": USERS, "0002_first": split, "0003_both": both})
-
-
-def test_a_step_that_leaves_nothing_is_not_recorded_and_on_postgres_not_run_at_all(server):
-    _sync(server.sink(), {"0001_init": USERS})
-    lying = {"sql": "ALTER TABLE users ADD COLUMN phone varchar(32)", "leaves": {"columns": ["users.nickname"]}}
-    with pytest.raises(SqlSyncError, match="column users.nickname is not there after it ran"):
-        _sync(server.sink(), {"0001_init": USERS, "0002_lying": lying})
-    assert "0002_lying" not in _rows(server)
-    phone = server.query("SELECT count(*) FROM information_schema.columns WHERE table_name = 'users' "
-                         "AND column_name = 'phone'")[0][0]
-    assert phone == (0 if server.engine == "postgres" else 1)           # MySQL commits a schema statement by itself
-
-
-def test_a_step_that_removes_is_checked_before_and_after(server):
-    _sync(server.sink(), {"0001_init": USERS, "0002_orders": {"sql": "CREATE TABLE legacy (id int)"}})
-    drop = {"sql": "DROP TABLE legacy", "destructive": True, "removes": {"tables": ["legacy"]}}
-    result = _sync(server.sink(), {"0001_init": USERS, "0002_orders": {"sql": "CREATE TABLE legacy (id int)"},
-                                   "0003_drop": drop})
-    assert result["note"] == "applied migration 0003_drop"
-    assert "legacy" not in server.tables()
-
-
-def test_an_index_that_is_not_valid_is_half_done_and_a_valid_one_is_found(server):
-    if server.engine != "postgres":
-        pytest.skip("an invalid index is a Postgres thing")
-    _sync(server.sink(), {"0001_init": USERS})
-    server.query("INSERT INTO users (id, email) VALUES (1, 'a@x'), (2, 'a@x')")
-    with pytest.raises(Exception):
-        server.query("CREATE UNIQUE INDEX CONCURRENTLY users_email_once ON users (email)")
-    once = {"sql": "CREATE UNIQUE INDEX CONCURRENTLY users_email_once ON users (email)", "transaction": False,
-            "leaves": {"indexes": ["users_email_once"]}}
-    with pytest.raises(SqlSyncError, match="half done: index users_email_once is there and not valid"):
-        _sync(server.sink(schema_fingerprint=False), {"0001_init": USERS, "0002_once": once})
-    server.query("DROP INDEX users_email_once")
-    server.query("DELETE FROM users WHERE id = 2")
-    assert _sync(server.sink(), {"0001_init": USERS, "0002_once": once})["note"] == "applied migration 0002_once"
-
-
-# ── Definitions ───────────────────────────────────────────────────────────────────────────────────────────
-
-ACTIVE = {"view": "SELECT id, email FROM users WHERE email <> ''"}
-BIG = {"view": "SELECT id FROM users WHERE id > 100", "uses": ["active_users"]}
-TABLES = {"0001_init": USERS}
-
-
-def _view_text(server, name: str) -> str | None:
-    if server.engine == "postgres":
-        rows = server.query("SELECT pg_get_viewdef(c.oid, true) FROM pg_class c WHERE c.relname = %s "
-                            "AND c.relkind = 'v'", (name,))
-    else:
-        rows = server.query("SELECT view_definition FROM information_schema.views WHERE table_schema = %s "
-                            "AND table_name = %s", (server.name, name))
-    return rows[0][0] if rows else None
-
-
-def _defined(server) -> dict:
-    return {r[0]: r[1:] for r in server.query(
-        "SELECT id, how, seen_sha256 FROM vartrack_schema_history WHERE id LIKE 'definition:%'")}
-
-
-def test_a_view_is_made_recorded_with_what_the_database_holds_and_made_again_when_git_changes_it(server):
-    first = _sync(server.sink(), TABLES, definitions={"active_users": ACTIVE, "big_users": BIG})
-    assert first["note"] == "applied migration 0001_init; created view active_users; created view big_users"
-    assert _view_text(server, "active_users") and _view_text(server, "big_users")
-    import hashlib
-    held = _defined(server)
-    assert held["definition:active_users"] == (
-        "defined", hashlib.sha256(_view_text(server, "active_users").encode()).hexdigest())
-    assert _sync(server.sink(), TABLES, definitions={"active_users": ACTIVE, "big_users": BIG})["written"] == 0
-    wider = {"view": "SELECT id, email, id AS twice FROM users"}
-    second = _sync(server.sink(), TABLES, definitions={"active_users": wider, "big_users": BIG})
-    assert second["note"] == "replaced view active_users"
-    assert "twice" in _view_text(server, "active_users")
-
-
-def test_a_view_changed_by_hand_is_reported_and_self_heal_puts_it_back(server):
-    definitions = {"active_users": ACTIVE}
-    _sync(server.sink(), TABLES, definitions=definitions)
-    server.query("CREATE OR REPLACE VIEW active_users AS SELECT id, email FROM users")
-    sink = server.sink()
-    data = {"migrations": TABLES, "definitions": definitions}
-    try:
-        assert sink.unmanaged("production", list(transformer._flatten(data))) == [
-            ("active_users", "view changed outside varTrack")]
-    finally:
-        sink.close()
-    assert _sync(server.sink(), TABLES, definitions=definitions)["written"] == 0
-    assert _sync(server.sink({"self_heal": True}), TABLES, definitions=definitions)["note"] == "replaced view active_users"
+def test_read_values_is_what_the_table_holds_and_empty_before_it_exists(server):
     sink = server.sink()
     try:
-        assert sink.unmanaged("production", list(transformer._flatten(data))) == []
+        assert sink.read_values(["a.b"], "sql-config", ENV) == {}
     finally:
         sink.close()
-
-
-def test_a_definition_that_fails_leaves_the_ones_before_it_on_mysql_and_none_on_postgres(server):
-    definitions = {"active_users": ACTIVE, "broken": {"view": "SELECT id FROM no_such_table"}}
-    with pytest.raises(SqlSyncError, match="no_such_table") as failure:
-        _sync(server.sink(), TABLES, definitions=definitions)
-    if server.engine == "postgres":
-        assert _view_text(server, "active_users") is None and "already made" not in str(failure.value)
-    else:
-        assert _view_text(server, "active_users") is not None
-        assert "already made: create view active_users" in str(failure.value)
-
-
-def test_prune_drops_a_view_git_no_longer_has_and_not_one_that_something_else_uses(server):
-    rule = {"prune": True}
-    _sync(server.sink(rule), TABLES, definitions={"active_users": ACTIVE, "big_users": BIG})
-    assert _sync(server.sink(rule), TABLES, definitions={"active_users": ACTIVE})["note"] == "dropped view big_users"
-    assert _view_text(server, "big_users") is None and "definition:big_users" not in _defined(server)
-    server.query("CREATE VIEW by_hand AS SELECT id FROM active_users")
-    if server.engine == "postgres":       # MySQL lets a view go that another is made over
-        with pytest.raises(SqlSyncError, match="view active_users is not in Git, and something still depends on it"):
-            _sync(server.sink(rule), TABLES, definitions={})
-        assert _view_text(server, "active_users") is not None
-
-
-def test_a_migration_that_drops_a_view_is_followed_by_its_definition_in_the_same_sync(server):
-    _sync(server.sink(), TABLES, definitions={"active_users": ACTIVE})
-    drop = {"sql": "DROP VIEW active_users", "destructive": True, "removes": {"views": ["active_users"]}}
-    result = _sync(server.sink(), {**TABLES, "0002_drop": drop}, definitions={"active_users": ACTIVE})
-    assert result["note"].startswith("applied migration 0002_drop; created view active_users")
-    assert _view_text(server, "active_users")
-
-
-def test_a_view_whose_columns_change_is_made_again_with_the_view_over_it(server):
-    if server.engine != "postgres":
-        pytest.skip("MySQL replaces a view whatever its columns")
-    _sync(server.sink(), TABLES, definitions={"active_users": ACTIVE, "big_users": BIG})
-    fewer = {"view": "SELECT id FROM users"}
-    result = _sync(server.sink(), TABLES, definitions={"active_users": fewer, "big_users": BIG})
-    assert result["note"] == "replaced view active_users (and big_users, which use it)"
-    assert "email" not in _view_text(server, "active_users")
-
-
-def test_a_view_that_something_which_is_not_a_definition_uses_is_not_dropped_to_change_its_columns(server):
-    if server.engine != "postgres":
-        pytest.skip("MySQL replaces a view whatever its columns")
-    _sync(server.sink(), TABLES, definitions={"active_users": ACTIVE})
-    server.query("CREATE VIEW by_hand AS SELECT id FROM active_users")
-    with pytest.raises(SqlSyncError, match="active_users changes its columns.*not a definition depends on it"):
-        _sync(server.sink(), TABLES, definitions={"active_users": {"view": "SELECT id FROM users"}})
-    assert "email" in _view_text(server, "active_users")                  # nothing was dropped
-
-
-FUNCTION = ("CREATE OR REPLACE FUNCTION order_total(o bigint) RETURNS numeric LANGUAGE sql STABLE "
-            "AS $$ SELECT o * {n}::numeric; $$")
-
-
-def test_a_function_is_made_replaced_and_dropped_on_postgres(server):
-    if server.engine != "postgres":
-        pytest.skip("MySQL has views only")
-    rule = {"prune": True}
-    _sync(server.sink(rule), TABLES, definitions={"order_total": {"function": FUNCTION.format(n=2)}})
-    assert server.query("SELECT order_total(5)")[0][0] == 10
-    result = _sync(server.sink(rule), TABLES, definitions={"order_total": {"function": FUNCTION.format(n=3)}})
-    assert result["note"] == "replaced function order_total" and server.query("SELECT order_total(5)")[0][0] == 15
-    assert _sync(server.sink(rule), TABLES, definitions={})["note"] == "dropped function order_total"
-    assert server.query("SELECT count(*) FROM pg_proc WHERE proname = 'order_total'")[0][0] == 0
-
-
-def test_a_function_definition_is_refused_on_mysql(server):
-    if server.engine != "mysql":
-        pytest.skip("a function is Postgres's")
-    with pytest.raises(SqlSyncError, match="a function definition is for Postgres"):
-        _sync(server.sink(), TABLES, definitions={"order_total": {"function": FUNCTION.format(n=2)}})
-    assert "vartrack_schema_history" not in server.tables()
-
-
-def test_a_dry_run_of_a_file_creates_nothing_in_the_database(server):
+    _sync(server, {"a": {"b": "1"}})
     sink = server.sink()
-    data = {"migrations": {"0001_init": USERS}, "definitions": {"active_users": ACTIVE}}
     try:
-        report = sink.plan(data, "production", FILE)
+        assert sink.read_values(["a.b", "missing"], "sql-config", ENV) == {"a.b": "1"}
     finally:
         sink.close()
-    assert report["plan"] == ["apply migration 0001_init", "create view active_users"] and report["problems"] == []
-    assert server.tables() == set()                                        # not even the history table
 
 
-def test_production_waits_for_staging_in_a_database_of_its_own(server):
-    names = {env: f"{server.name}_{env}" for env in ("staging", "production")}
-    for name in names.values():
-        server.query(f"CREATE DATABASE {name}", on=server.admin)
-    rule = {"destination_template": f"{server.name}_{{env}}", "after": {"production": "staging"},
-            "branch_map": {"develop": "staging", "main": "production"}}
-
-    def sync(env: str, migrations: dict) -> dict:
-        sink = server.sink(rule)
-        data = {"migrations": migrations}
-        try:
-            return sink.write(flat_data=transformer._flatten(data), data=data, sync_mode=None, datasource="sql",
-                              env=env, repo="acme/shop", branch="main", commit_sha="a" * 40, file_path=FILE)
-        finally:
-            sink.close()
-
+def test_a_read_that_fails_writes_everything_and_says_so(server, monkeypatch):
+    _sync(server, CONFIG)
+    sink = server.sink()
+    monkeypatch.setattr(SqlSink, "_read_keys", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
     try:
-        held = sync("production", {"0001_init": USERS})
-        assert held["written"] == 0 and held["waiting"] == (
-            "waiting for staging: migration 0001_init is not applied there yet")
-        production = server.connect(names["production"])
-        try:
-            assert server.query("SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('public', %s)",
-                                (names["production"],), on=production)[0][0] == 0      # not even the history table
-        finally:
-            production.close()
-        assert sync("staging", {"0001_init": USERS})["written"] == 1
-        assert sync("production", {"0001_init": USERS})["written"] == 1
-        assert "waiting" not in sync("production", {"0001_init": USERS})
-    finally:
-        for name in names.values():
-            force = " WITH (FORCE)" if server.engine == "postgres" else ""
-            server.query(f"DROP DATABASE IF EXISTS {name}{force}", on=server.admin)
-
-
-def test_a_migration_on_a_table_with_many_rows_is_warned_about_by_the_servers_own_estimate(server):
-    server.query("CREATE TABLE users (id int PRIMARY KEY, age int)")
-    for start in range(0, 60, 20):
-        server.query("INSERT INTO users (id, age) VALUES " + ", ".join(f"({i}, 1)" for i in range(start, start + 20)))
-    server.query("ANALYZE TABLE users" if server.engine == "mysql" else "ANALYZE users")
-    sql = ("ALTER TABLE users MODIFY age bigint NOT NULL" if server.engine == "mysql"
-           else "ALTER TABLE users ALTER COLUMN age SET NOT NULL")
-    sink = server.sink(schema_fingerprint=False, large_table_rows=10)
-    try:
-        reports = sink.plan({"migrations": {"0001_age": {"sql": sql}}}, "production", FILE)["reports"]
+        out = _write(sink, CONFIG, commit="b" * 40)
     finally:
         sink.close()
-    assert len(reports) == 1 and reports[0].startswith("migration 0001_age ") and "users has about 60 rows here" in reports[0]
-    quiet = server.sink(schema_fingerprint=False)
+    assert out["written"] == 3 and "could not read" in out["note"]
+
+
+# ── STRATEGY_FILE ────────────────────────────────────────────────────────────
+
+YAML = "database:\n  host: db.internal   # the primary\n  port: 5432\ncache:\n  ttl: 300\n"
+
+
+def _file(server: Server, data=None, text: str = YAML, **more):
+    import yaml as yamllib
+    return _sync(server, data if data is not None else yamllib.safe_load(text),
+                 update_strategy="STRATEGY_FILE", source_text=text, **more)
+
+
+def test_a_file_is_one_row_with_its_shape_and_its_own_text(server):
+    out = _file(server)
+    assert out["strategy"] == "STRATEGY_FILE" and out["written"] == 3
+    (data, content, fmt, key) = server.query(
+        f"SELECT {server.q('data')}, {server.q('content')}, {server.q('format')}, {server.q('key')} "
+        f"FROM {server.q('vartrack_config')}")[0]
+    assert (json.loads(data) if isinstance(data, str) else data) == {
+        "database": {"host": "db.internal", "port": 5432}, "cache": {"ttl": 300}}
+    assert content == YAML                              # byte for byte, comment and all
+    assert fmt == "yaml" and key is None
+    assert server.count() == 1
+
+
+def test_a_file_that_did_not_change_is_not_written_again(server):
+    _file(server)
+    before = server.query(f"SELECT {server.q('_vt_commit')}, {server.q('_vt_updated_at')} "
+                          f"FROM {server.q('vartrack_config')}")
+    out = _file(server, commit="b" * 40)
+    assert (out["written"], out["unchanged"], out["commit"]) == (0, 3, None)
+    assert server.query(f"SELECT {server.q('_vt_commit')}, {server.q('_vt_updated_at')} "
+                        f"FROM {server.q('vartrack_config')}") == before
+
+
+def test_a_file_that_changed_is_written_and_a_comment_alone_is_a_change(server):
+    _file(server)
+    out = _file(server, text=YAML.replace("the primary", "the primary db"), commit="b" * 40)
+    assert out["written"] == 3
+    assert "the primary db" in server.query(f"SELECT {server.q('content')} FROM {server.q('vartrack_config')}")[0][0]
+
+
+def test_file_format_writes_the_file_in_another_format(server):
+    _file(server, rule={"file_format": "json"})
+    content, fmt = server.query(f"SELECT {server.q('content')}, {server.q('format')} "
+                                f"FROM {server.q('vartrack_config')}")[0]
+    assert fmt == "json" and json.loads(content)["database"]["host"] == "db.internal"
+
+
+def test_a_datasource_changing_shape_replaces_the_other_shapes_rows_in_one_step(server):
+    _sync(server, {"database": {"host": "db.internal", "port": 5432}, "cache": {"ttl": 300}},
+          source_text=YAML)
+    assert server.count() == 3
+    out = _file(server, commit="b" * 40)
+    assert out["replaced"] == 3 and server.count() == 1
+    out = _sync(server, {"database": {"host": "db.internal", "port": 5432}, "cache": {"ttl": 300}}, commit="c" * 40)
+    assert out["replaced"] == 1 and server.count() == 3
+
+
+def test_a_file_let_go_is_deleted_by_its_path(server):
+    _file(server)
+    sink = server.sink(update_strategy="STRATEGY_FILE")
     try:
-        assert quiet.plan({"migrations": {"0001_age": {"sql": sql}}}, "production", FILE)["reports"] == []
+        assert sink.delete_file_data("sql-config", ENV, FILE) == 1
+        assert sink.commit(ENV) is not None
     finally:
-        quiet.close()
+        sink.close()
+    assert server.count() == 0
 
 
-def test_two_databases_of_one_rule_are_compared_by_their_history_and_their_shape(server):
-    from app.pipeline import environment_compare as compare
-
-    names = {env: f"{server.name}_{env}" for env in ("staging", "production")}
-    for name in names.values():
-        server.query(f"CREATE DATABASE {name}", on=server.admin)
-    rule = {"destination_template": f"{server.name}_{{env}}",
-            "branch_map": {"develop": "staging", "main": "production"}}
-
-    def sync(env: str, migrations: dict) -> None:
-        sink = server.sink(rule)
-        data = {"migrations": migrations}
-        try:
-            sink.write(flat_data=transformer._flatten(data), data=data, sync_mode=None, datasource="sql", env=env,
-                       repo="acme/shop", branch="main", commit_sha="a" * 40, file_path=FILE)
-        finally:
-            sink.close()
-
-    def held(env: str) -> dict:
-        sink = server.sink(rule)
-        try:
-            return sink.contents(env)
-        finally:
-            sink.close()
-
+def test_read_values_of_a_file_is_its_flattened_data(server):
+    _file(server)
+    sink = server.sink(update_strategy="STRATEGY_FILE")
     try:
-        sync("staging", {"0001_init": USERS, "0002_phone": PHONE})
-        sync("production", {"0001_init": USERS})
-        said = [d["message"] for d in compare.differences("staging", held("staging"), "production", held("production"))]
-        assert said == ["migration 0002_phone is in staging and not in production",
-                        "column users.phone is in staging and not in production"]
-        sync("production", {"0001_init": USERS, "0002_phone": PHONE})
-        assert compare.report("staging", held("staging"), "production", held("production"))["same"] is True
+        assert sink.read_values(["database.host", "cache.ttl", "nope"], "sql-config", ENV) == {
+            "database.host": "db.internal", "cache.ttl": "300"}
     finally:
-        for name in names.values():
-            force = " WITH (FORCE)" if server.engine == "postgres" else ""
-            server.query(f"DROP DATABASE IF EXISTS {name}{force}", on=server.admin)
+        sink.close()
+
+
+# ── Telling the application ──────────────────────────────────────────────────
+
+def _listener(server: Server, channel: str):
+    import psycopg
+    conn = psycopg.connect(dbname=server.name, autocommit=True, **server.login)
+    conn.execute(f"LISTEN {channel}")
+    return conn
+
+
+def test_a_change_notifies_the_channel_once_and_says_no_key_or_value(server):
+    if server.engine != "postgres":
+        pytest.skip("pg_notify is Postgres's")
+    listener = _listener(server, "config_changed")
+    try:
+        _sync(server, CONFIG, notify_channel="config_changed")
+        got = list(listener.notifies(timeout=2, stop_after=1))
+        assert len(got) == 1
+        payload = json.loads(got[0].payload)
+        assert payload["env"] == ENV and payload["written"] == 3
+        assert "db.internal" not in got[0].payload and "database.host" not in got[0].payload
+    finally:
+        listener.close()
+
+
+def test_a_sync_that_changed_nothing_sends_nothing(server):
+    if server.engine != "postgres":
+        pytest.skip("pg_notify is Postgres's")
+    _sync(server, CONFIG, notify_channel="config_changed")
+    listener = _listener(server, "config_changed")
+    try:
+        _sync(server, CONFIG, notify_channel="config_changed", commit="b" * 40)
+        assert list(listener.notifies(timeout=1, stop_after=1)) == []
+    finally:
+        listener.close()
+
+
+def test_a_rolled_back_sync_is_never_announced(server):
+    if server.engine != "postgres":
+        pytest.skip("pg_notify is Postgres's")
+    _sync(server, {"a": "1"}, notify_channel="config_changed")
+    listener = _listener(server, "config_changed")
+    sink = server.sink(notify_channel="config_changed")
+    try:
+        _write(sink, {"a": "2"}, commit="b" * 40, commit_it=False)
+        sink._staged[ENV].rows["z" * 64] = ("z" * 64, "acme", "d", ENV, "k" * 600, "v", None, None, None, "f", "m",
+                                           "r", "b", "c")
+        with pytest.raises(Exception):
+            sink.commit(ENV)
+        assert list(listener.notifies(timeout=1, stop_after=1)) == []
+    finally:
+        sink.close()
+        listener.close()
+
+
+def test_the_drift_note_says_when_varTrack_last_wrote_the_row(server):
+    sink = server.sink()
+    try:
+        assert sink.drift_note(ENV) == ""                       # nothing written yet
+    finally:
+        sink.close()
+    _sync(server, {"a": "1"})
+    sink = server.sink()
+    try:
+        note = sink.drift_note(ENV)
+    finally:
+        sink.close()
+    assert note.startswith("changed outside varTrack after varTrack last wrote it at 20")
+    assert note.endswith(" UTC")

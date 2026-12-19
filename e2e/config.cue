@@ -259,6 +259,7 @@ bundle: {
 				database: "e2e_schema"
 				username: "vartrack"
 				password: "VarTrack123"
+				update_strategy: "STRATEGY_SCHEMA"
 			}
 		},
 		{
@@ -269,6 +270,32 @@ bundle: {
 				database: "e2e_schema"
 				username: "vartrack"
 				password: "VarTrack123"
+				update_strategy: "STRATEGY_SCHEMA"
+			}
+		},
+		{
+			// Suite 33: config values as rows, a row for each key. A sync that changes something notifies the channel.
+			sql: {
+				tag:      "config"
+				engine:   "postgres"
+				host:     "postgres"
+				database: "e2e_schema"
+				username: "vartrack"
+				password: "VarTrack123"
+				notify_channel: "e2e_config"
+			}
+		},
+		{
+			// Suite 33: config values as rows, a row for each file.
+			sql: {
+				tag:      "config-file"
+				engine:   "mysql"
+				host:     "mysql"
+				database: "e2e_schema"
+				username: "vartrack"
+				password: "VarTrack123"
+				table:    "e2e_config_file"
+				update_strategy: "STRATEGY_FILE"
 			}
 		},
 		{
@@ -427,6 +454,28 @@ bundle: {
 			schema_shape:      "nested"
 			strict_validation: true
 			schema_map: [{match: "e2e-db/mysql.yaml", schema: "db/sql-schema.cue"}]
+		},
+		// Suite 33's rules: branches of their own. The table of an environment is named by the template.
+		{
+			platform:   "gitea"
+			datasource: "sql-config"
+			repositories: ["vartrack-demo/demo-configs"]
+			file_name: "e2e-sql/config.yaml"
+			branch_map: {"e2e-sqlcfg": "live", "e2e-sqlcfg-next": "next"}
+			destination_template: "e2e_config_{env}"
+			schema_shape: "nested"
+			schema_map: [{match: "e2e-sql/**", schema: "sql/config.cue"}]
+			prune: true
+		},
+		{
+			platform:   "gitea"
+			datasource: "sql-config-file"
+			repositories: ["vartrack-demo/demo-configs"]
+			file_name: "e2e-sql/file.yaml"
+			branch_map: {"e2e-sqlfile": "live"}
+			schema_shape: "nested"
+			schema_map: [{match: "e2e-sql/**", schema: "sql/config.cue"}]
+			prune: true
 		},
 		{
 			platform:   "gitea"

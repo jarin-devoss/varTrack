@@ -4,7 +4,8 @@ A varTrack you can push to. One command starts the whole product: a Git server (
 Vault, an OCI registry, an SSH target, Postgres, the gateway, the orchestrator, the watcher and the web UI. A `demo-seed` container then seeds it once:
 a config repository with one file, `app-settings.yaml`, eight rules that read it (MongoDB twice, ZooKeeper, Redis twice, an SSH
 file, S3 and an OCI registry), and a first sync of seven of them. The eighth is declared and **refused on purpose**: step 7 of the tour shows
-why, and fixes it. Two more rules keep a database's structure in Git, and wait for their files until step 9.
+why, and fixes it. Two more rules keep a database's structure in Git, and wait for their files until step 9; a third keeps config values
+in a table of that Postgres, and waits for its file until step 10.
 
 It runs no test. The regression and the browser suite live in [`../e2e`](../e2e), which is a stack of its own: the two share no file.
 
@@ -79,14 +80,14 @@ The watcher looks every 10 seconds and the UI re-reads a store after 2, so every
 
 ## The tour
 
-Ten short things to do. Each is something you do, then what you should see. The commands are for a shell in this folder
+Eleven short things to do. Each is something you do, then what you should see. The commands are for a shell in this folder
 (`demo/`); a test runs every one of them on a fresh demo, so what is written here is what happens.
 
 ### 1. Sign in and look
 
 Open <http://localhost:8080> and sign in with Gitea as `demo-admin` (Gitea asks for consent the first time). The *Rules* page
 lists seven rules, each with its `default` environment in sync with Git, `gitea/redis-string` with a red *Refused* and the
-reason (step 7 is about it), and two database rules that have nothing to sync until step 9. Open one: *Environments* shows
+reason (step 7 is about it), and three database rules that have nothing to sync until steps 9 and 10. Open one: *Environments* shows
 the desired state in Git next to the current state in the store, and
 *Keys* lists every key.
 
@@ -240,7 +241,34 @@ The Postgres rule has no self-heal: a migration is never run twice. A change to 
 (`0002_add_phone`), one that was applied cannot be edited, and a `DROP` needs `destructive: true` beside it, and `removes` naming what it
 drops, where a reviewer sees both.
 
-### 10. Start over
+### 10. Config values in a database table
+
+A SQL datasource also keeps config values, a row for each key, in a table. `gitea/sql-config` reads `config/app.yaml`, which is not in
+Git yet. Push it:
+
+```sh tour
+API=http://localhost:3000/api/v1/repos/vartrack-demo/demo-configs/contents/config
+CFG=$(printf 'database:\n  host: db.internal\n  port: 5432\ncache:\n  ttl_seconds: 300\n' | base64 | tr -d '\n')
+curl -s -u demo-admin:VarTrack123 -X POST -H 'Content-Type: application/json' \
+  -d "{\"message\":\"config values\",\"content\":\"$CFG\"}" "$API/app.yaml" > /dev/null
+```
+
+Within a few seconds the table `vartrack_config` of the `shop` database holds one row for each key:
+
+```sh tour
+docker compose exec -T postgres psql -U vartrack -d shop -At -c "SELECT key, value FROM vartrack_config ORDER BY key"
+```
+
+Change a value in the table by hand, as someone with a console might:
+
+```sh tour
+docker compose exec -T postgres psql -U vartrack -d shop -c "UPDATE vartrack_config SET value = '9999' WHERE key = 'cache.ttl_seconds'"
+```
+
+The rule's `default` environment now reads *Out of sync*, and its *Keys* tab says the row was changed outside varTrack after varTrack
+last wrote it, and when. Press *Sync default*: only that row is written back, and the other rows are left alone.
+
+### 11. Start over
 
 ```sh
 docker compose down -v

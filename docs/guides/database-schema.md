@@ -15,7 +15,7 @@ In `config.cue`, one datasource for each database server, and one rule for all i
 
 ```cue
 datasources: [
-  {sql: {tag: "orders", engine: "postgres", host: "db.example.com", database: "postgres", username: "vartrack", password: "secret"}},
+  {sql: {tag: "orders", engine: "postgres", host: "db.example.com", database: "postgres", username: "vartrack", password: "secret", update_strategy: "STRATEGY_SCHEMA"}},
 ]
 ```
 

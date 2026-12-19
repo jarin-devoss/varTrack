@@ -1,12 +1,192 @@
 # SQL Sink
 
-A Postgres or MySQL 8 database's tables, kept in Git as numbered migrations. A sync runs the migrations the database has not run yet, in the order of their names, and records each one in a history table. A migration that ran is never run again.
+A Postgres or MySQL 8 database, in one of two ways. `update_strategy` picks the half:
 
-The sink changes a database's structure. It does not store config values. Start with [A database's schema from Git](../guides/database-schema.md) if this is your first one.
+| `update_strategy` | What the datasource holds |
+|---|---|
+| unset, or `STRATEGY_KEY_VALUE` | **Config values**, a row for each key, in one table |
+| `STRATEGY_FILE` | **Config values**, a row for each file, in one table |
+| `STRATEGY_SCHEMA` | **A database's structure**, kept in Git as numbered migrations: [A database's structure](#a-databases-structure) |
+
+`STRATEGY_DOCUMENT` is not for a SQL datasource: it stores a row for each key or for each file, and the load says so.
 
 ---
 
 ## Configuration
+
+A datasource is a **server** and the database it writes to. varTrack never creates or drops a database: it has to exist. The table is made when it is first needed ([The table](#the-table)).
+
+```cue
+datasources: [{
+  sql: {
+    tag:      "config"                         // → "sql-config"
+    engine:   "postgres"                       // or "mysql"
+    host:     "db.example.com"
+    database: "app"
+    username: "vartrack"
+    password: "secret"                         // or a Vault reference
+    table:    "vartrack_config"                // the default
+    update_strategy: "STRATEGY_KEY_VALUE"      // the default; or "STRATEGY_FILE"
+    notify_channel:  "config_changed"          // Postgres only: tell the application
+  }
+}]
+```
+
+```cue
+rules: [{
+  platform:   "github"
+  datasource: "sql-config"
+  repositories: ["acme/app"]
+  file_name:  "config/app.yaml"
+  branch_map: {develop: "staging", main: "production"}
+  self_heal:  true
+}]
+```
+
+| Setting | Default | What it is |
+|---|---|---|
+| `engine` | required | `postgres` or `mysql` |
+| `host`, `database`, `username` | required | |
+| `port` | 5432 or 3306 | |
+| `password` | none | A string, `{value}`, `{file}` or `{ref}`. Never logged |
+| `table` | `vartrack_config` | The table values go to when the rule has no `destination_template`. Letters, digits and `_`, at most 63 |
+| `update_strategy` | `STRATEGY_KEY_VALUE` | `STRATEGY_KEY_VALUE` or `STRATEGY_FILE` |
+| `notify_channel` | none | Postgres only: [Telling the application](#telling-the-application) |
+| `ssl` | `false` | Connect over TLS, and check the server's certificate and name |
+| `ssl_ca_path` | the system's CAs | The CA that signed the server's certificate. Implies `ssl` |
+| `ssl_allow_invalid_certificates` | `false` | Encrypt, and check neither the certificate nor the name |
+| `connect_timeout_ms` | 10 s | How long to wait to reach the server |
+| `lock_timeout` | 10 s | How long to wait for another sync of the same environment, and for a row's lock |
+
+The rule's `key_format` is `dot` (the default: `database.host`) or `flat` (`database_host`, for an application that reads keys as environment variable names). `STRATEGY_FILE` ignores it: the row holds the file as it parsed.
+
+**Connect to the database itself**, not through a pooler in transaction mode (PgBouncer's `pool_mode = transaction`): the environment's lock belongs to one session.
+
+**Give the user the rights on the one table.** It needs `SELECT`, `INSERT`, `UPDATE` and `DELETE` on the table, and `CREATE` where the table does not exist yet.
+
+---
+
+## Write strategies
+
+### `STRATEGY_KEY_VALUE`
+
+One row for each key of the file, as the other key stores keep one entry for each key:
+
+| `key` | `value` | `_vt_tenant` | `_vt_datasource` | `_vt_env` | `_vt_commit` | `_vt_file` |
+|---|---|---|---|---|---|---|
+| `database.host` | `db.prod.internal` | `acme` | `sql-config` | `production` | `a1b2c3d4e5f6` | `config/app.yaml` |
+| `database.port` | `5432` | `acme` | `sql-config` | `production` | `a1b2c3d4e5f6` | `config/app.yaml` |
+
+The value is text. An application reads a number or a boolean as text and converts it, as it does for Redis and for the environment. A key a file stops having is **pruned**: its row is deleted, with the rest of the sync ([One write, one step](#one-write-one-step)).
+
+### `STRATEGY_FILE`
+
+One row for each file. `data` holds the file in the shape it parsed to (JSON, in a `jsonb` column on Postgres and a `json` column on MySQL), `content` holds the file itself, and `format` says which format `content` is in:
+
+| `data` | `content` | `format` | `_vt_file` |
+|---|---|---|---|
+| `{"database": {"host": "db.prod.internal"}}` | the file's own text, comments and all | `yaml` | `config/app.yaml` |
+
+`content` is the file byte for byte while it is in the format Git has it in. The rule's `file_format` writes it in another (`json`, `yaml`, `toml`, `env`, ...) and `format` says which. An application that wants a tree reads `data`; one that wants the file reads `content`. A file that cannot be written in the format `file_format` names fails the sync and names the key.
+
+A file the rule stops reading is **let go**: its row is deleted.
+
+### Changing strategy
+
+A datasource that changes its `update_strategy` finds the other shape's rows for each file it writes next, and deletes them in the same transaction as the write. The sync says how many (`replaced`) and the web UI shows a **Shape changed** event, as for MongoDB.
+
+---
+
+## One write, one step
+
+Everything a sync does to an environment happens in **one database transaction**: the rows of every file, the keys that were pruned, the files that were let go, and the change signal. The sink keeps what each file asks for, and writes it once every file of the sync has succeeded, as the Git sink commits once for an environment.
+
+A failure in any of it leaves the table **exactly as it was**: a file that fails to read, a statement the database refuses, a connection that drops. An application therefore never reads half an environment: a new key and the removal of the old one it replaces appear at the same instant. A transaction that rolled back is reported like any failed sync, and the files are reported `rolled_back`.
+
+Two syncs of one environment take turns: the second waits for the first, up to `lock_timeout`, and then writes on top of it. On Postgres the wait is an advisory lock that ends with the transaction; on MySQL it is a named lock (`GET_LOCK`) that the sync frees. A worker that dies frees either, since the database owns it. A sync that cannot get the lock in time is retried, as a passing failure.
+
+Rows are written in the order of their `_vt_id`, up to a thousand to a statement, so two writers cannot deadlock on each other's rows. Every value is a query parameter, never part of the SQL text: a value `'; DROP TABLE x; --` is stored as that text. The table's name is the only thing built into a statement, and it must be letters, digits and `_`.
+
+---
+
+## Unchanged rows
+
+A row that already holds the value is **never written again**, in any mode. Writing a row is not free in a database: it fires the table's triggers, moves `_vt_updated_at`, sends the change signal and puts a record in the log a replica follows. The sink reads the rows it is about to write first, writes only the ones that differ, and says how many it left alone (`unchanged`). The file rows are compared by `data`, `content` and `format`, so a comment that changed in `content` is a change.
+
+An unchanged row keeps the `_vt_commit` of the write that last changed it, so `_vt_commit` answers "which commit set this value". A sync that changes nothing runs no transaction at all, and is reported as unchanged.
+
+A row someone edited by hand is different from what Git has, so the next sync writes it back. **Write even if nothing changed** in the web UI, and `GIT_UPSERT_ALL`, write every row again.
+
+---
+
+## The table
+
+One table holds both shapes. The first write of an environment makes it with `CREATE TABLE IF NOT EXISTS`:
+
+| Column | Holds |
+|---|---|
+| `_vt_id` | The primary key: the SHA-256, in hex, of the row's identity (tenant, datasource, environment, `key` or `file`, and the key or the path) |
+| `_vt_tenant`, `_vt_datasource`, `_vt_env` | Whose row it is. Environments never share keys, even in one table |
+| `key`, `value` | A `STRATEGY_KEY_VALUE` row's key and its text value |
+| `data`, `content`, `format` | A `STRATEGY_FILE` row's parsed shape, its text and the format of that text |
+| `_vt_managed_by`, `_vt_repo`, `_vt_branch`, `_vt_commit`, `_vt_file` | Who wrote it: `vartrack`, the repository, the branch, the first 12 characters of the commit and the file |
+| `_vt_updated_at` | When the row last changed |
+
+An application reads `SELECT value FROM vartrack_config WHERE _vt_env = 'production' AND key = 'database.host'`.
+
+A table that exists and has no `_vt_id` column is **not** varTrack's: the sync fails with `table X is not a varTrack table: it has no _vt_id column`, and the table is never altered. When the database user may not create the table, the sync says so and gives the statement to run once by hand.
+
+Secrets are written as values, like on MongoDB and Redis. **The column is not encrypted by varTrack:** keep a secret out of it, or rely on the database's own encryption and rights.
+
+---
+
+## Telling the application
+
+A table wakes nobody on its own. A Postgres datasource sets `notify_channel`, and a sync that changed a row sends `pg_notify` on it, inside the transaction. Postgres delivers a notification when its transaction commits, so an application never hears about a change that was rolled back, and a sync that changed nothing sends nothing.
+
+```sql
+LISTEN config_changed;
+```
+
+The payload is JSON and names no key and no value (Postgres caps a payload at 8,000 bytes, and a value may be a secret):
+
+```json
+{"tenant": "acme", "datasource": "sql-config", "env": "production", "table": "vartrack_config", "commit": "a1b2c3d4e5f6", "written": 2, "deleted": 0}
+```
+
+The application reloads on it and reads the table. MySQL has no `NOTIFY`: poll `SELECT MAX(_vt_updated_at) FROM vartrack_config WHERE _vt_env = 'production'`, which moves only when a row changed. `notify_channel` on a MySQL datasource is refused at load.
+
+---
+
+## Destination template
+
+The rule's `destination_template` names the **table** of an environment, as it names the collection on MongoDB:
+
+```cue
+destination_template: "config_{env}"      // config_staging, config_production
+```
+
+`{env}` is the environment's name with every character but a letter, a digit and `_` written as `_` (`release/1.0` is `release_1_0`), and `{tenant}` the tenant's. A name that is not a plain identifier (letters, digits and `_`, at most 63) fails the sync before anything connects. Without one, a sync writes the datasource's `table`. For `STRATEGY_SCHEMA` the same template names the database.
+
+---
+
+## Drift detection
+
+The watcher asks the orchestrator each poll; the orchestrator reads the rows varTrack wrote and compares them with what it last synced from Git. A changed or missing key is drift, and `self_heal: true` puts it back with a sync ([Drift Detection](../concepts/drift-detection.md)). `drift_ignore` and `prune.protection` match the key as Git has it.
+
+A table cannot say who changed a row, so the drift report says what it can: `changed outside varTrack after varTrack last wrote it at 2026-12-14 09:12:03 UTC`. On Postgres with `track_commit_timestamp = on` it also says when the edit was committed. For who, use a trigger or the database's audit log.
+
+---
+
+## A database's structure
+
+A datasource with `update_strategy: "STRATEGY_SCHEMA"` changes a database's structure. A sync runs the migrations the database has not run yet, in the order of their names, and records each one in a history table. A migration that ran is never run again. Start with [A database's schema from Git](../guides/database-schema.md) if this is your first one. The rest of this page is about that half.
+
+A table of config values (one with a `_vt_id` column) is not part of the structure: it changes with every sync of a values datasource, so [Drift](#drift) leaves it out.
+
+---
+
+## Configuring a structure datasource
 
 A datasource is a **server**, and the database it connects to first. The rule's `destination_template` names the **database** a sync of an environment changes, as it names the database on MongoDB; without one, a sync changes the datasource's `database`. varTrack never creates or drops a database: it has to exist.
 
@@ -19,6 +199,7 @@ datasources: [{
     database: "orders"
     username: "vartrack"
     password: "secret"                         // or a Vault reference
+    update_strategy: "STRATEGY_SCHEMA"         // a database's structure; unset is config values
     ssl:      true
     ssl_ca_path: "/etc/ssl/db-ca.pem"
   }
@@ -57,7 +238,7 @@ One rule serves every environment: `develop` changes `orders_staging` and `main`
 | `schema_fingerprint` | `true` | Report a change made to the tables by hand ([Drift](#drift)) |
 | `large_table_rows` | 100000 | A migration that locks or rewrites a table with at least this many rows (in the database it changes) is reported: [Lock and size warnings](#lock-and-size-warnings) |
 
-`update_strategy` can only be `STRATEGY_SCHEMA`, which is what it is when unset.
+`update_strategy` is `STRATEGY_SCHEMA`. Unset it is config values ([Write strategies](#write-strategies)), and a file of migrations in a values datasource fails with `a file with migrations needs update_strategy: "STRATEGY_SCHEMA" on its datasource`.
 
 **Connect to the database itself**, not through a pooler in transaction mode (PgBouncer's `pool_mode = transaction`): the sync's lock and its time limits belong to one session.
 

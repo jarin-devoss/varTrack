@@ -31,6 +31,8 @@ def datasources(monkeypatch):
     blocks = {
         SCHEMA_DATASOURCE: Settings.of("mongo", SCHEMA_DATASOURCE, update_strategy="STRATEGY_SCHEMA"),
         "mongo": Settings.of("mongo", "mongo"),
+        "sql-orders": Settings.of("sql", "sql-orders", update_strategy="STRATEGY_SCHEMA"),
+        "sql-config": Settings.of("sql", "sql-config"),
     }
     monkeypatch.setattr("app.pipeline.sinks.settings.load", lambda name, rule=None, bundle=None: blocks.get(name))
 
@@ -44,6 +46,8 @@ def test_only_a_datasource_given_a_structure_is_one():
     assert schema_rules.is_schema_rule(rule())
     assert not schema_rules.is_schema_rule(rule(datasource="mongo"))
     assert not schema_rules.is_schema_rule(rule(datasource="redis"))
+    assert schema_rules.is_schema_rule(rule(datasource="sql-orders"))
+    assert not schema_rules.is_schema_rule(rule(datasource="sql-config"))      # a row for each key, unless it says otherwise
     assert schema_rules.strict_of(rule(strict_validation=False))
     assert not schema_rules.strict_of(rule(datasource="mongo"))
 

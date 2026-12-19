@@ -8,10 +8,41 @@ import "buf/validate/validate.proto";
 import "google/api/field_behavior.proto";
 import "google/protobuf/duration.proto";
 
-// A SQL database whose structure is kept in Git as numbered migrations: a rule's file holds them, and a sync runs the
-// ones the database has not run yet. A datasource is the server, and the database it connects to first: the rule's
-// destination_template names the database an environment changes, and without one that is `database`.
+// A SQL database, in one of two ways, by update_strategy.
+//
+// Config values (STRATEGY_KEY_VALUE, the default, or STRATEGY_FILE): a row for each key, or a row for each file, in a
+// table of the database. The rule's destination_template names the table; without one that is `table`.
+//
+// A database's structure (STRATEGY_SCHEMA): a rule's file holds numbered migrations, and a sync runs the ones the
+// database has not run yet. The rule's destination_template names the database an environment changes; without one
+// that is `database`.
+//
+// A datasource is the server, and the database it connects to first.
 message SqlConfig {
+  // A row is a key or a file: there is no document to store whole.
+  option (buf.validate.message).cel = {
+    id: "sql.row_per_key_or_file",
+    message: "a SQL datasource stores a row per key or a row per file: update_strategy is STRATEGY_KEY_VALUE, STRATEGY_FILE, STRATEGY_SCHEMA or unset",
+    expression: "this.update_strategy == 0 || this.update_strategy == 1 || this.update_strategy == 3 || this.update_strategy == 4"
+  };
+  // What only a database's structure uses.
+  option (buf.validate.message).cel = {
+    id: "sql.schema_only_fields",
+    message: "history_table, statement_timeout, schema_fingerprint and large_table_rows are for update_strategy STRATEGY_SCHEMA: this datasource stores config values",
+    expression: "this.update_strategy == 4 || (this.history_table == '' && !has(this.statement_timeout) && !has(this.schema_fingerprint) && this.large_table_rows == 0)"
+  };
+  // What only config values use.
+  option (buf.validate.message).cel = {
+    id: "sql.value_only_fields",
+    message: "table and notify_channel are for config values: this datasource has update_strategy STRATEGY_SCHEMA, which names its database in the rule's destination_template",
+    expression: "this.update_strategy != 4 || (this.table == '' && this.notify_channel == '')"
+  };
+  option (buf.validate.message).cel = {
+    id: "sql.notify_is_postgres",
+    message: "notify_channel is for Postgres (LISTEN / NOTIFY): MySQL has no such signal, so poll MAX(_vt_updated_at) of the environment instead",
+    expression: "this.notify_channel == '' || this.engine == 'postgres'"
+  };
+
   // Resolved name: "sql-{tag}" if set, otherwise "sql".
   optional string tag = 1 [(google.api.field_behavior) = OPTIONAL];
 
@@ -53,10 +84,11 @@ message SqlConfig {
     (google.api.field_behavior) = OPTIONAL
   ];
 
-  // STRATEGY_SCHEMA, the only way a SQL database is synced, and what it is when unset.
+  // STRATEGY_KEY_VALUE (a row for each key; the default), STRATEGY_FILE (a row for each file: its parsed shape in
+  // `data` and the file itself in `content`) or STRATEGY_SCHEMA (a database's structure, as migrations).
   Strategy update_strategy = 12 [
     (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
-    (buf.validate.field).enum = {defined_only: true, in: [4]},
+    (buf.validate.field).enum.defined_only = true,
     (google.api.field_behavior) = OPTIONAL
   ];
   // The table that records the migrations that ran. Default vartrack_schema_history.
@@ -70,7 +102,8 @@ message SqlConfig {
     (buf.validate.field).duration.gte = {seconds: 1},
     (google.api.field_behavior) = OPTIONAL
   ];
-  // How long to wait for another sync of the database, and for a table's lock. Default 10 s.
+  // How long to wait for another sync of the database, for a table's lock, and for the lock of an environment's
+  // config values. Default 10 s.
   google.protobuf.Duration lock_timeout = 15 [
     (buf.validate.field).duration.gte = {seconds: 1},
     (google.api.field_behavior) = OPTIONAL
@@ -84,6 +117,20 @@ message SqlConfig {
   int64 large_table_rows = 17 [
     (buf.validate.field).int64.gte = 1,
     (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+  // The table config values go to when the rule has no destination_template (which names the table, with {env}).
+  // Default vartrack_config. varTrack makes it when it is missing, and never changes one it did not make.
+  string table = 18 [
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (buf.validate.field).string.pattern = "^[A-Za-z_][A-Za-z0-9_]{0,62}$",
+    (google.api.field_behavior) = OPTIONAL
+  ];
+  // Postgres only: the channel a sync that changed config values notifies (pg_notify, in the same transaction, so a
+  // change that was rolled back is never announced). The payload names no key and holds no value. Unset, nothing is sent.
+  string notify_channel = 19 [
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (buf.validate.field).string.pattern = "^[A-Za-z_][A-Za-z0-9_]{0,62}$",
     (google.api.field_behavior) = OPTIONAL
   ];
 }
