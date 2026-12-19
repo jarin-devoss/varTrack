@@ -89,18 +89,30 @@ message Rule {
 
   // The platform that sends this rule's pushes: a platforms entry's name,
   // "github", "gitea", or "{type}-{tag}" for a tagged one. With datasource it
-  // names the rule: a bundle.json rule layers the config.cue rule with the same
-  // platform and datasource, and there is at most one of each pair.
+  // names the rule (or the rule's own name, when it has one): a bundle.json rule layers the config.cue rule with the
+  // same platform and name, and there is at most one of each pair.
   string platform = 1 [
     (buf.validate.field).string.min_len = 1,
     (google.api.field_behavior) = REQUIRED
   ];
 
   // Where the rule writes: a datasources entry's name, "mongo", "redis", or
-  // "{type}-{tag}" for a tagged one ("mongo-billing").
+  // "{type}-{tag}" for a tagged one ("mongo-billing"). A datasource is a server: several rules may write to it.
   string datasource = 2 [
     (buf.validate.field).string.min_len = 1,
     (google.api.field_behavior) = REQUIRED
+  ];
+
+  // The rule's name, which its webhook URL, its page in the web UI, its events and its place in the ledger carry
+  // ("gitea/mongo-kv"). Unset, it is the rule's datasource, so a config with one rule per datasource keeps
+  // every name it has. Several rules may share a datasource when each has a name. It is the rule's identity: a
+  // bundle.json rule layers the config.cue rule with the same platform and name, so only config.cue sets it.
+  // A name may not be the name of another datasource that has a rule on the same platform.
+  string name = 56 [
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (buf.validate.field).string.pattern = "^[a-z0-9][a-z0-9_-]{0,62}$",
+    (google.api.field_behavior) = OPTIONAL,
+    (vartrack.v1.config) = {settable_in: CONFIG_CUE}
   ];
 
   // The repositories whose pushes this rule syncs, as "owner/name" glob
