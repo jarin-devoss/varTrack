@@ -63,6 +63,8 @@ def problem(rule: dict) -> str:
     if rule.get("adopt") and not sql:
         return "adopt applies to a sql rule only: it takes over a database that is already live"
     if not is_schema_rule(rule):
+        if rule.get("after"):
+            return "after applies to a database rule only: it makes an environment wait for another's migrations"
         return ""
     found = []
     environments_of = {str(env) for env in (rule.get("branch_map") or {}).values()}
@@ -70,6 +72,20 @@ def problem(rule: dict) -> str:
         if env not in environments_of:
             found.append(f"adopt names {env}, which is not an environment of the rule (branch_map names "
                          f"{', '.join(sorted(environments_of)) or 'none'})")
+    after = rule.get("after") or {}
+    for env in sorted(after):
+        if env not in environments_of:
+            found.append(f"after names {env}, which is not an environment of the rule (branch_map names "
+                         f"{', '.join(sorted(environments_of)) or 'none'})")
+        elif after[env] == env:
+            found.append(f"after: {env} waits for itself")
+        else:
+            chain, at = [env], after[env]
+            while at in after and at not in chain:       # an environment of this rule that waits in turn
+                chain.append(at)
+                at = after[at]
+            if at == env and len(chain) > 1:
+                found.append(f"after: {' waits for '.join(chain + [env])}: they wait for each other")
     environments = [key for key in ("pr_as_env", "tag_as_env") if rule.get(key)]
     if environments:
         found.append(f"a pull request or a tag never changes a database: remove {' and '.join(environments)}")

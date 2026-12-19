@@ -429,6 +429,7 @@ varTrack builds the rule a sync runs with in layers: the admin's config, the ten
 
 <!-- rule-options:admin-only -->
 - [`adopt`](rule-options.md#adopt)
+- [`after`](rule-options.md#after)
 - [`exclude_repositories`](rule-options.md#exclude_repositories)
 - [`force`](rule-options.md#force)
 - [`overrides`](rule-options.md#overrides)
