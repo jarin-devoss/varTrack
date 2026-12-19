@@ -42,6 +42,17 @@ bundle: {
 			}
 		},
 		{
+			// Config values as rows in a table of the same database: a row for each key (step 10 of the tour).
+			sql: {
+				tag:      "config"
+				engine:   "postgres"
+				host:     "postgres"
+				database: "shop"
+				username: "vartrack"
+				password: "VarTrack123"
+			}
+		},
+		{
 			// MongoDB whose indexes and validators are kept in Git: the rule names the database.
 			mongo: {
 				tag:             "schema"
@@ -241,6 +252,15 @@ bundle: {
 			schema_shape:      "nested"
 			strict_validation: true
 			schema_map: [{match: "db/postgres.yaml", schema: "db/sql-schema.cue"}]
+		},
+		// Step 10 of the tour: config values in a table. The file is not there until that step.
+		{
+			platform:   "gitea"
+			datasource: "sql-config"
+			repositories: ["vartrack-demo/demo-configs"]
+			file_name: "config/app.yaml"
+			branch_map: {main: "default"}
+			prune: true
 		},
 		{
 			platform:   "gitea"

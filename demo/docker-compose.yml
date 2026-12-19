@@ -54,7 +54,7 @@ services:
       timeout: 5s
       retries: 10
 
-  # The SQL database of the tour's step 9.
+  # The SQL database of the tour's steps 9 and 10.
   postgres:
     image: postgres:17
     networks: [vartrack]
