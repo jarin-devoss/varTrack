@@ -1772,6 +1772,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#adopt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        adopt
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -3369,6 +3380,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#adopt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        adopt
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -3718,6 +3740,14 @@
 <td>yes</td>
 <td>—</td>
 <td>the upper layer replaces it</td>
+</tr>
+<tr>
+<td><a href="#adopt"><code>adopt</code></a></td>
+<td>object</td>
+<td>yes</td>
+<td>—</td>
+<td>—</td>
+<td>only <code>config.cue</code> sets it</td>
 </tr>
 </tbody>
 </table>
@@ -4631,6 +4661,30 @@
 <tr>
 <td>Across layers</td>
 <td>the upper layer replaces it</td>
+</tr>
+</tbody>
+</table>
+<h2 id="adopt"><code>adopt</code><a class="headerlink" href="#adopt" title="Permanent link">&para;</a></h2>
+<p>SQL schema rules: the databases a rule takes over instead of building, by environment, like file_path_map. A database that holds tables and no varTrack history is refused until its environment is named here, with the last migration it has and its shape. Once the database has a history, an entry does nothing and can be removed. Only config.cue sets it: a repository cannot take a database over.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Type</td>
+<td>object</td>
+</tr>
+<tr>
+<td>Set in</td>
+<td><code>config.cue</code></td>
+</tr>
+<tr>
+<td>Across layers</td>
+<td>only <code>config.cue</code> sets it</td>
 </tr>
 </tbody>
 </table>

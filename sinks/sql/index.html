@@ -1894,6 +1894,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#what-a-migration-leaves" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a migration leaves
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#taking-over-a-live-database" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Taking over a live database
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#dry-run" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2735,6 +2757,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#what-a-migration-leaves" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a migration leaves
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#taking-over-a-live-database" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Taking over a live database
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#dry-run" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2905,6 +2949,7 @@
 </span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="w">  </span><span class="s">&quot;0004_drop_legacy&quot;</span><span class="p p-Indicator">:</span>
 </span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="w">    </span><span class="nt">sql</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">DROP TABLE legacy_orders;</span>
 </span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="w">    </span><span class="nt">destructive</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+</span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="w">    </span><span class="nt">removes</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">tables</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">legacy_orders</span><span class="p p-Indicator">]}</span>
 </span></code></pre></div>
 <p>A migration is named with four digits, an underscore and lower-case words (<code>0002_add_phone</code>). The name is its identity in the database, so it has to be unique across every file that writes to that database.</p>
 <table>
@@ -2927,12 +2972,20 @@
 <td><code>destructive</code></td>
 <td>The author's statement that this drops or empties something. The <a href="#the-schema">schema</a> checks it; the sink does not read the SQL to decide</td>
 </tr>
+<tr>
+<td><code>leaves</code></td>
+<td>What the step leaves in the database: <a href="#what-a-migration-leaves">What a migration leaves</a></td>
+</tr>
+<tr>
+<td><code>removes</code></td>
+<td>What a <code>destructive</code> step takes away. The schema requires it when the SQL drops something</td>
+</tr>
 </tbody>
 </table>
 <hr />
 <h2 id="the-schema">The schema<a class="headerlink" href="#the-schema" title="Permanent link">&para;</a></h2>
 <p>Every file is checked by a CUE schema and has to pass it: <code>strict_validation</code> is always on for this sink. Put the schema in the <a href="../../configuration/schema-registry/">schema repository</a>, as <code>schema.yaml.cue</code> for a file named <code>schema.yaml</code>, or name it with <code>schema_map</code>.</p>
-<p>This one refuses <code>DROP</code>, <code>TRUNCATE</code> and <code>DELETE FROM</code> unless the migration says <code>destructive: true</code>, so a reviewer sees it on the pull request:</p>
+<p>This one refuses <code>DROP</code>, <code>TRUNCATE</code> and <code>DELETE FROM</code> unless the migration says <code>destructive: true</code>, so a reviewer sees it on the pull request. A <code>destructive</code> migration whose SQL says <code>DROP</code> also has to say what it <code>removes</code>:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>migrations: [string]: #Migration
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>migrations: [!~&quot;^[0-9]{4}_[a-z0-9_]+$&quot;]: error(&quot;a migration is named like 0001_add_users&quot;)
 </span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>[!~&quot;^migrations$&quot;]: error(&quot;unknown key&quot;)
@@ -2941,35 +2994,80 @@
 </span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>    sql:         string &amp; !=&quot;&quot;
 </span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>    destructive: *false | bool
 </span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>    transaction: *true | bool
-</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>    if !destructive {
-</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a>        sql: !~&quot;(?i)\\b(drop|truncate)\\b|\\bdelete\\s+from\\b&quot;
-</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a>    }
-</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a>}
+</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>    leaves?:     #Objects
+</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a>    removes?:    #Objects
+</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a>    if !destructive {
+</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a>        sql: !~&quot;(?i)\\b(drop|truncate)\\b|\\bdelete\\s+from\\b&quot;
+</span><span id="__span-3-13"><a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a>    }
+</span><span id="__span-3-14"><a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a>    if destructive &amp;&amp; sql =~ &quot;(?i)\\bdrop\\b&quot; {
+</span><span id="__span-3-15"><a id="__codelineno-3-15" name="__codelineno-3-15" href="#__codelineno-3-15"></a>        removes: #Objects
+</span><span id="__span-3-16"><a id="__codelineno-3-16" name="__codelineno-3-16" href="#__codelineno-3-16"></a>        _named:  len(removes.tables) + len(removes.columns) + len(removes.indexes) + len(removes.constraints) + len(removes.views)
+</span><span id="__span-3-17"><a id="__codelineno-3-17" name="__codelineno-3-17" href="#__codelineno-3-17"></a>        _named:  &gt;0
+</span><span id="__span-3-18"><a id="__codelineno-3-18" name="__codelineno-3-18" href="#__codelineno-3-18"></a>    }
+</span><span id="__span-3-19"><a id="__codelineno-3-19" name="__codelineno-3-19" href="#__codelineno-3-19"></a>}
+</span><span id="__span-3-20"><a id="__codelineno-3-20" name="__codelineno-3-20" href="#__codelineno-3-20"></a>
+</span><span id="__span-3-21"><a id="__codelineno-3-21" name="__codelineno-3-21" href="#__codelineno-3-21"></a>#Objects: {
+</span><span id="__span-3-22"><a id="__codelineno-3-22" name="__codelineno-3-22" href="#__codelineno-3-22"></a>    tables:      *[] | [...#Table]
+</span><span id="__span-3-23"><a id="__codelineno-3-23" name="__codelineno-3-23" href="#__codelineno-3-23"></a>    columns:     *[] | [...#Column]
+</span><span id="__span-3-24"><a id="__codelineno-3-24" name="__codelineno-3-24" href="#__codelineno-3-24"></a>    indexes:     *[] | [...#Table]
+</span><span id="__span-3-25"><a id="__codelineno-3-25" name="__codelineno-3-25" href="#__codelineno-3-25"></a>    constraints: *[] | [...#Column]
+</span><span id="__span-3-26"><a id="__codelineno-3-26" name="__codelineno-3-26" href="#__codelineno-3-26"></a>    views:       *[] | [...#Table]
+</span><span id="__span-3-27"><a id="__codelineno-3-27" name="__codelineno-3-27" href="#__codelineno-3-27"></a>}
+</span><span id="__span-3-28"><a id="__codelineno-3-28" name="__codelineno-3-28" href="#__codelineno-3-28"></a>
+</span><span id="__span-3-29"><a id="__codelineno-3-29" name="__codelineno-3-29" href="#__codelineno-3-29"></a>#Table:  =~&quot;^([a-z_][a-z0-9_]*\\.)?[a-z_][a-z0-9_]*$&quot;
+</span><span id="__span-3-30"><a id="__codelineno-3-30" name="__codelineno-3-30" href="#__codelineno-3-30"></a>#Column: =~&quot;^([a-z_][a-z0-9_]*\\.){1,2}[a-z_][a-z0-9_]*$&quot;
 </span></code></pre></div>
 <div class="language-yaml highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nt">migrations</span><span class="p">:</span>
 </span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w">  </span><span class="s">&quot;0001_init&quot;</span><span class="p p-Indicator">:</span>
 </span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">    </span><span class="nt">sql</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">CREATE TABLE users (id bigserial PRIMARY KEY);</span>
-</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="w">  </span><span class="s">&quot;0002_drop_legacy&quot;</span><span class="p p-Indicator">:</span>
-</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="w">    </span><span class="nt">sql</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">DROP TABLE legacy_orders;</span>
-</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="w">    </span><span class="nt">destructive</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="w">    </span><span class="nt">leaves</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">tables</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">users</span><span class="p p-Indicator">],</span><span class="nt"> columns</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">users.id</span><span class="p p-Indicator">]}</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="w">  </span><span class="s">&quot;0002_drop_legacy&quot;</span><span class="p p-Indicator">:</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="w">    </span><span class="nt">sql</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">DROP TABLE legacy_orders;</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="w">    </span><span class="nt">destructive</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="w">    </span><span class="nt">removes</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">tables</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">legacy_orders</span><span class="p p-Indicator">]}</span>
 </span></code></pre></div>
 <div class="language-yaml highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="c1"># expect: 0002_drop_legacy</span>
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="nt">migrations</span><span class="p">:</span>
 </span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">  </span><span class="s">&quot;0002_drop_legacy&quot;</span><span class="p p-Indicator">:</span>
 </span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="w">    </span><span class="nt">sql</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">DROP TABLE legacy_orders;</span>
 </span></code></pre></div>
-<div class="language-yaml highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="c1"># expect: transacton</span>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="c1"># expect: 0002_drop_legacy</span>
 </span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="nt">migrations</span><span class="p">:</span>
-</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="w">  </span><span class="s">&quot;0001_init&quot;</span><span class="p p-Indicator">:</span>
-</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="w">    </span><span class="nt">sql</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">CREATE TABLE users (id bigserial PRIMARY KEY);</span>
-</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="w">    </span><span class="nt">transacton</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="w">  </span><span class="s">&quot;0002_drop_legacy&quot;</span><span class="p p-Indicator">:</span>
+</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="w">    </span><span class="nt">sql</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">DROP TABLE legacy_orders;</span>
+</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="w">    </span><span class="nt">destructive</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+</span></code></pre></div>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="c1"># expect: 0002_drop_legacy</span>
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="nt">migrations</span><span class="p">:</span>
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="w">  </span><span class="s">&quot;0002_drop_legacy&quot;</span><span class="p p-Indicator">:</span>
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="w">    </span><span class="nt">sql</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">DROP TABLE legacy_orders;</span>
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="w">    </span><span class="nt">destructive</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="w">    </span><span class="nt">removes</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">tables</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[]}</span>
+</span></code></pre></div>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="c1"># expect: Users-Phone</span>
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="nt">migrations</span><span class="p">:</span>
+</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="w">  </span><span class="s">&quot;0003_phone_index&quot;</span><span class="p p-Indicator">:</span>
+</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="w">    </span><span class="nt">sql</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">CREATE INDEX users_phone ON users (phone);</span>
+</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="w">    </span><span class="nt">leaves</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">indexes</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">Users-Phone</span><span class="p p-Indicator">]}</span>
+</span></code></pre></div>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="c1"># expect: phone</span>
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="nt">migrations</span><span class="p">:</span>
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="w">  </span><span class="s">&quot;0003_phone&quot;</span><span class="p p-Indicator">:</span>
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="w">    </span><span class="nt">sql</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ALTER TABLE users ADD COLUMN phone varchar(32);</span>
+</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="w">    </span><span class="nt">leaves</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">columns</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">phone</span><span class="p p-Indicator">]}</span>
+</span></code></pre></div>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="c1"># expect: transacton</span>
+</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="nt">migrations</span><span class="p">:</span>
+</span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="w">  </span><span class="s">&quot;0001_init&quot;</span><span class="p p-Indicator">:</span>
+</span><span id="__span-10-4"><a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="w">    </span><span class="nt">sql</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">CREATE TABLE users (id bigserial PRIMARY KEY);</span>
+</span><span id="__span-10-5"><a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="w">    </span><span class="nt">transacton</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
 </span></code></pre></div>
 <p>The check is a pattern over the text, not a SQL parser: it catches the common statements, not every way to lose data. Your own schema can be stricter.</p>
 <hr />
 <h2 id="what-a-sync-does">What a sync does<a class="headerlink" href="#what-a-sync-does" title="Permanent link">&para;</a></h2>
 <ol>
 <li>Takes a lock on the database, so two syncs never run at once. A second one waits <code>lock_timeout</code>, then is retried later.</li>
-<li>Creates the history table when there is none.</li>
+<li>Refuses a database that holds tables and no history (<a href="#taking-over-a-live-database">taking it over</a>); otherwise creates the history table when there is none.</li>
 <li>Compares the file with the table:</li>
 </ol>
 <table>
@@ -3009,9 +3107,79 @@
 <p>A MySQL migration, or a Postgres one with <code>transaction: false</code>, is recorded after its statement ran. A worker that dies between the two leaves the change without its row, and the next sync fails with the database's own error (<code>table already exists</code>). Look at the database, then either undo the change by hand and <strong>Sync</strong> again, or insert the row yourself: <code>sha256</code> is the SHA-256 of the migration's <code>sql</code>, exactly as the YAML gives it.</p>
 <p>A failed <code>CREATE INDEX CONCURRENTLY</code> can also leave an invalid index, which you drop by hand before trying again.</p>
 <hr />
+<h2 id="what-a-migration-leaves">What a migration leaves<a class="headerlink" href="#what-a-migration-leaves" title="Permanent link">&para;</a></h2>
+<p>A database may already have what a migration would make: someone ran it by hand, or another tool did. A migration can say what it leaves behind, and what it removes, and the sink then looks before it runs the step and after.</p>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="nt">migrations</span><span class="p">:</span>
+</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="w">  </span><span class="s">&quot;0004_phone_index&quot;</span><span class="p p-Indicator">:</span>
+</span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="w">    </span><span class="nt">sql</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">CREATE INDEX CONCURRENTLY users_phone ON users (phone);</span>
+</span><span id="__span-11-4"><a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="w">    </span><span class="nt">transaction</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
+</span><span id="__span-11-5"><a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a><span class="w">    </span><span class="nt">leaves</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">indexes</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">users_phone</span><span class="p p-Indicator">]}</span>
+</span><span id="__span-11-6"><a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a><span class="w">  </span><span class="s">&quot;0005_split_name&quot;</span><span class="p p-Indicator">:</span>
+</span><span id="__span-11-7"><a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a><span class="w">    </span><span class="nt">sql</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ALTER TABLE users ADD COLUMN first_name text, ADD COLUMN last_name text;</span>
+</span><span id="__span-11-8"><a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a><span class="w">    </span><span class="nt">leaves</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">columns</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">users.first_name</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">users.last_name</span><span class="p p-Indicator">]}</span>
+</span><span id="__span-11-9"><a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a><span class="w">  </span><span class="s">&quot;0006_drop_legacy&quot;</span><span class="p p-Indicator">:</span>
+</span><span id="__span-11-10"><a id="__codelineno-11-10" name="__codelineno-11-10" href="#__codelineno-11-10"></a><span class="w">    </span><span class="nt">sql</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">DROP TABLE legacy_orders;</span>
+</span><span id="__span-11-11"><a id="__codelineno-11-11" name="__codelineno-11-11" href="#__codelineno-11-11"></a><span class="w">    </span><span class="nt">destructive</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+</span><span id="__span-11-12"><a id="__codelineno-11-12" name="__codelineno-11-12" href="#__codelineno-11-12"></a><span class="w">    </span><span class="nt">removes</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">tables</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">legacy_orders</span><span class="p p-Indicator">]}</span>
+</span></code></pre></div>
+<p><code>leaves</code> and <code>removes</code> name <code>tables</code>, <code>columns</code> (<code>table.column</code>), <code>indexes</code>, <code>constraints</code> (<code>table.constraint</code>) and <code>views</code>. A table in another schema than the connection's is written <code>billing.invoices</code>, and a column <code>billing.invoices.total</code>. A MySQL index may be written as <code>orders_created</code> or <code>orders.orders_created</code>.</p>
+<p><strong>Before the step</strong>, which is not recorded yet:</p>
+<table>
+<thead>
+<tr>
+<th>The database</th>
+<th>Then</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>none of it is as the step says</td>
+<td>the step runs</td>
+</tr>
+<tr>
+<td>all of it is</td>
+<td>the step is recorded with <code>how = found</code> and does not run: <code>found migration 0004_phone_index: index users_phone is already there</code></td>
+</tr>
+<tr>
+<td>some of it is</td>
+<td>the file fails and nothing is recorded: <code>migration 0005_split_name is half done: column users.first_name is there, column users.last_name is not there: finish it by hand, or split it</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>After the step</strong>, and before its row is written, every name is checked again, and an index has to be valid. On Postgres, in a transaction, a step that fails the check is rolled back as a whole. On MySQL, and on Postgres with <code>transaction: false</code>, the statement has run, so the step is not recorded and the file fails with <code>column users.last_name is not there after it ran</code>; the next sync finds it done or half done, as above.</p>
+<p>The history table's <code>how</code> column says how each row came to be: <code>ran</code>, <code>adopted</code> or <code>found</code>.</p>
+<hr />
+<h2 id="taking-over-a-live-database">Taking over a live database<a class="headerlink" href="#taking-over-a-live-database" title="Permanent link">&para;</a></h2>
+<p>A database that holds tables and has no varTrack history is <strong>refused</strong>. The sink changes nothing, not even the history table, and says:</p>
+<blockquote>
+<p><code>the database orders_production already holds 14 tables and no varTrack history: to take it over, add to the rule in config.cue adopt: {production: {through: "&lt;the last migration it already has&gt;", shape: "4f1c9a…"}}</code></p>
+</blockquote>
+<p>The dry run says the same. The long digit string is the SHA-256 of the database's <strong>shape</strong>: its base tables, columns, indexes and constraints, as <a href="#drift">Drift</a> keeps them. To take the database over, the operator puts it in the rule in <code>config.cue</code>, in a pull request a reviewer approves:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>rules: [{
+</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>  platform:   &quot;github&quot;
+</span><span id="__span-12-3"><a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>  datasource: &quot;sql-orders&quot;
+</span><span id="__span-12-4"><a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>  repositories: [&quot;acme/orders&quot;]
+</span><span id="__span-12-5"><a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a>  file_name:  &quot;db/schema.yaml&quot;
+</span><span id="__span-12-6"><a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a>  branch_map: {develop: &quot;staging&quot;, main: &quot;production&quot;}
+</span><span id="__span-12-7"><a id="__codelineno-12-7" name="__codelineno-12-7" href="#__codelineno-12-7"></a>  destination_template: &quot;orders_{env}&quot;
+</span><span id="__span-12-8"><a id="__codelineno-12-8" name="__codelineno-12-8" href="#__codelineno-12-8"></a>  adopt: {
+</span><span id="__span-12-9"><a id="__codelineno-12-9" name="__codelineno-12-9" href="#__codelineno-12-9"></a>    production: {through: &quot;0002_create_orders&quot;, shape: &quot;4f1c9a6e2b7d03a18c5e9f4b6d2a7c1e0b3f58a9d4c6e7120a3b5c8d9e1f2a4b&quot;}   // as the refusal gave it
+</span><span id="__span-12-10"><a id="__codelineno-12-10" name="__codelineno-12-10" href="#__codelineno-12-10"></a>  }
+</span><span id="__span-12-11"><a id="__codelineno-12-11" name="__codelineno-12-11" href="#__codelineno-12-11"></a>}]
+</span></code></pre></div>
+<p><code>adopt</code> is a map from an environment to <code>{through, shape}</code>, as <code>file_path_map</code> is. <code>staging</code> has no entry, so its database is built from the file. Only <code>config.cue</code> sets it: a repository's <code>vartrack.json</code> cannot take a database over.</p>
+<p>The next sync, with the lock held:</p>
+<ol>
+<li>Reads the database's shape. If its SHA-256 is not <code>shape</code>, <strong>nothing happens</strong>: <code>the database orders_production changed since adopt was written: its shape is now 7be20d…</code>. A database that is not the one that was reviewed is not taken over.</li>
+<li>Checks that every migration up to <code>through</code> that says what it <code>leaves</code> or <code>removes</code> is in that state.</li>
+<li>Records those migrations with <code>how = adopted</code>, keeps the shape, and runs the ones after <code>through</code>. The dry run's line is <code>adopt migrations 0001_init to 0002_create_orders</code>, and the result <code>adopted migrations 0001_init to 0002_create_orders</code>.</li>
+</ol>
+<p>Once the history holds migrations, <code>adopt</code> does nothing, and the dry run says <code>adopt is done: it can be removed from the rule</code>.</p>
+<p>The shape is always pinned: there is no way to say "any shape". With <code>schema_fingerprint: false</code> the sink does not claim the whole database, so it is not refused for holding tables; when the first migration of an empty history then fails because its table exists, the error ends with <code>this database already has it: if it is live, take it over with adopt</code>.</p>
+<hr />
 <h2 id="dry-run">Dry run<a class="headerlink" href="#dry-run" title="Permanent link">&para;</a></h2>
-<p>A dry run lists the migrations that would run and what would stop them, and changes nothing. Use <strong>Dry run</strong> in the web UI, or:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>vt<span class="w"> </span>sync<span class="w"> </span>--revision<span class="w"> </span>main<span class="w"> </span>--datasource<span class="w"> </span>sql-orders<span class="w"> </span>--env<span class="w"> </span>production<span class="w"> </span>--dry-run
+<p>A dry run lists the migrations that would run and what would stop them, and changes nothing. It also says which migrations would be adopted (<code>adopt migrations 0001_init to 0002_orders</code>), which would be recorded as found (<code>record migration 0004_phone_index as found</code>), and when a database is refused for holding tables and no history. Use <strong>Dry run</strong> in the web UI, or:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>vt<span class="w"> </span>sync<span class="w"> </span>--revision<span class="w"> </span>main<span class="w"> </span>--datasource<span class="w"> </span>sql-orders<span class="w"> </span>--env<span class="w"> </span>production<span class="w"> </span>--dry-run
 </span></code></pre></div>
 <p><code>vt sync --file</code> is refused for a database: a change comes from Git.</p>
 <hr />
