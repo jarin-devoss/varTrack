@@ -1223,3 +1223,111 @@ def test_what_the_history_holds_of_a_definition_is_what_drift_compares(database)
     held = _defined().read_values(keys, "sql", "production")
     assert held["definitions.active_users.view"] == "SELECT id, email FROM users WHERE deleted_at IS NULL"
     assert held["definitions.big_orders.uses.0"] is UNREADABLE or isinstance(held["definitions.big_orders.uses.0"], Unreadable)
+
+
+# ── Staging first: after ──────────────────────────────────────────────────────────────────────────────────
+
+def _after(engine="postgres", **more):
+    rule = {"platform": "gh", "datasource": "sql", "destination_template": "orders_{env}",
+            "branch_map": {"develop": "staging", "main": "production"}, "after": {"production": "staging"}, **more}
+    return SqlSink(settings=_settings(engine), rule_config=rule)
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_production_waits_until_staging_has_what_it_would_apply(server, engine):
+    sink = _after(engine)
+    held = _sync_env(sink, "production")
+    assert held["written"] == 0
+    assert held["waiting"] == ("waiting for staging: migration 0001_init is not applied there yet; "
+                               "migration 0002_add_phone is not applied there yet")
+    assert held["note"] == held["waiting"]
+    assert server["orders_production"].history is None and server["orders_production"].ran == []   # nothing was made
+    _sync_env(sink, "staging")
+    done = _sync_env(sink, "production")
+    assert "waiting" not in done and done["written"] == 2
+    assert list(server["orders_production"].history) == ["0001_init", "0002_add_phone", "_fingerprint"]
+
+
+def test_only_what_staging_lacks_is_named_and_a_different_text_there_holds_it_back(server):
+    sink = _after()
+    first = {"migrations": {"0001_init": {"sql": "CREATE TABLE users (id int)"}}}
+    _sync_env(sink, "staging", first)
+    both = {"migrations": {**first["migrations"], "0002_x": {"sql": "SELECT 2"}}}
+    assert _sync_env(sink, "production", both)["waiting"] == "waiting for staging: migration 0002_x is not applied there yet"
+    other = {"migrations": {"0001_init": {"sql": "CREATE TABLE users (id bigint)"}}}
+    assert _sync_env(sink, "production", other)["waiting"] == (
+        "waiting for staging: migration 0001_init is not the same there")
+
+
+def test_production_waits_for_a_definition_staging_has_not_made_yet(server):
+    sink = _after()
+    data = _data(VIEWS)
+    held = _sync_env(sink, "production", data)
+    assert held["waiting"] == ("waiting for staging: view active_users is not made there yet; "
+                               "view big_orders is not made there yet")
+    _sync_env(sink, "staging", data)
+    assert "waiting" not in _sync_env(sink, "production", data)
+
+
+def test_a_sync_of_an_environment_nothing_waits_for_is_not_held(server):
+    assert "waiting" not in _sync_env(_after(), "staging")
+
+
+def test_more_than_three_lacks_are_counted(server):
+    data = {"migrations": {f"000{i}_m": {"sql": f"SELECT {i}"} for i in range(1, 6)}}
+    held = _sync_env(_after(), "production", data)
+    assert held["waiting"].endswith("and 2 more") and held["waiting"].count("migration") == 3
+
+
+def test_the_dry_run_says_production_would_wait(server):
+    sink = _after()
+    report = sink.plan(_data(), "production", FILE)
+    assert report["waiting"].startswith("waiting for staging: migration 0001_init is not applied there yet")
+    assert report["plan"][-1] == report["waiting"]
+    assert "waiting" not in sink.plan(_data(), "staging", FILE)
+
+
+@pytest.mark.parametrize("after, says", [
+    ({"production": "qa"}, ""),                                  # qa is another rule's: known at the sync
+    ({"qa": "staging"}, "after names qa, which is not an environment of the rule"),
+    ({"production": "production"}, "after: production waits for itself"),
+    ({"production": "staging", "staging": "production"}, "they wait for each other"),
+])
+def test_after_that_cannot_be_right_is_refused_at_load(after, says):
+    rule = {"platform": "gh", "datasource": "sql-orders", "branch_map": {"develop": "staging", "main": "production"},
+            "after": after}
+    found = schema_rules.problem(rule)
+    assert says in found if says else found == ""
+
+
+def test_after_is_for_a_database_rule_only():
+    assert "after applies to a database rule only" in schema_rules.problem(
+        {"platform": "gh", "datasource": "redis", "after": {"production": "staging"}})
+
+
+def test_what_a_sync_did_is_told_to_the_event_list(database):
+    first = _sync(_defined(prune=True), _data(VIEWS))
+    assert first["events"] == [
+        {"reason": "DefinitionChanged", "message": "created view active_users in shop"},
+        {"reason": "DefinitionChanged", "message": "created view big_orders in shop"}]
+    smaller = _data(VIEWS)
+    del smaller["definitions"]["big_orders"]
+    assert _sync(_defined(prune=True), smaller)["events"] == [
+        {"reason": "DefinitionDropped", "message": "dropped view big_orders in shop"}]
+    assert "events" not in _sync(_defined(prune=True), smaller)
+
+
+def test_what_a_migration_leaves_and_removes_is_not_drift(database):
+    data = {"migrations": {
+        "0001_init": {"sql": "CREATE TABLE users (id int)", "leaves": {"tables": ["users"], "columns": ["users.id"]}},
+        "0002_drop": {"sql": "DROP TABLE legacy", "destructive": True, "removes": {"tables": ["legacy"]}}}}
+    database.shape["tables"]["legacy"] = {}
+    database.effects["CREATE TABLE users"] = lambda db: db.shape["tables"].update(users={})
+    database.effects["DROP TABLE legacy"] = lambda db: db.shape["tables"].pop("legacy")
+    data["migrations"]["0001_init"]["leaves"]["columns"] = []
+    _sync(_sink(schema_fingerprint=False), data)
+    keys = list(transformer._flatten(data))
+    held = _sink().read_values(keys, "sql", "production")
+    assert set(held) == set(keys)                                          # every key is answered
+    assert held["migrations.0001_init.sql"] == "CREATE TABLE users (id int)"
+    assert all(isinstance(v, Unreadable) for k, v in held.items() if not k.endswith(".sql"))

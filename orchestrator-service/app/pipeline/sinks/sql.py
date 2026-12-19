@@ -789,6 +789,7 @@ class SqlSink(BaseSink):
         self._fingerprints = settings.get("schema_fingerprint", True) is not False
         self._engine = _Postgres if engine == "postgres" else _MySql
         self._engines: dict[str, _Engine] = {}              # {database: its connection}
+        self._others: list[Any] = []                        # the sinks of other rules this one read, to close
 
     def refuse_secrets(self, secret_fields: Collection[str], file_path: str) -> None:
         # A migration is recorded in the database, and compared with Git, by its text.
@@ -959,6 +960,56 @@ class SqlSink(BaseSink):
             return []                  # a row an older release kept: a hash, with nothing to compare with
         return sql_shape.diff(kept, db.shape())
 
+    # ── Waiting for another environment ──────────────────────────────────────
+
+    def _before(self, after: str) -> tuple[_Engine, str]:
+        """The database *after* names, and the sink it belongs to: an environment of this rule, or of the one other
+        rule of the tenant that reads the same repository and file."""
+        if after in {str(e) for e in (self._rule.get("branch_map") or {}).values()}:
+            return self._for(after), after
+        from app.pipeline.schema_utils import rules_from_bundle_all
+        from app.pipeline.sinks import create_sink
+
+        mine = self._rule
+        same = [r for r in rules_from_bundle_all(self._tenant_id)
+                if r.get("datasource") != mine.get("datasource") and r.get("repo_url") == mine.get("repo_url")
+                and r.get("file_name") == mine.get("file_name")
+                and after in {str(e) for e in (r.get("branch_map") or {}).values()}]
+        if len(same) != 1:
+            raise SqlSyncError(f"after names {after}, which is an environment of no rule that reads the same repository "
+                               f"and file" if not same else f"after names {after}, which {len(same)} rules that read "
+                               f"the same repository and file have")
+        other = create_sink(datasource=same[0]["datasource"], rule_config=same[0], tenant_id=self._tenant_id)
+        if not isinstance(other, SqlSink):
+            raise SqlSyncError(f"after names {after}, which is not a sql database")
+        self._others.append(other)
+        return other._for(after), after
+
+    def _waiting(self, db: _Engine, pending: list[Migration], steps: list[_Step], env: str) -> str:
+        """Why this sync holds back: what it would apply, and the environment its rule says to wait for does not have
+        yet, with the same sha256. "" when nothing holds it."""
+        after = (self._rule.get("after") or {}).get(env)
+        if not after:
+            return ""
+        theirs, _ = self._before(after)
+        theirs.connect()
+        records = theirs.records()
+        lacks = []
+        wanted = [(m.id, m.sha256, f"migration {m.id}") for m in pending]
+        wanted += [(s.definition.id, s.definition.sha256, f"{s.kind} {s.name}") for s in steps
+                   if s.definition is not None]
+        for record_id, sha, what in wanted:
+            held = records.get(record_id)
+            if held is None:
+                lacks.append(f"{what} is not applied there yet" if what.startswith("migration")
+                             else f"{what} is not made there yet")
+            elif held["sha256"] != sha:
+                lacks.append(f"{what} is not the same there")
+        if not lacks:
+            return ""
+        more = f" and {len(lacks) - 3} more" if len(lacks) > 3 else ""
+        return f"waiting for {after}: {'; '.join(lacks[:3])}{more}"
+
     # ── Definitions ──────────────────────────────────────────────────────────
 
     @staticmethod
@@ -1083,8 +1134,13 @@ class SqlSink(BaseSink):
             lines.append(self._adopt_line("adopt", plan.adopt))
         lines += [f"record migration {m.id} as found" if m.id in plan.found else f"apply migration {m.id}"
                   for m in plan.pending]
-        lines += [s.label for s in self._definition_steps(db, definitions, db.records(), file_path, plan.reports)]
-        return {"plan": lines, "problems": plan.problems, "reports": plan.reports, "unchanged": plan.unchanged}
+        steps = self._definition_steps(db, definitions, db.records(), file_path, plan.reports)
+        lines += [s.label for s in steps]
+        waiting = self._waiting(db, plan.pending, steps, env) if (plan.pending or steps) else ""
+        if waiting:
+            lines.append(waiting)
+        return {"plan": lines, "problems": plan.problems, "reports": plan.reports, "unchanged": plan.unchanged,
+                **({"waiting": waiting} if waiting else {})}
 
     @staticmethod
     def _adopt_line(verb: str, migrations: list[Migration]) -> str:
@@ -1104,6 +1160,7 @@ class SqlSink(BaseSink):
         db.connect()
         applied: list[str] = []
         defined: list[str] = []                 # what the definitions did
+        events: list[dict[str, str]] = []       # what the UI's event list says of this sync
         handled: list[str] = []                 # applied, or found
         kept_found = False                      # a step found done is what the database is now, as one run is
         notes: list[str] = []
@@ -1117,11 +1174,18 @@ class SqlSink(BaseSink):
                 plan = self._build(db, migrations, file_path, env, definitions)
                 if plan.problems:
                     raise SqlSyncError("; ".join(plan.problems))
+                waiting = self._waiting(db, plan.pending, self._definition_steps(
+                    db, definitions, db.records(), file_path, []), env) if self._rule.get("after") else ""
+                if waiting:
+                    return {"written": 0, "unchanged": plan.unchanged, "strategy": STRATEGY, "waiting": waiting,
+                            "note": "; ".join([waiting, *plan.reports])}
                 db.create_history()
                 for migration in plan.adopt:
                     db.record(partial_row(migration, commit_sha, time.monotonic(), rule, file_path, "adopted")())
                 if plan.adopt:
                     notes.append(self._adopt_line("adopted", plan.adopt))
+                    events.append({"reason": "DatabaseAdopted",
+                                   "message": f"{self._adopt_line('adopted', plan.adopt)} of {db.database}"})
                     logger.info("sql: %s adopted", self._adopt_line("", plan.adopt).strip())
                 for migration in plan.pending:
                     started = time.monotonic()
@@ -1131,6 +1195,7 @@ class SqlSink(BaseSink):
                         db.record(partial_row(migration, commit_sha, started, rule, file_path, "found")())
                         kept_found = True
                         notes.append(f"found migration {migration.id}: {found}")
+                        events.append({"reason": "MigrationFound", "message": f"migration {migration.id}: {found}"})
                     else:
                         db.apply(migration, partial_row(migration, commit_sha, started, rule, file_path),
                                  self._checker(db, migration))
@@ -1145,6 +1210,9 @@ class SqlSink(BaseSink):
                     started = time.monotonic()
                     self._define(db, steps, definitions, commit_sha, rule, file_path, defined)
                     notes += [f"{_PAST[s.split(' ', 1)[0]]} {s.split(' ', 1)[1]}" for s in defined]
+                    events += [{"reason": "DefinitionDropped" if s.startswith("drop ") else "DefinitionChanged",
+                                "message": f"{_PAST[s.split(' ', 1)[0]]} {s.split(' ', 1)[1]} in {db.database}"}
+                               for s in defined]
                     logger.info("sql: definitions %s", "; ".join(defined))
                 # Kept after a sync that changed something, so that one that changes nothing keeps reporting.
                 if self._fingerprints and (applied or kept_found or self._unkept(db.records())):
@@ -1166,6 +1234,7 @@ class SqlSink(BaseSink):
 
         assert plan is not None          # no failure, so the sync got as far as reading the history
         return {"written": len(applied) + len(defined), "unchanged": plan.unchanged, "strategy": STRATEGY,
+                **({"events": events} if events else {}),
                 "note": "; ".join(notes + plan.reports)}
 
     @staticmethod
@@ -1201,10 +1270,10 @@ class SqlSink(BaseSink):
                 row = records[sql_definitions.PREFIX + parts[1]]
                 out[key] = row["sql"] if parts[2] in sql_definitions.KINDS and len(parts) == 3 else UNREADABLE
                 continue
-            if len(parts) != 3 or parts[0] != "migrations" or parts[1] not in records:
+            if len(parts) < 3 or parts[0] != "migrations" or parts[1] not in records:
                 continue
-            # transaction and destructive say how to run it: the database holds neither.
-            out[key] = records[parts[1]]["sql"] if parts[2] == "sql" else UNREADABLE
+            # transaction, destructive, leaves and removes say how to run it and what it does: the database holds none.
+            out[key] = records[parts[1]]["sql"] if parts[2:] == ["sql"] else UNREADABLE
         return out
 
     def unmanaged(self, env: str, keys: Collection[str] = ()) -> list[tuple[str, str]]:
@@ -1235,6 +1304,8 @@ class SqlSink(BaseSink):
     def close(self) -> None:
         for db in self._engines.values():
             db.close()
+        for other in self._others:
+            other.close()
 
 
 def partial_row(migration: Migration, commit: str, started: float, rule: str, file_path: str, how: str = "ran"):
