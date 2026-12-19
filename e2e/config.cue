@@ -259,6 +259,7 @@ bundle: {
 				database: "e2e_schema"
 				username: "vartrack"
 				password: "VarTrack123"
+				update_strategy: "STRATEGY_SCHEMA"
 			}
 		},
 		{
@@ -269,6 +270,7 @@ bundle: {
 				database: "e2e_schema"
 				username: "vartrack"
 				password: "VarTrack123"
+				update_strategy: "STRATEGY_SCHEMA"
 			}
 		},
 		{

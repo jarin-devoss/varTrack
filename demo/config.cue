@@ -38,6 +38,7 @@ bundle: {
 				database: "shop"
 				username: "vartrack"
 				password: "VarTrack123"
+				update_strategy: "STRATEGY_SCHEMA"
 			}
 		},
 		{

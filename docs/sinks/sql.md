@@ -19,6 +19,7 @@ datasources: [{
     database: "orders"
     username: "vartrack"
     password: "secret"                         // or a Vault reference
+    update_strategy: "STRATEGY_SCHEMA"         // a database's structure; unset is config values
     ssl:      true
     ssl_ca_path: "/etc/ssl/db-ca.pem"
   }

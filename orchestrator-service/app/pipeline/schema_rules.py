@@ -1,8 +1,7 @@
 """
 app/pipeline/schema_rules.py
 ────────────────────────────
-A rule whose datasource is given a database's structure (``update_strategy: STRATEGY_SCHEMA`` on MongoDB, and every
-``sql`` datasource): its files say which indexes and tables there are, and which changes to the data run once.
+A rule whose datasource is given a database's structure (``update_strategy: STRATEGY_SCHEMA`` on MongoDB or SQL): its files say which indexes and tables there are, and which changes to the data run once.
 
 A wrong write to a config store is put right by the next one; a dropped column is not. So such a rule is held to more:
 
@@ -42,8 +41,6 @@ def is_schema_rule(rule_config: Optional[dict], datasource: str = "") -> bool:
     kind = kind_of(name)
     if kind not in _KINDS:
         return False
-    if kind == "sql":
-        return True
     try:
         return for_rule(rule, name).get("update_strategy") == SCHEMA_STRATEGY
     except Exception:

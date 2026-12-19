@@ -623,7 +623,13 @@ def test_a_history_table_that_is_not_a_plain_name_is_refused():
 
 
 BUNDLE = {"datasources": [{"sql": {"tag": "orders", "engine": "postgres", "host": "db", "database": "orders",
-                                   "username": "vt"}}]}
+                                   "username": "vt", "update_strategy": "STRATEGY_SCHEMA"}}]}
+
+
+@pytest.fixture(autouse=True)
+def the_datasource_is_given_a_structure(monkeypatch):
+    """config.cue's one sql datasource, sql-orders, keeps a database's structure."""
+    monkeypatch.setattr(datasource_settings, "_bundle", lambda: BUNDLE)
 
 
 def test_a_sql_datasource_gets_the_sql_sink_and_its_database_is_the_target(monkeypatch):
