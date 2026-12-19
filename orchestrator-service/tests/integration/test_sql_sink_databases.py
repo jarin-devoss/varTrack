@@ -101,8 +101,8 @@ def server(request):
     made.close()
 
 
-def _sync(sink: SqlSink, migrations: dict, commit: str = "a" * 40) -> dict:
-    data = {"migrations": migrations}
+def _sync(sink: SqlSink, migrations: dict, commit: str = "a" * 40, definitions: dict | None = None) -> dict:
+    data = {"migrations": migrations, **({"definitions": definitions} if definitions else {})}
     try:
         return sink.write(flat_data=transformer._flatten(data), data=data, sync_mode=None, datasource="sql",
                           env="production", repo="acme/shop", branch="main", commit_sha=commit, file_path=FILE)
@@ -492,3 +492,135 @@ def test_an_index_that_is_not_valid_is_half_done_and_a_valid_one_is_found(server
     server.query("DROP INDEX users_email_once")
     server.query("DELETE FROM users WHERE id = 2")
     assert _sync(server.sink(), {"0001_init": USERS, "0002_once": once})["note"] == "applied migration 0002_once"
+
+
+# ── Definitions ───────────────────────────────────────────────────────────────────────────────────────────
+
+ACTIVE = {"view": "SELECT id, email FROM users WHERE email <> ''"}
+BIG = {"view": "SELECT id FROM users WHERE id > 100", "uses": ["active_users"]}
+TABLES = {"0001_init": USERS}
+
+
+def _view_text(server, name: str) -> str | None:
+    if server.engine == "postgres":
+        rows = server.query("SELECT pg_get_viewdef(c.oid, true) FROM pg_class c WHERE c.relname = %s "
+                            "AND c.relkind = 'v'", (name,))
+    else:
+        rows = server.query("SELECT view_definition FROM information_schema.views WHERE table_schema = %s "
+                            "AND table_name = %s", (server.name, name))
+    return rows[0][0] if rows else None
+
+
+def _defined(server) -> dict:
+    return {r[0]: r[1:] for r in server.query(
+        "SELECT id, how, seen_sha256 FROM vartrack_schema_history WHERE id LIKE 'definition:%'")}
+
+
+def test_a_view_is_made_recorded_with_what_the_database_holds_and_made_again_when_git_changes_it(server):
+    first = _sync(server.sink(), TABLES, definitions={"active_users": ACTIVE, "big_users": BIG})
+    assert first["note"] == "applied migration 0001_init; created view active_users; created view big_users"
+    assert _view_text(server, "active_users") and _view_text(server, "big_users")
+    import hashlib
+    held = _defined(server)
+    assert held["definition:active_users"] == (
+        "defined", hashlib.sha256(_view_text(server, "active_users").encode()).hexdigest())
+    assert _sync(server.sink(), TABLES, definitions={"active_users": ACTIVE, "big_users": BIG})["written"] == 0
+    wider = {"view": "SELECT id, email, id AS twice FROM users"}
+    second = _sync(server.sink(), TABLES, definitions={"active_users": wider, "big_users": BIG})
+    assert second["note"] == "replaced view active_users"
+    assert "twice" in _view_text(server, "active_users")
+
+
+def test_a_view_changed_by_hand_is_reported_and_self_heal_puts_it_back(server):
+    definitions = {"active_users": ACTIVE}
+    _sync(server.sink(), TABLES, definitions=definitions)
+    server.query("CREATE OR REPLACE VIEW active_users AS SELECT id, email FROM users")
+    sink = server.sink()
+    data = {"migrations": TABLES, "definitions": definitions}
+    try:
+        assert sink.unmanaged("production", list(transformer._flatten(data))) == [
+            ("active_users", "view changed outside varTrack")]
+    finally:
+        sink.close()
+    assert _sync(server.sink(), TABLES, definitions=definitions)["written"] == 0
+    assert _sync(server.sink({"self_heal": True}), TABLES, definitions=definitions)["note"] == "replaced view active_users"
+    sink = server.sink()
+    try:
+        assert sink.unmanaged("production", list(transformer._flatten(data))) == []
+    finally:
+        sink.close()
+
+
+def test_a_definition_that_fails_leaves_the_ones_before_it_on_mysql_and_none_on_postgres(server):
+    definitions = {"active_users": ACTIVE, "broken": {"view": "SELECT id FROM no_such_table"}}
+    with pytest.raises(SqlSyncError, match="no_such_table") as failure:
+        _sync(server.sink(), TABLES, definitions=definitions)
+    if server.engine == "postgres":
+        assert _view_text(server, "active_users") is None and "already made" not in str(failure.value)
+    else:
+        assert _view_text(server, "active_users") is not None
+        assert "already made: create view active_users" in str(failure.value)
+
+
+def test_prune_drops_a_view_git_no_longer_has_and_not_one_that_something_else_uses(server):
+    rule = {"prune": True}
+    _sync(server.sink(rule), TABLES, definitions={"active_users": ACTIVE, "big_users": BIG})
+    assert _sync(server.sink(rule), TABLES, definitions={"active_users": ACTIVE})["note"] == "dropped view big_users"
+    assert _view_text(server, "big_users") is None and "definition:big_users" not in _defined(server)
+    server.query("CREATE VIEW by_hand AS SELECT id FROM active_users")
+    if server.engine == "postgres":       # MySQL lets a view go that another is made over
+        with pytest.raises(SqlSyncError, match="view active_users is not in Git, and something still depends on it"):
+            _sync(server.sink(rule), TABLES, definitions={})
+        assert _view_text(server, "active_users") is not None
+
+
+def test_a_migration_that_drops_a_view_is_followed_by_its_definition_in_the_same_sync(server):
+    _sync(server.sink(), TABLES, definitions={"active_users": ACTIVE})
+    drop = {"sql": "DROP VIEW active_users", "destructive": True, "removes": {"views": ["active_users"]}}
+    result = _sync(server.sink(), {**TABLES, "0002_drop": drop}, definitions={"active_users": ACTIVE})
+    assert result["note"].startswith("applied migration 0002_drop; created view active_users")
+    assert _view_text(server, "active_users")
+
+
+def test_a_view_whose_columns_change_is_made_again_with_the_view_over_it(server):
+    if server.engine != "postgres":
+        pytest.skip("MySQL replaces a view whatever its columns")
+    _sync(server.sink(), TABLES, definitions={"active_users": ACTIVE, "big_users": BIG})
+    fewer = {"view": "SELECT id FROM users"}
+    result = _sync(server.sink(), TABLES, definitions={"active_users": fewer, "big_users": BIG})
+    assert result["note"] == "replaced view active_users (and big_users, which use it)"
+    assert "email" not in _view_text(server, "active_users")
+
+
+def test_a_view_that_something_which_is_not_a_definition_uses_is_not_dropped_to_change_its_columns(server):
+    if server.engine != "postgres":
+        pytest.skip("MySQL replaces a view whatever its columns")
+    _sync(server.sink(), TABLES, definitions={"active_users": ACTIVE})
+    server.query("CREATE VIEW by_hand AS SELECT id FROM active_users")
+    with pytest.raises(SqlSyncError, match="active_users changes its columns.*not a definition depends on it"):
+        _sync(server.sink(), TABLES, definitions={"active_users": {"view": "SELECT id FROM users"}})
+    assert "email" in _view_text(server, "active_users")                  # nothing was dropped
+
+
+FUNCTION = ("CREATE OR REPLACE FUNCTION order_total(o bigint) RETURNS numeric LANGUAGE sql STABLE "
+            "AS $$ SELECT o * {n}::numeric; $$")
+
+
+def test_a_function_is_made_replaced_and_dropped_on_postgres(server):
+    if server.engine != "postgres":
+        pytest.skip("MySQL has views only")
+    rule = {"prune": True}
+    _sync(server.sink(rule), TABLES, definitions={"order_total": {"function": FUNCTION.format(n=2)}})
+    assert server.query("SELECT order_total(5)")[0][0] == 10
+    result = _sync(server.sink(rule), TABLES, definitions={"order_total": {"function": FUNCTION.format(n=3)}})
+    assert result["note"] == "replaced function order_total" and server.query("SELECT order_total(5)")[0][0] == 15
+    assert _sync(server.sink(rule), TABLES, definitions={})["note"] == "dropped function order_total"
+    assert server.query("SELECT count(*) FROM pg_proc WHERE proname = 'order_total'")[0][0] == 0
+
+
+def test_a_function_definition_is_refused_on_mysql(server):
+    if server.engine != "mysql":
+        pytest.skip("a function is Postgres's")
+    with pytest.raises(SqlSyncError, match="a function definition is for Postgres"):
+        _sync(server.sink(), TABLES, definitions={"order_total": {"function": FUNCTION.format(n=2)}})
+    assert "vartrack_schema_history" not in server.tables()

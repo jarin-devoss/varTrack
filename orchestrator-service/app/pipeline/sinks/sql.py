@@ -23,6 +23,7 @@ database has its own history table, lock and fingerprint. varTrack never creates
 """
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import logging
 import re
@@ -33,9 +34,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
-from app.pipeline.sinks import sql_shape, sql_text
+from app.pipeline.sinks import sql_definitions, sql_shape, sql_text
 from app.pipeline.sinks.base import UNREADABLE, BaseSink
 from app.pipeline.sinks.key_formatter import resolve_destination
+from app.pipeline.sinks.sql_definitions import Definition
+from app.tasks.payload import extract_prune_config
 
 logger = logging.getLogger(__name__)
 
@@ -148,9 +151,9 @@ def parse(data: Any) -> list[Migration]:
     have to guess about or leave out."""
     if not isinstance(data, dict):
         raise SchemaFileError("the file must hold a migrations section")
-    unknown = sorted(str(k) for k in data if k != "migrations")
+    unknown = sorted(str(k) for k in data if k not in ("migrations", "definitions"))
     if unknown:
-        raise SchemaFileError(f"the file: unknown key {', '.join(unknown)} (known: migrations)")
+        raise SchemaFileError(f"the file: unknown key {', '.join(unknown)} (known: migrations, definitions)")
     migrations = data.get("migrations") or {}
     if not isinstance(migrations, dict):
         raise SchemaFileError("migrations must be a section")
@@ -197,6 +200,22 @@ def problem_of(migration: Migration, engine: str) -> Optional[str]:
     return None
 
 
+@dataclass(frozen=True)
+class _Step:
+    """One definition to make again, or to drop."""
+    verb: str                                      # create, replace or drop
+    kind: str                                      # view or function
+    name: str
+    definition: Optional[Definition] = None        # not for a drop
+
+    @property
+    def label(self) -> str:
+        return f"{self.verb} {self.kind} {self.name}"
+
+
+_PAST = {"create": "created", "replace": "replaced", "drop": "dropped"}
+
+
 @dataclass
 class _Plan:
     pending: list[Migration]
@@ -212,6 +231,10 @@ class _CheckFailed(Exception):
     """What a step names that it leaves or removes is not as it says."""
 
 
+class _DefinitionFailed(_CheckFailed):
+    """A definition that cannot be made or dropped, said in the words the operator reads."""
+
+
 # ── The two engines ───────────────────────────────────────────────────────────
 
 class _Engine:
@@ -220,6 +243,7 @@ class _Engine:
     name = ""
     port = 0
     if_missing = ""                      # what ADD COLUMN says where the server has IF NOT EXISTS
+    groups = False                       # whether the definitions of a sync are made in one transaction
 
     def __init__(self, settings: Any, database: str) -> None:
         self.settings = settings
@@ -323,6 +347,38 @@ class _Engine:
         """The names of the views (and of Postgres's materialized views), as the shape names a table."""
         return {str(r[0]) for r in self.rows(*self.view_query())}
 
+    # ── definitions ──
+
+    def seen_hashes(self) -> dict[str, str]:
+        """{id: the sha256 of the database's own text of a definition, right after varTrack made it}."""
+        found = self.rows(f"SELECT id, seen_sha256 FROM {self.qualified()} WHERE how = %s", (sql_definitions.HOW,))
+        return {str(r[0]): str(r[1]) for r in found if r[1]}
+
+    def keep_definition(self, definition: Definition, commit: str, rule: str, file_path: str) -> None:
+        """Record *definition* as made, with the sha256 of the text the database now holds of it."""
+        seen = self.definition_text(definition.kind, definition.name) or ""
+        self.execute(f"DELETE FROM {self.qualified()} WHERE id = %s", (definition.id,))
+        self.record((definition.id, definition.sha256, definition.text, commit, 0, rule, file_path,
+                     sql_definitions.HOW))
+        self.execute(f"UPDATE {self.qualified()} SET seen_sha256 = %s WHERE id = %s",
+                     (hashlib.sha256(seen.encode("utf-8")).hexdigest(), definition.id))
+
+    def forget(self, record_id: str) -> None:
+        self.execute(f"DELETE FROM {self.qualified()} WHERE id = %s", (record_id,))
+
+    def make(self, definition: Definition) -> None:
+        self.execute(definition.statement(self.named(definition.name)))
+
+    @contextmanager
+    def grouped(self) -> Iterator[None]:
+        """What the definitions of one sync run in: one transaction where the server has them, else none."""
+        yield
+
+    @contextmanager
+    def attempt(self) -> Iterator[None]:
+        """One statement that may fail without taking the group with it."""
+        yield
+
     def upgrade_history(self) -> None:
         """Give a history table an older release made the columns this one reads and writes."""
         have = {str(r[0]).lower() for r in self.rows(
@@ -363,6 +419,26 @@ class _Engine:
     def view_query(self) -> tuple[str, tuple]:
         raise NotImplementedError
 
+    def named(self, name: str) -> str:
+        """*name*, as the statement that makes it writes it."""
+        raise NotImplementedError
+
+    def definition_text(self, kind: str, name: str) -> Optional[str]:
+        """The database's own text of a view or function; None when it is not there."""
+        raise NotImplementedError
+
+    def drop_definition(self, kind: str, name: str) -> None:
+        """Drop it if it is there. Never with CASCADE: what depends on it makes this fail."""
+        raise NotImplementedError
+
+    def columns_changed(self, exc: BaseException) -> bool:
+        """Whether *exc* is the server refusing to replace a view whose columns differ."""
+        return False
+
+    def still_used(self, exc: BaseException) -> Optional[str]:
+        """What the server says depends on what a drop was asked to drop; None when *exc* is not that."""
+        return None
+
     def already_there(self, exc: BaseException) -> bool:
         """Whether *exc* is the server saying the table it was asked to create exists."""
         return False
@@ -383,6 +459,7 @@ class _Engine:
 class _Postgres(_Engine):
     name, port = "postgres", 5432
     if_missing = "IF NOT EXISTS "
+    groups = True
     schema = ""
 
     def open(self) -> Any:
@@ -475,6 +552,48 @@ class _Postgres(_Engine):
 
     def already_there(self, exc: BaseException) -> bool:
         return getattr(exc, "sqlstate", None) == "42P07"
+
+    def named(self, name: str) -> str:
+        return '"%s"."%s"' % (self.schema.replace('"', '""'), name)
+
+    def definition_text(self, kind: str, name: str) -> Optional[str]:
+        if kind == "view":
+            found = self.rows("/* vartrack: definition view */ SELECT pg_get_viewdef(c.oid, true) FROM pg_class c "
+                              "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = %s AND c.relname = %s "
+                              "AND c.relkind = 'v'", (self.schema, name))
+        else:                           # an overload is another function of the name: all of them are its text
+            found = self.rows("/* vartrack: definition function */ SELECT pg_get_functiondef(p.oid) FROM pg_proc p "
+                              "JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = %s AND p.proname = %s "
+                              "AND p.prokind = 'f' ORDER BY 1", (self.schema, name))
+        return "\n".join(str(r[0]) for r in found) if found else None
+
+    def drop_definition(self, kind: str, name: str) -> None:
+        if kind == "view":
+            self.execute(f"DROP VIEW IF EXISTS {self.named(name)}")
+            return
+        for row in self.rows("/* vartrack: functions */ SELECT p.oid::regprocedure::text FROM pg_proc p "
+                             "JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = %s AND p.proname = %s "
+                             "AND p.prokind = 'f'", (self.schema, name)):
+            self.execute(f"DROP FUNCTION {row[0]}")
+
+    def columns_changed(self, exc: BaseException) -> bool:
+        return getattr(exc, "sqlstate", None) == "42P16"
+
+    def still_used(self, exc: BaseException) -> Optional[str]:
+        if getattr(exc, "sqlstate", None) != "2BP01":
+            return None
+        diag = getattr(exc, "diag", None)
+        return str(getattr(diag, "message_detail", None) or exc).replace("\n", "; ")
+
+    @contextmanager
+    def grouped(self) -> Iterator[None]:
+        with self.conn.transaction():
+            yield
+
+    @contextmanager
+    def attempt(self) -> Iterator[None]:
+        with self.conn.transaction():              # inside the group, a savepoint
+            yield
 
     def apply(self, migration: Migration, row: Any, check: Optional[Callable[[], None]] = None) -> None:
         if migration.transaction:
@@ -596,6 +715,19 @@ class _MySql(_Engine):
     def already_there(self, exc: BaseException) -> bool:
         return bool(exc.args) and exc.args[0] == 1050
 
+    def named(self, name: str) -> str:
+        return "`%s`.`%s`" % (self.database.replace("`", "``"), name)
+
+    def definition_text(self, kind: str, name: str) -> Optional[str]:
+        if kind != "view":
+            return None                   # MySQL has no definitions but views
+        found = self.rows("/* vartrack: definition view */ SELECT view_definition FROM information_schema.views "
+                          "WHERE table_schema = %s AND table_name = %s", (self.database, name))
+        return str(found[0][0]) if found else None
+
+    def drop_definition(self, kind: str, name: str) -> None:
+        self.execute(f"DROP VIEW IF EXISTS {self.named(name)}")
+
     def apply(self, migration: Migration, row: Any, check: Optional[Callable[[], None]] = None) -> None:
         # One statement. A change of data commits with its row; a schema statement commits by itself, before it.
         self.running = self.conn.thread_id()         # kept: the connection may be gone when it is needed
@@ -678,11 +810,23 @@ class SqlSink(BaseSink):
 
     # ── What a sync would do ─────────────────────────────────────────────────
 
-    def _build(self, db: _Engine, migrations: list[Migration], file_path: str, env: str) -> _Plan:
+    @staticmethod
+    def _definitions(data: Any) -> list[Definition]:
+        try:
+            return sql_definitions.parse(data)
+        except sql_definitions.DefinitionsError as exc:
+            raise SchemaFileError(str(exc)) from exc
+
+    def _build(self, db: _Engine, migrations: list[Migration], file_path: str, env: str,
+               definitions: Optional[list[Definition]] = None) -> _Plan:
         had_history = db.has_history()
         records = db.records()
         plan = _Plan([], [], [], 0)
-        taken = {name for name in records if name != _FINGERPRINT}
+        for definition in definitions or []:
+            if definition.kind == "function" and db.name != "postgres":
+                plan.problems.append(f"definitions.{definition.name}: a function definition is for Postgres: MySQL "
+                                     f"has views only")
+        taken = {name for name in records if name != _FINGERPRINT and not sql_definitions.is_definition(name)}
         plan.first_run = not taken
         adopted = self._adoption(db, migrations, env, had_history, taken, plan)
         for migration in migrations:
@@ -702,7 +846,7 @@ class SqlSink(BaseSink):
                 plan.unchanged += 1
         here = {m.id for m in migrations}
         for name, record in sorted(records.items()):
-            if record["file"] == file_path and name not in here:
+            if record["file"] == file_path and name not in here and not sql_definitions.is_definition(name):
                 plan.reports.append(f"migration {name} was removed from Git, and stays applied")
         self._foresee(db, plan)
         by_hand = self._changed_by_hand(db, records)
@@ -815,17 +959,131 @@ class SqlSink(BaseSink):
             return []                  # a row an older release kept: a hash, with nothing to compare with
         return sql_shape.diff(kept, db.shape())
 
+    # ── Definitions ──────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _text_sha(text: str) -> str:
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+    def _definition_steps(self, db: _Engine, definitions: list[Definition], records: dict[str, dict],
+                          file_path: str, reports: list[str]) -> list[_Step]:
+        """What to do about the definitions now: each one that is new, gone from the database, changed in Git, or (with
+        self_heal) changed by hand; then, with prune, each one that Git no longer has."""
+        rows = {name: row for name, row in records.items() if sql_definitions.is_definition(name)}
+        seen = db.seen_hashes() if rows else {}
+        heal = bool(self._rule.get("self_heal"))
+        steps: list[_Step] = []
+        for d in definitions:
+            row, live = rows.get(d.id), db.definition_text(d.kind, d.name)
+            if live is None:
+                steps.append(_Step("create", d.kind, d.name, d))
+            elif row is None or row["sha256"] != d.sha256:
+                steps.append(_Step("replace", d.kind, d.name, d))
+            elif heal and self._text_sha(live) != seen.get(d.id):
+                steps.append(_Step("replace", d.kind, d.name, d))
+        wanted = {d.id for d in definitions}
+        prune = extract_prune_config(self._rule)
+        for record_id in sorted((r for r in rows if r not in wanted and rows[r]["file"] == file_path), reverse=True):
+            name = sql_definitions.name_of(record_id)
+            if prune.enabled and not any(fnmatch.fnmatch(name, p) for p in prune.protection):
+                steps.append(_Step("drop", sql_definitions.kind_of(rows[record_id]["sql"]), name))
+            else:
+                reports.append(f"definition {name} was removed from Git, and stays")
+        return steps
+
+    def _define(self, db: _Engine, steps: list[_Step], definitions: list[Definition], commit: str, rule: str,
+                file_path: str, done: list[str]) -> None:
+        """Make each step, and record it. On Postgres this is one transaction, so a failure leaves none of it; on MySQL
+        each step stands, and *done* names those that were made."""
+        made: set[str] = set()
+        drops = [s for s in steps if s.verb == "drop"]
+        try:
+            with db.grouped():
+                for step in steps:
+                    if step.verb == "drop" or step.name in made:
+                        continue
+                    self._make(db, step, definitions, commit, rule, file_path, made, done)
+                self._drop(db, drops, done)
+        except Exception:
+            if db.groups:
+                done.clear()                   # nothing of it was kept
+            raise
+
+    def _make(self, db: _Engine, step: _Step, definitions: list[Definition], commit: str, rule: str, file_path: str,
+              made: set[str], done: list[str]) -> None:
+        definition = step.definition
+        assert definition is not None
+        try:
+            with db.attempt():
+                db.make(definition)
+        except Exception as exc:
+            if definition.kind != "view" or not db.columns_changed(exc):
+                raise
+            # A view whose columns differ is dropped and made again, with what uses it, in the same transaction.
+            self._make_again(db, definition, definitions, commit, rule, file_path, made, done)
+            return
+        db.keep_definition(definition, commit, rule, file_path)
+        made.add(definition.name)
+        done.append(step.label)
+
+    def _make_again(self, db: _Engine, definition: Definition, definitions: list[Definition], commit: str, rule: str,
+                    file_path: str, made: set[str], done: list[str]) -> None:
+        users = sql_definitions.dependents(definitions, definition.name)
+        for user in reversed(users):
+            db.drop_definition(user.kind, user.name)
+        try:
+            with db.attempt():
+                db.drop_definition("view", definition.name)
+        except Exception as exc:
+            said = db.still_used(exc)
+            if said is None:
+                raise
+            raise _DefinitionFailed(f"definition {definition.name} changes its columns, so it is dropped and made "
+                                    f"again, and something that is not a definition depends on it: {said}") from exc
+        for each in [definition, *users]:
+            db.make(each)
+            db.keep_definition(each, commit, rule, file_path)
+            made.add(each.name)
+        done.append(f"replace view {definition.name}" + (f" (and {', '.join(u.name for u in users)}, which use it)"
+                                                         if users else ""))
+
+    def _drop(self, db: _Engine, drops: list[_Step], done: list[str]) -> None:
+        """Drop what Git no longer has. One that another still needs is tried again after the others; what stays
+        needed fails the sync, naming it."""
+        waiting = list(drops)
+        while waiting:
+            later: list[_Step] = []
+            said = ""
+            for step in waiting:
+                try:
+                    with db.attempt():
+                        db.drop_definition(step.kind, step.name)
+                except Exception as exc:
+                    said = db.still_used(exc) or ""
+                    if not said:
+                        raise
+                    later.append(step)
+                    continue
+                db.forget(sql_definitions.PREFIX + step.name)
+                done.append(step.label)
+            if len(later) == len(waiting):
+                raise _DefinitionFailed(f"{later[0].kind} {later[0].name} is not in Git, and something still depends "
+                                        f"on it, so it is not dropped: {said}")
+            waiting = later
+
     def plan(self, data: Any, env: str, file_path: str) -> dict[str, Any]:
         """What a sync of the file would do, with nothing changed: the dry run."""
         migrations = parse(data)
+        definitions = self._definitions(data)
         db = self._for(env)
         db.connect()
-        plan = self._build(db, migrations, file_path, env)
+        plan = self._build(db, migrations, file_path, env, definitions)
         lines = []
         if plan.adopt:
             lines.append(self._adopt_line("adopt", plan.adopt))
         lines += [f"record migration {m.id} as found" if m.id in plan.found else f"apply migration {m.id}"
                   for m in plan.pending]
+        lines += [s.label for s in self._definition_steps(db, definitions, db.records(), file_path, plan.reports)]
         return {"plan": lines, "problems": plan.problems, "reports": plan.reports, "unchanged": plan.unchanged}
 
     @staticmethod
@@ -840,10 +1098,12 @@ class SqlSink(BaseSink):
                branch: str, commit_sha: str, file_path: str, labels: Any, total_sources: int,
                data: Any = None, source_text: str = "") -> dict[str, Any]:
         migrations = parse(data)
+        definitions = self._definitions(data)
         rule = f"{self._rule.get('platform')}/{datasource}"
         db = self._for(env)
         db.connect()
         applied: list[str] = []
+        defined: list[str] = []                 # what the definitions did
         handled: list[str] = []                 # applied, or found
         kept_found = False                      # a step found done is what the database is now, as one run is
         notes: list[str] = []
@@ -854,7 +1114,7 @@ class SqlSink(BaseSink):
         try:
             db.session()
             with db.locked():
-                plan = self._build(db, migrations, file_path, env)
+                plan = self._build(db, migrations, file_path, env, definitions)
                 if plan.problems:
                     raise SqlSyncError("; ".join(plan.problems))
                 db.create_history()
@@ -878,6 +1138,14 @@ class SqlSink(BaseSink):
                         notes.append(f"applied migration {migration.id}")
                         logger.info("sql: migration %s applied", migration.id)
                     handled.append(migration.id)
+                # After the migrations, which may have moved a view out of the way, and read again for that reason.
+                steps = self._definition_steps(db, definitions, db.records(), file_path, plan.reports)
+                if steps:
+                    db.session()
+                    started = time.monotonic()
+                    self._define(db, steps, definitions, commit_sha, rule, file_path, defined)
+                    notes += [f"{_PAST[s.split(' ', 1)[0]]} {s.split(' ', 1)[1]}" for s in defined]
+                    logger.info("sql: definitions %s", "; ".join(defined))
                 # Kept after a sync that changed something, so that one that changes nothing keeps reporting.
                 if self._fingerprints and (applied or kept_found or self._unkept(db.records())):
                     db.keep_fingerprint(db.shape(), commit_sha, rule)
@@ -885,15 +1153,19 @@ class SqlSink(BaseSink):
             raise
         except _CheckFailed as exc:
             kind, why = SqlSyncError, str(exc)
+            if defined:
+                why += f"; already made: {', '.join(defined)}"
         except Exception as exc:
             kind, why = db.failure(exc, time.monotonic() - started)
+            if defined:
+                why += f"; already made: {', '.join(defined)}"
             if plan is not None and plan.first_run and not handled and not plan.adopt and db.already_there(exc):
                 why += ": this database already has it: if it is live, take it over with adopt"
         if kind is not None:
             raise kind(self._stopped(why, plan, handled))
 
         assert plan is not None          # no failure, so the sync got as far as reading the history
-        return {"written": len(applied), "unchanged": plan.unchanged, "strategy": STRATEGY,
+        return {"written": len(applied) + len(defined), "unchanged": plan.unchanged, "strategy": STRATEGY,
                 "note": "; ".join(notes + plan.reports)}
 
     @staticmethod
@@ -923,6 +1195,12 @@ class SqlSink(BaseSink):
         out: dict[str, str] = {}
         for key in keys:
             parts = key.split(".")
+            if parts[0] == "definitions" and len(parts) > 2 and sql_definitions.PREFIX + parts[1] in records:
+                # What Git said last time: a definition changed by hand is a pair of unmanaged, and self_heal makes it
+                # again at the next sync. uses says the order, which the database does not hold.
+                row = records[sql_definitions.PREFIX + parts[1]]
+                out[key] = row["sql"] if parts[2] in sql_definitions.KINDS and len(parts) == 3 else UNREADABLE
+                continue
             if len(parts) < 3 or parts[0] != "migrations" or parts[1] not in records:
                 continue
             # transaction, destructive, leaves and removes say how to run it and what it does: the database holds none.
@@ -930,11 +1208,29 @@ class SqlSink(BaseSink):
         return out
 
     def unmanaged(self, env: str, keys: Collection[str] = ()) -> list[tuple[str, str]]:
-        if not self._fingerprints:
-            return []
         db = self._for(env)
         db.connect()
-        return self._changed_by_hand(db, db.records())
+        records = db.records()
+        found = self._changed_by_hand(db, records)
+        return found + self._definitions_by_hand(db, records, keys)
+
+    def _definitions_by_hand(self, db: _Engine, records: dict[str, dict], keys: Collection[str]) -> list[tuple[str, str]]:
+        """Each definition of the file whose text in the database is not what varTrack made: (name, why)."""
+        names = sorted({k.split(".")[1] for k in keys if k.startswith("definitions.") and k.count(".") >= 2})
+        rows = {sql_definitions.name_of(r): v for r, v in records.items() if sql_definitions.is_definition(r)}
+        names = [n for n in names if n in rows]
+        if not names:
+            return []
+        seen = db.seen_hashes()
+        found = []
+        for name in names:
+            kind = sql_definitions.kind_of(rows[name]["sql"])
+            live = db.definition_text(kind, name)
+            if live is None:
+                found.append((name, f"{kind} was dropped outside varTrack"))
+            elif self._text_sha(live) != seen.get(sql_definitions.PREFIX + name):
+                found.append((name, f"{kind} changed outside varTrack"))
+        return found
 
     def close(self) -> None:
         for db in self._engines.values():

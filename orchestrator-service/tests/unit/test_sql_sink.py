@@ -5,6 +5,8 @@ and MySQL.
 """
 from __future__ import annotations
 
+import hashlib
+import re
 import ssl
 import sys
 from contextlib import contextmanager
@@ -16,7 +18,7 @@ import yaml
 
 from app.pipeline import datasource_settings, push_attempts, schema_rules, transformer
 from app.pipeline.sinks import create_sink, sql_shape, sql_text
-from app.pipeline.sinks.base import Unreadable
+from app.pipeline.sinks.base import UNREADABLE, Unreadable
 from app.pipeline.sinks.settings import Settings
 from app.pipeline.sinks.sql import SchemaFileError, SqlSink, SqlSyncError, parse, problem_of, Migration
 from app.pipeline.stage_sync import place_of
@@ -55,6 +57,10 @@ class FakeDatabase:
         self.shape = sql_shape.empty()              # what the tables are: the shape a sync keeps
         self.views: set[str] = set()
         self.effects: dict[str, Any] = {}           # {part of a statement: what it does to the shape}
+        self.defs: dict[tuple[str, str], str] = {}  # {(kind, name): the database's own text of a view or function}
+        self.seen: dict[str, str] = {}              # {definition id: seen_sha256}
+        self.used: dict[str, str] = {}              # {definition: what depends on it, which a drop refuses}
+        self.fail_once: dict[str, Exception] = {}   # as fail, for the first statement only
         self.history_columns = {"id", "sha256", "sql_text", "commit_sha", "applied_at", "duration_ms", "rule", "file",
                                 "how", "seen_sha256"}
         self.lock_free = True
@@ -81,6 +87,19 @@ class FakeDatabase:
         return FakeConnection(self)
 
 
+class Dependents(Exception):
+    """Postgres refusing a drop: something depends on it."""
+
+    def __init__(self, what):
+        super().__init__(f"cannot drop: {what}")
+        self.sqlstate = "2BP01"
+        self.diag = SimpleNamespace(message_detail=what)
+
+
+class ColumnsChanged(Exception):
+    sqlstate = "42P16"
+
+
 class FakeCursor:
     def __init__(self, database):
         self.db, self.found, self.description = database, [], None
@@ -104,6 +123,8 @@ class FakeCursor:
         for part, error in db.fail.items():
             if part in query:
                 raise error
+        for part in [p for p in db.fail_once if p in query]:
+            raise db.fail_once.pop(part)
         if "current_schema" in query:
             self._answer([("public",)])
         elif "set_config" in query or query.startswith("SET SESSION") or "advisory" in query:
@@ -112,6 +133,12 @@ class FakeCursor:
             self._answer([(1 if db.lock_free else 0,)])
         elif "RELEASE_LOCK" in query:
             self._answer([(1,)])
+        elif "vartrack: definition " in query:
+            kind = query.split("vartrack: definition ")[1].split(" */")[0]
+            text = db.defs.get((kind, args[1]))
+            self._answer([] if text is None else [(text,)])
+        elif "vartrack: functions" in query:
+            self._answer([(f"{name}()",) for kind, name in sorted(db.defs) if kind == "function" and name == args[1]])
         elif "vartrack: views" in query:
             self._answer([(name,) for name in sorted(db.views)])
         elif "vartrack: " in query:
@@ -126,6 +153,10 @@ class FakeCursor:
             db.history = {} if db.history is None else db.history
         elif query.startswith("SELECT id, sha256"):
             self._answer([(r[0], r[1], r[2], r[6]) for r in db.history.values()])
+        elif query.startswith("SELECT id, seen_sha256"):
+            self._answer([(i, db.seen[i]) for i in db.history if i in db.seen and db.history[i][7] == "defined"])
+        elif query.startswith("UPDATE") and "seen_sha256" in query:
+            db.seen[args[1]] = args[0]
         elif query.startswith("INSERT INTO"):
             assert args[0] not in db.history, "duplicate key"
             db.history[args[0]] = args
@@ -136,11 +167,28 @@ class FakeCursor:
             for part, effect in db.effects.items():
                 if part in query:
                     effect(db)
+            self._definitions(query)
+
+    def _definitions(self, query):
+        """What a statement that makes or drops a view or function does to what the database holds."""
+        db, text = self.db, query.strip()
+        view = re.match(r'CREATE OR REPLACE VIEW \S*?[."`]+(\w+)[."`]* AS (.*)$', text, re.S)
+        function = re.match(r'CREATE OR REPLACE FUNCTION (\w+)\(', text)
+        drop = re.match(r'DROP (VIEW|FUNCTION) (?:IF EXISTS )?(?:\S*[."`])?(\w+)["`]?$', text)
+        if view:
+            db.defs[("view", view.group(1))] = f"<{view.group(2)}>"
+        elif function:
+            db.defs[("function", function.group(1))] = text
+        elif drop:
+            kind, name = drop.group(1).lower(), drop.group(2)
+            if name in db.used:
+                raise Dependents(db.used[name])
+            db.defs.pop((kind, name), None)
 
 
 class FakeConnection:
     def __init__(self, database):
-        self.db, self.broken, self.closed, self._kept = database, False, False, None
+        self.db, self.broken, self.closed, self._kept, self._defs = database, False, False, None, {}
 
     def cursor(self):
         return FakeCursor(self.db)
@@ -157,6 +205,7 @@ class FakeConnection:
     def begin(self):
         self.db.said.append("BEGIN")
         self._kept = dict(self.db.history or {})
+        self._defs = dict(self.db.defs)
 
     def commit(self):
         self.db.said.append("COMMIT")
@@ -164,16 +213,21 @@ class FakeConnection:
     def rollback(self):
         self.db.said.append("ROLLBACK")
         self.db.history = self._kept
+        self.db.defs = self._defs
 
     @contextmanager
     def transaction(self):
+        """A transaction, or inside one a savepoint: it takes back what it did, and not what an outer one did."""
+        before = (self._kept, self._defs)
         self.begin()
         try:
             yield
         except BaseException:
             self.rollback()
+            self._kept, self._defs = before
             raise
         self.commit()
+        self._kept, self._defs = before
 
 
 @pytest.fixture
@@ -581,8 +635,8 @@ def test_a_sql_datasource_gets_the_sql_sink_and_its_database_is_the_target(monke
 
 @pytest.mark.parametrize("extra, says", [
     ({}, ""),
-    ({"prune": True}, "prune does not apply"),
-    ({"self_heal": True}, "self_heal does not apply"),
+    ({"prune": True}, ""),
+    ({"self_heal": True}, ""),
     ({"destination_template": "orders_{env}"}, ""),
     ({"pr_as_env": True}, "never changes a database"),
 ])
@@ -903,6 +957,272 @@ def test_a_first_migration_that_finds_its_table_says_the_database_is_live_when_n
     database.fail["CREATE TABLE users"] = error
     with pytest.raises(SqlSyncError, match="this database already has it: if it is live, take it over with adopt"):
         _sync(_ruled(engine, schema_fingerprint=False), LIVE)
+
+
+# ── Definitions: views and functions as state ─────────────────────────────────────────────────────────────
+
+VIEWS = """
+definitions:
+  active_users:
+    view: SELECT id, email FROM users WHERE deleted_at IS NULL
+  big_orders:
+    view: SELECT id, user_id FROM orders WHERE total > 1000
+    uses: [active_users]
+"""
+FUNCTION = """
+definitions:
+  order_total:
+    function: |
+      CREATE OR REPLACE FUNCTION order_total(o bigint) RETURNS numeric
+      LANGUAGE sql STABLE AS $$ SELECT sum(price) FROM order_lines WHERE order_id = o; $$
+"""
+
+
+def _defined(engine="postgres", **rule):
+    return SqlSink(settings=_settings(engine), rule_config={"platform": "gh", "datasource": "sql", **rule})
+
+
+def _view(database, name):
+    return database.defs.get(("view", name))
+
+
+def _drift(sink, data):
+    keys = list(transformer._flatten(data))
+    return sink.unmanaged("production", keys)
+
+
+@pytest.mark.parametrize("text, says", [
+    ("definitions: [a]", "must be a section"),
+    ("definitions: {Active: {view: SELECT 1}}", "is named like active_users"),
+    ("definitions: {a: {view: SELECT 1, function: x}}", "exactly one of view or function"),
+    ("definitions: {a: {}}", "exactly one of view or function"),
+    ("definitions: {a: {view: SELECT 1, plan: x}}", "unknown key plan"),
+    ("definitions: {a: {view: CREATE VIEW a AS SELECT 1}}", "is the query itself"),
+    ("definitions: {a: {view: 'SELECT 1; SELECT 2'}}", "holds one statement"),
+    ("definitions: {a: {function: 'CREATE OR REPLACE FUNCTION b() RETURNS int AS $$ SELECT 1 $$ LANGUAGE sql'}}",
+     "must be a statement that begins CREATE OR REPLACE FUNCTION a[(]"),
+    ("definitions: {a: {view: SELECT 1, uses: [b]}}", "names b, which is not a definition"),
+    ("definitions: {a: {view: SELECT 1, uses: [a]}}", "uses itself"),
+    ("definitions: {a: {view: SELECT 1, uses: [b]}, b: {view: SELECT 2, uses: [a]}}", "in a circle: a uses b uses a"),
+])
+def test_a_definitions_section_that_cannot_be_read_fails_the_file(database, text, says):
+    with pytest.raises(SchemaFileError, match=says):
+        _sync(_defined(), _data(text))
+    assert database.history is None
+
+
+def test_definitions_are_made_in_the_order_of_uses_and_recorded_with_what_the_database_holds(database):
+    data = _data(VIEWS.replace("[active_users]", "[active_users]"))
+    result = _sync(_defined(), data)
+    assert [q for q in database.ran if q.startswith("CREATE OR REPLACE VIEW")] == [
+        'CREATE OR REPLACE VIEW "public"."active_users" AS SELECT id, email FROM users WHERE deleted_at IS NULL',
+        'CREATE OR REPLACE VIEW "public"."big_orders" AS SELECT id, user_id FROM orders WHERE total > 1000',
+    ]
+    assert (result["written"], result["note"]) == (2, "created view active_users; created view big_orders")
+    row = database.history["definition:big_orders"]
+    assert (row[2], row[6], row[7]) == ("SELECT id, user_id FROM orders WHERE total > 1000", FILE, "defined")
+    assert database.seen["definition:big_orders"] == hashlib.sha256(b"<SELECT id, user_id FROM orders WHERE total > 1000>"
+                                                                    ).hexdigest()
+    assert row[1] == hashlib.sha256(row[2].encode()).hexdigest()
+
+
+def test_a_definition_is_made_again_only_when_git_changes_it(database):
+    _sync(_defined(), _data(VIEWS))
+    database.ran.clear()
+    again = _sync(_defined(), _data(VIEWS))
+    assert (again["written"], again["note"], database.ran) == (0, "", [])
+    changed = _data(VIEWS)
+    changed["definitions"]["active_users"]["view"] = "SELECT id FROM users"
+    result = _sync(_defined(), changed)
+    assert result["note"] == "replaced view active_users"
+    assert _view(database, "active_users") == "<SELECT id FROM users>"
+    assert database.history["definition:active_users"][2] == "SELECT id FROM users"
+
+
+def test_the_migrations_run_before_the_definitions(database):
+    data = _data(SCHEMA)
+    data.update(_data(VIEWS))
+    _sync(_defined(), data)
+    ran = database.ran
+    assert ran.index("ALTER TABLE users ADD COLUMN phone varchar(32)") < next(
+        i for i, q in enumerate(ran) if q.startswith("CREATE OR REPLACE VIEW"))
+
+
+def test_definitions_do_not_count_as_migrations_to_a_database_that_holds_tables(database):
+    database.shape["tables"]["users"] = {}
+    with pytest.raises(SqlSyncError, match="already holds 1 table"):
+        _sync(_defined(), _data(VIEWS))
+    assert database.defs == {}
+
+
+def test_a_function_is_made_on_postgres_and_refused_on_mysql_before_anything_runs(database):
+    result = _sync(_defined(), _data(FUNCTION))
+    assert result["note"] == "created function order_total"
+    assert ("function", "order_total") in database.defs
+    database.defs.clear()
+    ran = list(database.ran)
+    with pytest.raises(SqlSyncError, match="a function definition is for Postgres: MySQL has views only"):
+        _sync(_defined("mysql"), _data(FUNCTION))
+    assert database.ran == ran and database.defs == {}
+
+
+def test_mysql_makes_views_one_at_a_time(database):
+    _sync(_defined("mysql"), _data(VIEWS))
+    assert 'CREATE OR REPLACE VIEW `shop`.`active_users` AS SELECT id, email FROM users WHERE deleted_at IS NULL' in database.ran
+    assert "BEGIN" not in database.said
+
+
+def test_a_view_changed_by_hand_is_reported_and_left_alone_without_self_heal(database):
+    _sync(_defined(), _data(VIEWS))
+    database.defs[("view", "active_users")] = "<SELECT 1>"
+    database.ran.clear()
+    result = _sync(_defined(), _data(VIEWS))
+    assert (result["written"], database.ran) == (0, [])
+    assert _drift(_defined(), _data(VIEWS)) == [("active_users", "view changed outside varTrack")]
+
+
+def test_self_heal_makes_a_view_changed_by_hand_again_from_git(database):
+    _sync(_defined(self_heal=True), _data(VIEWS))
+    database.defs[("view", "active_users")] = "<SELECT 1>"
+    result = _sync(_defined(self_heal=True), _data(VIEWS))
+    assert result["note"] == "replaced view active_users"
+    assert _view(database, "active_users") == "<SELECT id, email FROM users WHERE deleted_at IS NULL>"
+    assert _drift(_defined(self_heal=True), _data(VIEWS)) == []
+
+
+def test_a_view_that_is_gone_is_made_again_and_is_reported_while_it_is_gone(database):
+    _sync(_defined(), _data(VIEWS))
+    del database.defs[("view", "big_orders")]
+    assert _drift(_defined(), _data(VIEWS)) == [("big_orders", "view was dropped outside varTrack")]
+    assert _sync(_defined(), _data(VIEWS))["note"] == "created view big_orders"
+
+
+def test_a_migration_that_moves_a_view_out_of_the_way_is_followed_by_its_definition_in_the_same_sync(database):
+    _sync(_defined(), _data(VIEWS))
+    data = _data(VIEWS)
+    data["migrations"] = {"0001_widen": {
+        "sql": "DROP VIEW big_orders", "destructive": True, "removes": {"views": ["big_orders"]}}}
+    database.effects["DROP VIEW big_orders"] = lambda db: db.defs.pop(("view", "big_orders"), None) and db.views.discard("big_orders")
+    database.views.add("big_orders")
+    database.shape["tables"]["users"] = {}              # a database that is not empty: the history says whose it is
+    result = _sync(_defined(), data)
+    assert result["note"].startswith("applied migration 0001_widen; created view big_orders")
+    assert _view(database, "big_orders") is not None
+
+
+def test_a_definition_gone_from_git_stays_and_is_said_without_prune(database):
+    _sync(_defined(), _data(VIEWS))
+    data = _data(VIEWS)
+    del data["definitions"]["big_orders"]
+    result = _sync(_defined(), data)
+    assert "definition big_orders was removed from Git, and stays" in result["note"]
+    assert _view(database, "big_orders") is not None and "definition:big_orders" in database.history
+
+
+def test_prune_drops_a_definition_gone_from_git_and_never_with_cascade(database):
+    _sync(_defined(prune=True), _data(VIEWS))
+    data = _data(VIEWS)
+    del data["definitions"]["big_orders"]
+    result = _sync(_defined(prune=True), data)
+    assert result["note"] == "dropped view big_orders"
+    assert _view(database, "big_orders") is None and "definition:big_orders" not in database.history
+    assert not any("CASCADE" in q.upper() for q in database.said)
+
+
+def test_prune_leaves_what_prune_protection_names(database):
+    rule = {"prune": {"enabled": True, "protection": ["big_*"]}}
+    _sync(_defined(**rule), _data(VIEWS))
+    data = _data(VIEWS)
+    del data["definitions"]["big_orders"]
+    result = _sync(_defined(**rule), data)
+    assert "definition big_orders was removed from Git, and stays" in result["note"]
+    assert _view(database, "big_orders") is not None
+
+
+def test_prune_drops_in_the_order_that_what_depends_on_a_view_is_dropped_first(database):
+    _sync(_defined(prune=True), _data(VIEWS))
+    database.used["active_users"] = "view big_orders depends on view active_users"
+    data = {"definitions": {}}
+    sink = _defined(prune=True)
+    # big_orders is dropped first, then active_users: the dependency is gone when it is tried again
+    original = database.used["active_users"]
+    database.effects["DROP VIEW IF EXISTS \"public\".\"big_orders\""] = lambda db: db.used.pop("active_users", None)
+    result = _sync(sink, data)
+    assert original and result["note"] == "dropped view big_orders; dropped view active_users"
+
+
+def test_prune_fails_naming_what_still_needs_a_view_that_git_no_longer_has(database):
+    _sync(_defined(prune=True), _data(VIEWS))
+    database.used["active_users"] = "table reports depends on view active_users"
+    data = _data(VIEWS)
+    del data["definitions"]["active_users"]
+    del data["definitions"]["big_orders"]
+    with pytest.raises(SqlSyncError, match="view active_users is not in Git, and something still depends on it.*"
+                                            "table reports depends on view active_users"):
+        _sync(_defined(prune=True), data)
+    assert _view(database, "active_users") is not None and "definition:active_users" in database.history
+
+
+def test_a_view_whose_columns_change_is_dropped_and_made_again_with_what_uses_it(database):
+    _sync(_defined(), _data(VIEWS))
+    changed = _data(VIEWS)
+    changed["definitions"]["active_users"]["view"] = "SELECT id FROM users"
+    database.fail_once['CREATE OR REPLACE VIEW "public"."active_users"'] = ColumnsChanged("cannot drop columns")
+    database.ran.clear()
+    result = _sync(_defined(), changed)
+    assert result["note"] == "replaced view active_users (and big_orders, which use it)"
+    assert _view(database, "active_users") == "<SELECT id FROM users>"
+    assert _view(database, "big_orders") is not None
+    drops = [q for q in database.said if q.startswith("DROP VIEW")]
+    assert drops == ['DROP VIEW IF EXISTS "public"."big_orders"', 'DROP VIEW IF EXISTS "public"."active_users"']
+
+
+def test_a_view_that_something_else_depends_on_fails_naming_it_and_changes_nothing(database):
+    _sync(_defined(), _data(VIEWS))
+    changed = _data(VIEWS)
+    changed["definitions"]["active_users"]["view"] = "SELECT id FROM users"
+    database.fail_once['CREATE OR REPLACE VIEW "public"."active_users"'] = ColumnsChanged("cannot drop columns")
+    database.used["active_users"] = "table reports depends on view active_users"
+    with pytest.raises(SqlSyncError, match="active_users changes its columns.*not a definition depends on it: "
+                                            "table reports depends on view active_users"):
+        _sync(_defined(), changed)
+    assert _view(database, "active_users") == "<SELECT id, email FROM users WHERE deleted_at IS NULL>"
+    assert _view(database, "big_orders") is not None
+    assert database.history["definition:active_users"][2].startswith("SELECT id, email")
+
+
+def test_on_postgres_one_failing_definition_leaves_none_of_them(database):
+    database.fail['CREATE OR REPLACE VIEW "public"."big_orders"'] = DriverError("syntax error", sqlstate="42601")
+    with pytest.raises(SqlSyncError, match="syntax error") as failure:
+        _sync(_defined(), _data(VIEWS))
+    assert "already made" not in str(failure.value)
+    assert _view(database, "active_users") is None and "definition:active_users" not in database.history
+
+
+def test_on_mysql_the_failure_names_the_definitions_made_before_it(database):
+    database.fail["`big_orders`"] = DriverError(1064, "syntax error")
+    with pytest.raises(SqlSyncError, match="already made: create view active_users"):
+        _sync(_defined("mysql"), _data(VIEWS))
+    assert _view(database, "active_users") is not None and "definition:active_users" in database.history
+
+
+def test_the_dry_run_names_each_definition_it_would_make_replace_or_drop(database):
+    sink = _defined(prune=True)
+    assert sink.plan(_data(VIEWS), "production", FILE)["plan"] == ["create view active_users", "create view big_orders"]
+    _sync(sink, _data(VIEWS))
+    changed = _data(VIEWS)
+    changed["definitions"]["active_users"]["view"] = "SELECT id FROM users"
+    del changed["definitions"]["big_orders"]
+    assert sink.plan(changed, "production", FILE)["plan"] == ["replace view active_users", "drop view big_orders"]
+    assert _view(database, "big_orders") is not None
+
+
+def test_what_the_history_holds_of_a_definition_is_what_drift_compares(database):
+    _sync(_defined(), _data(VIEWS))
+    keys = list(transformer._flatten(_data(VIEWS)))
+    held = _defined().read_values(keys, "sql", "production")
+    assert held["definitions.active_users.view"] == "SELECT id, email FROM users WHERE deleted_at IS NULL"
+    assert held["definitions.big_orders.uses.0"] is UNREADABLE or isinstance(held["definitions.big_orders.uses.0"], Unreadable)
 
 
 def test_what_a_migration_leaves_and_removes_is_not_drift(database):

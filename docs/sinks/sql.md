@@ -91,6 +91,8 @@ A migration is named with four digits, an underscore and lower-case words (`0002
 | `leaves` | What the step leaves in the database: [What a migration leaves](#what-a-migration-leaves) |
 | `removes` | What a `destructive` step takes away. The schema requires it when the SQL drops something |
 
+A file may also hold [`definitions`](#definitions): the views and functions that sit over the tables.
+
 ---
 
 ## The schema
@@ -102,7 +104,9 @@ This one refuses `DROP`, `TRUNCATE` and `DELETE FROM` unless the migration says 
 ```cue schema nested
 migrations: [string]: #Migration
 migrations: [!~"^[0-9]{4}_[a-z0-9_]+$"]: error("a migration is named like 0001_add_users")
-[!~"^migrations$"]: error("unknown key")
+definitions: [string]: #Definition
+definitions: [!~"^[a-z][a-z0-9_]*$"]: error("a definition is named like active_users")
+[!~"^(migrations|definitions)$"]: error("unknown key")
 
 #Migration: {
 	sql:         string & !=""
@@ -130,6 +134,20 @@ migrations: [!~"^[0-9]{4}_[a-z0-9_]+$"]: error("a migration is named like 0001_a
 
 #Table:  =~"^([a-z_][a-z0-9_]*\\.)?[a-z_][a-z0-9_]*$"
 #Column: =~"^([a-z_][a-z0-9_]*\\.){1,2}[a-z_][a-z0-9_]*$"
+
+#Definition: #View | #Function
+
+#View: {
+	view:  string & !="" & !~"(?i)^\\s*create\\b"
+	uses?: [...#Name]
+}
+
+#Function: {
+	function: =~"(?i)^\\s*create\\s+or\\s+replace\\s+function\\s"
+	uses?:    [...#Name]
+}
+
+#Name: =~"^[a-z][a-z0-9_]*$"
 ```
 
 ```yaml data
@@ -141,6 +159,12 @@ migrations:
     sql: DROP TABLE legacy_orders;
     destructive: true
     removes: {tables: [legacy_orders]}
+definitions:
+  active_users:
+    view: SELECT id, email FROM users WHERE deleted_at IS NULL
+  big_orders:
+    view: SELECT id, user_id FROM orders WHERE total > 1000
+    uses: [active_users]
 ```
 
 ```yaml data fails
@@ -148,6 +172,20 @@ migrations:
 migrations:
   "0002_drop_legacy":
     sql: DROP TABLE legacy_orders;
+```
+
+```yaml data fails
+# expect: active_users
+definitions:
+  active_users:
+    view: CREATE VIEW active_users AS SELECT id FROM users
+```
+
+```yaml data fails
+# expect: Active_Users
+definitions:
+  Active_Users:
+    view: SELECT id FROM users
 ```
 
 ```yaml data fails
@@ -216,7 +254,7 @@ The check is a pattern over the text, not a SQL parser: it catches the common st
 
 **A migration that fails stops the file.** The ones before it stay applied and recorded, and the result says where it stopped: `applied 2 of 4, failed at 0003_phone_index: …`. Nothing is rolled back and no later sync undoes it. The file is not retried until a new commit or **Sync**; a lost connection or a lock held by something else is retried.
 
-The **history table** holds `id`, `sha256`, `sql_text`, `commit_sha`, `applied_at`, `duration_ms`, `rule`, `file`, `how` and `seen_sha256`. `how` says how the row came to be (`ran` for a migration varTrack ran); `seen_sha256` is not used yet. A history table made by an older version gets the two columns at its next sync, inside the lock, and its old rows read as `ran`. Its row `_fingerprint` is the sink's own.
+The **history table** holds `id`, `sha256`, `sql_text`, `commit_sha`, `applied_at`, `duration_ms`, `rule`, `file`, `how` and `seen_sha256`. `how` says how the row came to be (`ran` for a migration varTrack ran, `defined` for a [definition](#definitions)); `seen_sha256` is set for a definition only. A history table made by an older version gets the two columns at its next sync, inside the lock, and its old rows read as `ran`. Its row `_fingerprint` is the sink's own.
 
 ### A statement that ran and was not recorded
 
@@ -258,6 +296,58 @@ migrations:
 **After the step**, and before its row is written, every name is checked again, and an index has to be valid. On Postgres, in a transaction, a step that fails the check is rolled back as a whole. On MySQL, and on Postgres with `transaction: false`, the statement has run, so the step is not recorded and the file fails with `column users.last_name is not there after it ran`; the next sync finds it done or half done, as above.
 
 The history table's `how` column says how each row came to be: `ran`, `adopted` or `found`.
+
+---
+
+## Definitions
+
+A view or a function is not a step that runs once: it is what the database should have, so the file says it as state and varTrack makes it again whenever Git's text of it changes.
+
+```yaml
+definitions:
+  active_users:
+    view: SELECT id, email, phone FROM users WHERE deleted_at IS NULL
+  order_total:
+    function: |
+      CREATE OR REPLACE FUNCTION order_total(o bigint) RETURNS numeric
+      LANGUAGE sql STABLE AS $$ SELECT sum(price * qty) FROM order_lines WHERE order_id = o $$
+  big_orders:
+    view: SELECT id, user_id FROM orders WHERE order_total(id) > 1000
+    uses: [order_total]
+```
+
+| Key | |
+|---|---|
+| `view` | The query. varTrack writes `CREATE OR REPLACE VIEW <name> AS <query>`. Postgres and MySQL |
+| `function` | The whole statement, which must begin `CREATE OR REPLACE FUNCTION <name>(`. **Postgres only**: MySQL has no `CREATE OR REPLACE FUNCTION`, and a file that names one for MySQL fails before anything runs |
+| `uses` | What has to be made first. Without it, definitions go in name order. A name that is not a definition of the file, or a circle, fails the file |
+
+A name is lower-case words (`active_users`), and a definition has exactly one of `view` or `function`.
+
+**A sync** runs the migrations first, then each definition that is:
+
+- new, or gone from the database (a migration that moved a view out of the way, with `destructive` and `removes: {views: [...]}`, is followed by its definition in the same sync);
+- changed in Git;
+- with `self_heal`, changed by hand: the database's own text of it is not the one varTrack saw when it made it.
+
+The dry run lists them as `create view active_users`, `replace view active_users`, `replace function order_total` and `drop view big_orders`.
+
+**Postgres** makes all of them in one transaction, so a failure leaves none. **MySQL** makes them one at a time, and the failure names those already made (`already made: create view active_users`).
+
+**A view whose columns change** is refused by Postgres when it is replaced. varTrack then drops it, and the definitions that `uses` it, and makes them again in order, in the same transaction. If something that is not a definition depends on the view, the sync fails and names it, and nothing was changed: add the definition to `uses`, or write a migration that moves it out of the way.
+
+Each definition is recorded as `definition:<name>` with `how = defined`: `sha256` is the hash of Git's text, and `seen_sha256` the hash of the text the database held right after varTrack made it (`pg_get_viewdef`, `pg_get_functiondef`, MySQL's `VIEW_DEFINITION`).
+
+### `self_heal` and `prune`
+
+On a rule for this sink these two settings act **on definitions only**, never on tables: a table is dropped only by a migration.
+
+| Setting | A definition... |
+|---|---|
+| `self_heal` | changed by hand is made again from Git |
+| `prune` | that Git no longer has is dropped. Never with `CASCADE`: if something still depends on it, the sync fails and names it. `prune.protection` patterns match the definition's name |
+
+Without `prune` a definition removed from Git stays in the database, and the result says so.
 
 ---
 
@@ -326,7 +416,9 @@ A change made to a table **by hand** is not in the history. After each sync that
 
 A report holds the first 50 objects and then says `and N more`. The web UI shows each as an *unmanaged* row of the rule's drift view, and `drift_ignore` matches these names: `drift_ignore: ["users.tmp_*"]` shows a table your application makes itself as *ignored*. A table that was added or dropped is one row, not one for each of its columns.
 
-It only reports: `self_heal` is refused for this sink. The report stays until a new migration is applied, or until you delete the `_fingerprint` row and **Sync**. The first sync after an upgrade from a version that kept only a hash stores the shape and reports nothing, since the old hash cannot be compared with it.
+A table is only reported: `self_heal` acts on [definitions](#definitions) alone. The report stays until a new migration is applied, or until you delete the `_fingerprint` row and **Sync**.
+
+A definition whose text in the database is not the one varTrack saw after making it shows as `active_users`, `view changed outside varTrack` (or `function changed outside varTrack`), and one that was dropped as `view was dropped outside varTrack`. A definition that is gone is made again at the next sync; one that was changed is put back with `self_heal`. The first sync after an upgrade from a version that kept only a hash stores the shape and reports nothing, since the old hash cannot be compared with it.
 
 Set `schema_fingerprint: false` for a database whose tables something else also manages.
 
@@ -334,4 +426,4 @@ Set `schema_fingerprint: false` for a database whose tables something else also 
 
 ## What a rule may not set
 
-A wrong config value is put right by the next sync. A dropped column is not, so the rule is refused, with the reason, when it sets `branch_as_env`, `file_path_map`, `pr_as_env`, `tag_as_env`, `variables_map`, `prune` or `self_heal`. A `@secret()` value in the file fails it: a migration is recorded, and compared, by its text. A repository's `vartrack.json` cannot change [which branch changes which database](../configuration/per-repo-overrides.md#rules-that-change-a-database).
+A wrong config value is put right by the next sync. A dropped column is not, so the rule is refused, with the reason, when it sets `branch_as_env`, `file_path_map`, `pr_as_env`, `tag_as_env` or `variables_map`. A `@secret()` value in the file fails it: a migration is recorded, and compared, by its text. A repository's `vartrack.json` cannot change [which branch changes which database](../configuration/per-repo-overrides.md#rules-that-change-a-database).
