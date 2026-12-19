@@ -339,6 +339,10 @@ An index the database has under **another name than the file's** is named before
 
 A data migration on a live database runs once and is recorded, as on any other. One whose `filter` matches nothing still runs, and matches nothing.
 
+### Staging first
+
+`after: {production: "staging"}` in the rule makes `production` wait until staging has applied the data migrations it would run, with the same text. Indexes and validators are state and are not waited for. How it looks, and how it ends, is the same as for [SQL](sql.md#staging-first): the sync ends with nothing written and `waiting for staging: migration 0001_backfill_phone is not applied there yet`, it is listed in *Needs attention*, and it follows when staging has synced.
+
 ### Dry run and drift
 
 A dry run lists what would be created, changed, run and dropped, and changes nothing. The keys of the file are compared with what the database holds, so a dropped index or a changed validator is out of sync. With `self_heal`, indexes and validators are put back. A data migration is never run again.
