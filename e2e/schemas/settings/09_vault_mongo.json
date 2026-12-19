@@ -14,6 +14,7 @@
     "mongo_uri": "mongodb://mongo:27017",
     "database": "vartrack",
     "collection": "vault_test",
+    "update_strategy": "STRATEGY_KEY_VALUE",
     "destination_template": "vault-test",
     "branch_map": {
       "main": "default"

@@ -386,6 +386,29 @@ bundle: {
 			prune: true
 		},
 		{
+			// Suite 34: two rules on the one Mongo server, one file feeding both, a collection each.
+			platform:   "gitea"
+			datasource: "mongo"
+			name:       "mongo-shared-kv"
+			repositories: ["vartrack-demo/demo-configs"]
+			update_strategy: "STRATEGY_KEY_VALUE"
+			file_name: "e2e-shared/settings.yaml"
+			branch_map: {"e2e-shared": "live"}
+			destination_template: "shared_kv"
+			prune: true
+		},
+		{
+			platform:   "gitea"
+			datasource: "mongo"
+			name:       "mongo-shared-doc"
+			repositories: ["vartrack-demo/demo-configs"]
+			update_strategy: "STRATEGY_DOCUMENT"
+			file_name: "e2e-shared/settings.yaml"
+			branch_map: {"e2e-shared": "live"}
+			destination_template: "shared_docs"
+			prune: true
+		},
+		{
 			platform:   "gitea"
 			datasource: "mongo"
 			name:       "mongo-schema"

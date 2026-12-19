@@ -15,6 +15,7 @@
     "self_heal": false,
     "mongo_uri": "mongodb://mongo:27017",
     "database": "vartrack",
+    "update_strategy": "STRATEGY_DOCUMENT",
     "destination_template": "{env}-documents"
   }
 ]

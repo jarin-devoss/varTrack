@@ -201,13 +201,13 @@ and wait for their files until the tour adds them). It runs no test. See
 
 `e2e/` is a stack of its own, and shares no file with `demo/`: its own `docker-compose.yml` (the Compose project `e2e`),
 `config.cue`, configs, schemas, Gitea image and seed (`e2e-seed`, which creates no webhook). Its `e2e-regression` container
-waits for the seed and runs the 33 suites of `e2e/init/test_runner.py`:
+waits for the seed and runs the 34 suites of `e2e/init/test_runner.py`:
 
 ```bash
 cd e2e
 docker compose up --build --detach
 docker compose wait e2e-regression # the exit code is the regression's: 0 only when every suite passed
-python3 check_results.py           # 33 suites, none failed, none skipped; prints the table
+python3 check_results.py           # 34 suites, none failed, none skipped; prints the table
 ```
 
 - **A suite that fails fails the run.** `e2e-regression` exits with the runner's status, CI checks the report as well (`e2e/check_results.py`), and the report (`e2e/results/benchmark.json`)

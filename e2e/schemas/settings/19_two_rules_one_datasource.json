@@ -1,0 +1,44 @@
+[
+  {
+    "platform": "gitea",
+    "datasource": "mongo",
+    "name": "mongo-shared-kv",
+    "repo_url": "http://gitea:3000/vartrack-demo/demo-configs.git",
+    "file_name": "e2e-shared/settings.yaml",
+    "repositories": [
+      "vartrack-demo/demo-configs"
+    ],
+    "branch_map": {
+      "e2e-shared": "live"
+    },
+    "branch": "main",
+    "sync_mode": "SYNC_MODE_GIT_UPSERT_ALL",
+    "prune": true,
+    "self_heal": false,
+    "mongo_uri": "mongodb://mongo:27017",
+    "database": "vartrack",
+    "update_strategy": "STRATEGY_KEY_VALUE",
+    "destination_template": "shared_kv"
+  },
+  {
+    "platform": "gitea",
+    "datasource": "mongo",
+    "name": "mongo-shared-doc",
+    "repo_url": "http://gitea:3000/vartrack-demo/demo-configs.git",
+    "file_name": "e2e-shared/settings.yaml",
+    "repositories": [
+      "vartrack-demo/demo-configs"
+    ],
+    "branch_map": {
+      "e2e-shared": "live"
+    },
+    "branch": "main",
+    "sync_mode": "SYNC_MODE_GIT_UPSERT_ALL",
+    "prune": true,
+    "self_heal": false,
+    "mongo_uri": "mongodb://mongo:27017",
+    "database": "vartrack",
+    "update_strategy": "STRATEGY_DOCUMENT",
+    "destination_template": "shared_docs"
+  }
+]
