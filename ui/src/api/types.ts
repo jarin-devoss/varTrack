@@ -230,6 +230,25 @@ export interface VtEvent {
 /** unreadable: write-only in the sink (a write-only sensitive value); ignored: matches the rule's drift_ignore. */
 export type KeyState = 'synced' | 'drifted' | 'missing' | 'unmanaged' | 'unreadable' | 'ignored';
 
+/** One object two environments' databases do not hold alike: `state` says which one has it, or that both do, differently. */
+export interface EnvironmentDifference {
+  object: string;
+  state: 'only_a' | 'only_b' | 'differs';
+  message: string;
+}
+
+/** What `GET …/targets/{env}/compare?with_target=…` answers: the database of `a` against the database of `b`. */
+export interface EnvironmentComparison {
+  a: string;
+  b: string;
+  same: boolean;
+  /** How many objects differ; `differences` lists the first 200. */
+  count: number;
+  /** How many objects each database holds. */
+  objects: [number, number];
+  differences: EnvironmentDifference[];
+}
+
 /** One flattened key of a target, Git value next to the live sink value. */
 export interface KeyEntry {
   key: string;

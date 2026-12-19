@@ -18,6 +18,7 @@ const ENDPOINTS: { screen: string; method: string; path: string; service: string
   { screen: 'Service health', method: 'GET', path: '/v1/health/readiness', service: 'orchestrator', status: 'available' },
   { screen: 'Rules, environments, dashboard', method: 'GET', path: '/v1/ui/rules[/{platform}/{datasource}]', service: 'orchestrator', status: 'available' },
   { screen: 'Keys and diff', method: 'GET', path: '/v1/ui/rules/{platform}/{datasource}/targets/{env}/keys', service: 'orchestrator', status: 'available' },
+  { screen: 'Compare with…', method: 'GET', path: '/v1/ui/rules/{platform}/{datasource}/targets/{env}/compare?with_target={env}', service: 'orchestrator', status: 'available' },
   { screen: 'Sync a rule from Git', method: 'POST', path: '/v1/ui/rules/{platform}/{datasource}/sync', service: 'orchestrator', status: 'available' },
   { screen: 'Events', method: 'GET', path: '/v1/ui/events', service: 'orchestrator', status: 'available' },
   { screen: 'Tasks, task page', method: 'GET', path: '/v1/ui/tasks[/{task_id}]', service: 'orchestrator', status: 'available' },

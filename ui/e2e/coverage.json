@@ -68,6 +68,9 @@
     "Desired state, in Git": {
       "spec": "07-rule-detail"
     },
+    "Compare": {
+      "reason": "The UI's end-to-end world holds no database rule, so the tab cannot be opened there. The tab is covered by src/features/rule/CompareTab.test.tsx, and the route it reads by the orchestrator's end-to-end checks (e2e/init/test_runner.py, \"postgres, compare\")."
+    },
     "Dismiss": {
       "spec": "23-sync-feedback"
     },
@@ -104,6 +107,9 @@
     },
     "Reason": {
       "spec": "14-events"
+    },
+    "With": {
+      "reason": "The UI's end-to-end world holds no database rule, so the tab cannot be opened there. The tab is covered by src/features/rule/CompareTab.test.tsx, and the route it reads by the orchestrator's end-to-end checks (e2e/init/test_runner.py, \"postgres, compare\")."
     },
     "Refresh": {
       "spec": "06-rules-list"
@@ -279,6 +285,21 @@
       "spec": "12-drift-and-heal"
     },
     "event.SchemaRefreshed": {
+      "spec": "14-events"
+    },
+    "event.SyncWaiting": {
+      "spec": "14-events"
+    },
+    "event.DatabaseAdopted": {
+      "spec": "14-events"
+    },
+    "event.MigrationFound": {
+      "spec": "14-events"
+    },
+    "event.DefinitionChanged": {
+      "spec": "14-events"
+    },
+    "event.DefinitionDropped": {
       "spec": "14-events"
     },
     "file.rolled_back": {

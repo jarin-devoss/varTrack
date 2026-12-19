@@ -11,6 +11,7 @@ import { Star } from '../components/Row';
 import { DriftPill, driftIcon, OpPill, SyncPill } from '../components/Status';
 import { asGroups, EventRow } from '../features/events';
 import { ruleHref, taskHref } from '../features/links';
+import { CompareTab, COMPARABLE_SINKS } from '../features/rule/CompareTab';
 import { DefinitionTab } from '../features/rule/DefinitionTab';
 import { HistoryTimeline } from '../features/rule/HistoryTimeline';
 import { KeysTab, type KeyFilter } from '../features/rule/KeysTab';
@@ -29,8 +30,8 @@ import { peekQuery, useQuery } from '../lib/useQuery';
 import { useToast } from '../components/Toasts';
 
 type RuleTab = 'overview' | 'history' | 'events' | 'definition';
-type EnvTab = 'environments' | 'keys';
-const ENV_TABS: EnvTab[] = ['environments', 'keys'];
+type EnvTab = 'environments' | 'keys' | 'compare';
+const ENV_TABS: EnvTab[] = ['environments', 'keys', 'compare'];
 const KEY_FILTERS: KeyFilter[] = ['all', 'changed', 'secrets', 'protected'];
 const SYNC_RANK: Record<SyncStatus, number> = { OutOfSync: 0, Unknown: 1, Synced: 2 };
 
@@ -106,7 +107,10 @@ export function RulePage() {
 
   const r = rule.data;
   if (r.refused) return <RefusedRule rule={r} />;
-  const envTab = ENV_TABS.includes(params.get('tab') as EnvTab) ? (params.get('tab') as EnvTab) : 'environments';
+  // Compare is for a database: two environments' migrations, tables and indexes side by side.
+  const canCompare = COMPARABLE_SINKS.includes(r.sinkType) && r.targets.filter(t => diffable(t).can).length > 1;
+  const wanted = params.get('tab') as EnvTab;
+  const envTab = ENV_TABS.includes(wanted) && (wanted !== 'compare' || canCompare) ? wanted : 'environments';
   const openEnv = r.targets.some(t => t.env === params.get('env')) ? params.get('env')! : undefined;
   const envView = ENV_VIEWS.includes(params.get('view') as EnvView) ? (params.get('view') as EnvView) : 'summary';
   const keyFilter = KEY_FILTERS.includes(params.get('keys') as KeyFilter) ? (params.get('keys') as KeyFilter) : 'all';
@@ -159,6 +163,7 @@ export function RulePage() {
           tabs={[
             { id: 'environments', label: 'Environments', count: r.targets.length },
             { id: 'keys', label: 'Keys' },
+            ...(canCompare ? [{ id: 'compare' as const, label: 'Compare with…' }] : []),
           ]}
         />
         {envTab === 'environments' && (
@@ -175,6 +180,7 @@ export function RulePage() {
             ))}
           </div>
         )}
+        {envTab === 'compare' && <CompareTab rule={r} />}
         {envTab === 'keys' && (
           <KeysTab
             rule={r}

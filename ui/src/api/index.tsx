@@ -3,6 +3,7 @@ import type {
   AuthSession,
   BundleView,
   CliSyncRequest,
+  EnvironmentComparison,
   EventQuery,
   KeyEntry,
   RuleList,
@@ -25,6 +26,8 @@ export interface VarTrackApi {
   /** *fresh* reads the sinks now instead of answering from the last read (what Refresh asks for). */
   getRule(name: string, tenant?: string, options?: { fresh?: boolean }): Promise<RuleView>;
   listKeys(rule: string, env: string, tenant?: string): Promise<KeyEntry[]>;
+  /** The database of *env* against that of *withEnv* (a database rule): what one holds that the other does not. */
+  compareEnvironments(rule: string, env: string, withEnv: string, tenant?: string): Promise<EnvironmentComparison>;
   listEvents(query?: EventQuery): Promise<VtEvent[]>;
   listTasks(query?: TaskQuery): Promise<Task[]>;
   getTask(taskId: string): Promise<Task>;
