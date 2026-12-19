@@ -4037,6 +4037,254 @@ def suite_32_oci_sink(orchestrator, gitea, gitea_url, oci_rules):
     return result
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Suite 33 — config values in SQL tables
+# ─────────────────────────────────────────────────────────────────────────────
+#
+# sql-config (Postgres) keeps a row for each key, in a table for each environment, and tells a channel when a sync changed
+# something. sql-config-file (MySQL) keeps a row for each file. What an application would read is checked in the tables.
+
+SQLCFG_BRANCHES = {"live": "e2e-sqlcfg", "next": "e2e-sqlcfg-next"}     # environment -> the branch that feeds it
+SQLCFG_PATH = "e2e-sql/config.yaml"
+SQLFILE_BRANCH = "e2e-sqlfile"
+SQLFILE_PATH = "e2e-sql/file.yaml"
+SQLCFG_SCHEMA = Path("/e2e/schemas/cue/sql-config.cue")
+SQLCFG_CHANNEL = "e2e_config"
+SQLCFG_DATABASE = "e2e_schema"              # both engines' database of the stack
+SQLFILE_TABLE = "e2e_config_file"
+SQLCFG_V1 = """# the checkout service
+app:
+  name: checkout
+  replicas: 3
+database:
+  host: db.internal
+  port: 5432
+"""
+SQLCFG_V2 = SQLCFG_V1.replace("replicas: 3", "replicas: 5")
+SQLCFG_V3 = SQLCFG_V2.replace("  port: 5432\n", "")
+SQLCFG_KEYS_V1 = {"app.name": "checkout", "app.replicas": "3", "database.host": "db.internal", "database.port": "5432"}
+
+
+def _values(table: str) -> dict[str, str]:
+    """{key: value} of a Postgres values table, as an application would read it."""
+    return {k: v for k, v in _sql("postgres", f'SELECT "key", "value" FROM {table} WHERE "key" IS NOT NULL',
+                                  SQLCFG_DATABASE)}
+
+
+def _stamps(table: str) -> dict[str, str]:
+    return {k: c for k, c in _sql("postgres", f'SELECT "key", _vt_commit FROM {table} WHERE "key" IS NOT NULL',
+                                  SQLCFG_DATABASE)}
+
+
+def _updated(engine: str, table: str) -> list:
+    database = SQLCFG_DATABASE
+    return _sql(engine, f"SELECT _vt_updated_at FROM {table} ORDER BY _vt_id", database)
+
+
+def _reasons(session, orchestrator, datasource: str, env: str) -> str:
+    resp = session.get(f"{orchestrator}/v1/ui/rules/gitea/{datasource}/targets/{env}/keys", timeout=40)
+    return json.dumps(resp.json()) if resp.ok else f"{resp.status_code}"
+
+
+def suite_33_sql_config_values(orchestrator, gitea, gitea_url, key_rules, file_rules):
+    """A SQL datasource stores config values like every other sink: a row for each key (Postgres) or for each file
+    (MySQL), a table for each environment, one transaction for a sync, a row that holds the value left alone, a value
+    changed by hand read as drift and put back, a key that left Git deleted, and a notification only for a change."""
+    result = SuiteResult(33, "SQL tables hold config values: a row for each key or file, and a signal for a change",
+                         "17_sql_config.json", key_rules[0]["datasource"])
+    banner("Suite 33: config values in SQL tables")
+    if not HAS_SQL:
+        result.add_check("psycopg and pymysql are available", False, "not installed")
+        result.finish("fail")
+        return result
+    key_ds, file_ds = key_rules[0]["datasource"], file_rules[0]["datasource"]
+    tenant = key_rules[0].get("tenant_id", DEMO_TENANT)
+    tables = {env: f"e2e_config_{env}" for env in SQLCFG_BRANCHES}
+
+    def push(datasource: str, branch: str, path: str, content: str, label: str) -> tuple[str, TaskOutcome | None]:
+        sha = gitea.push_file_on(CONFIG_REPO, path, content.encode(), f"e2e: {label}", branch)
+        return sha, sync(datasource, branch, path, sha, label)
+
+    def sync(datasource: str, branch: str, path: str, sha: str, label: str) -> TaskOutcome | None:
+        task_id = trigger_push(orchestrator, datasource, branch, sha, gitea_url, [path])
+        result.add_check(f"{label}: push accepted", task_id is not None, str(task_id))
+        if not task_id:
+            return None
+        result.task_id = task_id
+        return wait_for_task(orchestrator, task_id)
+
+    def forget() -> None:
+        r = _broker()
+        try:
+            forget_applied(r, key_ds)
+            forget_applied(r, file_ds)
+        finally:
+            r.close()
+
+    listener = None
+    try:
+        for table in tables.values():
+            _sql("postgres", f"DROP TABLE IF EXISTS {table}", SQLCFG_DATABASE)
+        _sql("mysql", f"DROP TABLE IF EXISTS {SQLFILE_TABLE}")
+        for branch in (*SQLCFG_BRANCHES.values(), SQLFILE_BRANCH):
+            gitea.delete_branch(CONFIG_REPO, branch)
+            gitea.ensure_branch(CONFIG_REPO, branch)
+        for datasource, env in ((key_ds, "live"), (key_ds, "next"), (file_ds, "live")):
+            _forget_let_go_target(datasource, env, tenant)
+        gitea.push_schema_file("sql/config.cue", SQLCFG_SCHEMA.read_bytes(), "e2e: sql config schema")
+        result.schema_commit = gitea.push_bundle([*key_rules, *file_rules])
+        warmed = warm_schema(orchestrator, tenant)
+        result.add_check("Schema registry warmed at the pushed commit",
+                         warmed["schema_commit"] == result.schema_commit and warmed["rules_loaded"] > 0,
+                         f"rules={warmed['rules_loaded']} holds={warmed['schema_commit'][:12] or '(none)'} "
+                         f"pushed={result.schema_commit[:12]}")
+
+        # ── A row for each key: the table is made by the first sync ──
+        live = SQLCFG_BRANCHES["live"]
+        sha, first = push(key_ds, live, SQLCFG_PATH, SQLCFG_V1, "keys, first")
+        if first:
+            check_synced(result, first, "keys, first: ")
+        result.add_check("keys, first: a row for each key, holding its value as text",
+                         _values(tables["live"]) == SQLCFG_KEYS_V1, str(_values(tables["live"])))
+        stamp = _sql("postgres", f'SELECT DISTINCT _vt_tenant, _vt_datasource, _vt_env, _vt_managed_by, _vt_commit, '
+                                 f'_vt_file FROM {tables["live"]}', SQLCFG_DATABASE)
+        result.add_check("keys, first: each row says whose it is, and which commit and file it came from",
+                         stamp == [(tenant, key_ds, "live", "vartrack", sha[:12], SQLCFG_PATH)], str(stamp))
+
+        # ── The same commit again: no row is written ──
+        before = _updated("postgres", tables["live"])
+        forget()
+        time.sleep(1.2)
+        again = sync(key_ds, live, SQLCFG_PATH, sha, "keys, unchanged")
+        result.add_check("keys, unchanged: the task finished SUCCEEDED and wrote nothing",
+                         bool(again) and again.state == "SUCCEEDED"
+                         and not any(f.get("written") for f in again.files),
+                         _files_summary(again.files) if again else "no task")
+        result.add_check("keys, unchanged: no row moved _vt_updated_at", _updated("postgres", tables["live"]) == before, "")
+
+        # ── A change writes the row that differs, and sends one notification that names no key and no value ──
+        listener = psycopg.connect(host=os.environ.get("POSTGRES_HOST", "postgres"), dbname=SQLCFG_DATABASE,
+                                   autocommit=True, user=os.environ.get("SQL_USER", "vartrack"),
+                                   password=os.environ.get("SQL_PASSWORD", "VarTrack123"))
+        listener.execute(f"LISTEN {SQLCFG_CHANNEL}")
+        changed_sha, changed = push(key_ds, live, SQLCFG_PATH, SQLCFG_V2, "keys, change")
+        if changed:
+            check_synced(result, changed, "keys, change: ")
+        result.add_check("keys, change: the value changed", _values(tables["live"])["app.replicas"] == "5",
+                         str(_values(tables["live"])))
+        stamps = _stamps(tables["live"])
+        result.add_check("keys, change: only the changed row has the new commit",
+                         stamps["app.replicas"] == changed_sha[:12]
+                         and {k: v for k, v in stamps.items() if k != "app.replicas"} == {
+                             k: sha[:12] for k in SQLCFG_KEYS_V1 if k != "app.replicas"}, str(stamps))
+        heard = list(listener.notifies(timeout=5, stop_after=1))
+        body = json.loads(heard[0].payload) if heard else {}
+        result.add_check("keys, change: one notification on the channel, in the transaction",
+                         len(heard) == 1 and body.get("env") == "live" and body.get("written") == 1, str(body))
+        result.add_check("keys, change: it names no key and holds no value",
+                         bool(heard) and "replicas" not in heard[0].payload and "checkout" not in heard[0].payload, "")
+        forget()
+        sync(key_ds, live, SQLCFG_PATH, changed_sha, "keys, unchanged again")
+        result.add_check("keys, unchanged again: nothing is announced", list(listener.notifies(timeout=2)) == [], "")
+
+        # ── Someone changes a value by hand ──
+        _sql("postgres", f"UPDATE {tables['live']} SET value = '9' WHERE key = 'app.replicas'", SQLCFG_DATABASE)
+        session = ui_session(orchestrator, gitea_url)
+        time.sleep(3)       # longer than the stack's UI_COMPARE_TTL_SECONDS
+        state = _drift_of(session, orchestrator, key_ds, "live")
+        result.add_check("hand edit: the environment reads drifted", state == "drifted", state)
+        result.add_check("hand edit: the drift says when varTrack last wrote the row",
+                         "changed outside varTrack after varTrack last wrote it at" in _reasons(
+                             session, orchestrator, key_ds, "live"), "")
+        healed = ui_sync(result, orchestrator, gitea_url, key_ds, "live", "hand edit: ")
+        result.add_check("hand edit: syncing writes the one row back",
+                         bool(healed) and _values(tables["live"])["app.replicas"] == "5", str(_values(tables["live"])))
+
+        # ── A key that leaves Git is deleted ──
+        _, pruned = push(key_ds, live, SQLCFG_PATH, SQLCFG_V3, "keys, a key leaves")
+        if pruned:
+            check_synced(result, pruned, "keys, a key leaves: ")
+        result.add_check("keys, a key leaves: its row is gone and the others stay",
+                         "database.port" not in _values(tables["live"]) and len(_values(tables["live"])) == 3,
+                         str(_values(tables["live"])))
+
+        # ── Another environment has a table of its own ──
+        nxt = SQLCFG_BRANCHES["next"]
+        _, other = push(key_ds, nxt, SQLCFG_PATH, SQLCFG_V1, "keys, second environment")
+        if other:
+            check_synced(result, other, "keys, second environment: ")
+        result.add_check("keys, second environment: its own table, and the first is untouched",
+                         _values(tables["next"]) == SQLCFG_KEYS_V1 and "database.port" not in _values(tables["live"]),
+                         str(_values(tables["next"])))
+
+        # ── A row for each file: the file itself and the shape it parsed to ──
+        sha, first = push(file_ds, SQLFILE_BRANCH, SQLFILE_PATH, SQLCFG_V1, "file, first")
+        if first:
+            check_synced(result, first, "file, first: ")
+        rows = _sql("mysql", f"SELECT `key`, `data`, `content`, `format`, `_vt_file` FROM {SQLFILE_TABLE}",
+                    SQLCFG_DATABASE)
+        data = json.loads(rows[0][1]) if rows and isinstance(rows[0][1], (str, bytes)) else (rows[0][1] if rows else None)
+        result.add_check("file, first: one row for the file, not for its keys",
+                         len(rows) == 1 and rows[0][0] is None, str(rows)[:200])
+        result.add_check("file, first: data is the parsed shape, nested",
+                         data == {"app": {"name": "checkout", "replicas": 3},
+                                  "database": {"host": "db.internal", "port": 5432}}, str(data))
+        result.add_check("file, first: content is the file byte for byte, comment and all",
+                         bool(rows) and rows[0][2] == SQLCFG_V1 and rows[0][3] == "yaml" and rows[0][4] == SQLFILE_PATH,
+                         str(rows)[:200])
+
+        before = _updated("mysql", SQLFILE_TABLE)
+        forget()
+        time.sleep(1.2)
+        again = sync(file_ds, SQLFILE_BRANCH, SQLFILE_PATH, sha, "file, unchanged")
+        result.add_check("file, unchanged: nothing is written and the row did not move",
+                         bool(again) and again.state == "SUCCEEDED" and not any(f.get("written") for f in again.files)
+                         and _updated("mysql", SQLFILE_TABLE) == before,
+                         _files_summary(again.files) if again else "no task")
+
+        # A comment alone is a change to the file the application reads.
+        _, comment = push(file_ds, SQLFILE_BRANCH, SQLFILE_PATH, SQLCFG_V1.replace("checkout service", "checkout service, v2"),
+                          "file, a comment")
+        if comment:
+            check_synced(result, comment, "file, a comment: ")
+        result.add_check("file, a comment: content has it, and still one row",
+                         _sql("mysql", f"SELECT count(*), max(content) FROM {SQLFILE_TABLE}", SQLCFG_DATABASE)[0][0] == 1
+                         and "checkout service, v2" in _sql("mysql", f"SELECT content FROM {SQLFILE_TABLE}",
+                                                            SQLCFG_DATABASE)[0][0], "")
+
+        _sql("mysql", f"UPDATE {SQLFILE_TABLE} SET `data` = JSON_SET(`data`, '$.app.replicas', 9)", SQLCFG_DATABASE)
+        time.sleep(3)
+        state = _drift_of(session, orchestrator, file_ds, "live")
+        result.add_check("file, hand edit: the environment reads drifted", state == "drifted", state)
+        healed = ui_sync(result, orchestrator, gitea_url, file_ds, "live", "file, hand edit: ")
+        shape = _sql("mysql", f"SELECT `data` FROM {SQLFILE_TABLE}", SQLCFG_DATABASE)[0][0]
+        shape = json.loads(shape) if isinstance(shape, (str, bytes)) else shape
+        result.add_check("file, hand edit: syncing writes the file back",
+                         bool(healed) and shape["app"]["replicas"] == 3, str(shape))
+
+        result.finish("pass" if all(c["passed"] for c in result.checks) else "fail")
+    except Exception as exc:
+        result.error = traceback.format_exc()
+        err(f"Suite 33 raised exception: {exc}")
+        result.finish("fail")
+    finally:
+        if listener is not None:
+            listener.close()
+        try:
+            for branch in (*SQLCFG_BRANCHES.values(), SQLFILE_BRANCH):
+                gitea.delete_branch(CONFIG_REPO, branch)
+            gitea.push_bundle([])
+            warm_schema(orchestrator, tenant)
+        except Exception:
+            pass
+        # Held, as suites 30 to 32 leave it: the browser tests push commits a poll pass would sync behind their backs.
+        hold_git_poll()
+
+    colour_code = colour.GREEN if result.status == "pass" else colour.RED
+    print(f"\n  {colour_code}→ Suite 33 {result.status.upper()} ({result.duration_ms:.0f} ms){colour.NC}")
+    return result
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="VarTrack E2E test runner")
     parser.add_argument("--settings-dir", default="/e2e/schemas/settings")
@@ -4059,7 +4307,7 @@ def main() -> None:
     gitea = GiteaClient(args.gitea, args.gitea_user, args.gitea_pass)
 
     hold_git_poll()          # until suite 30
-    banner("VarTrack E2E Test Runner — 32 Suites / 12 Sinks + CUE + Vault")
+    banner("VarTrack E2E Test Runner — 33 Suites / 12 Sinks + CUE + Vault")
     run_started = datetime.now(timezone.utc).isoformat()
     global_t0 = time.monotonic()
 
@@ -4082,6 +4330,8 @@ def main() -> None:
     dual_mongo  = s.get("11_dual_mongo_secret.json", [{}, {}])
     git_sink    = s.get("15_git_sink.json",          [{}])
     oci_sink    = s.get("16_oci_sink.json",          [{}])
+    sql_keys    = s.get("17_sql_config.json",        [{}])
+    sql_files   = s.get("18_sql_config_file.json",   [{}])
 
     # Push CUE validation schema to Gitea schemas repo (used by suites 13-15).
     cue_schema_path = Path("/e2e/schemas/cue/app-settings.yaml.cue")
@@ -4177,6 +4427,9 @@ def main() -> None:
 
     # ── An OCI registry as the sink (32) ──────────────────────────────────────
     results.append(suite_32_oci_sink(args.orchestrator, gitea, args.gitea, oci_sink))
+
+    # ── Config values in SQL tables (33) ──────────────────────────────────────
+    results.append(suite_33_sql_config_values(args.orchestrator, gitea, args.gitea, sql_keys, sql_files))
 
     # ── Summary ───────────────────────────────────────────────────────────────
     total_ms   = (time.monotonic() - global_t0) * 1000

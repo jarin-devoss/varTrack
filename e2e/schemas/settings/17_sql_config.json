@@ -1,0 +1,21 @@
+[
+  {
+    "platform": "gitea",
+    "datasource": "sql-config",
+    "repo_url": "http://gitea:3000/vartrack-demo/demo-configs.git",
+    "repositories": [
+      "vartrack-demo/demo-configs"
+    ],
+    "file_name": "e2e-sql/config.yaml",
+    "branch_map": {
+      "e2e-sqlcfg": "live",
+      "e2e-sqlcfg-next": "next"
+    },
+    "destination_template": "e2e_config_{env}",
+    "schema_shape": "nested",
+    "schema_map": [
+      {"match": "e2e-sql/**", "schema": "sql/config.cue"}
+    ],
+    "prune": true
+  }
+]
