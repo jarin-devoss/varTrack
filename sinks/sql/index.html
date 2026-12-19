@@ -1966,6 +1966,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#compare-two-databases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Compare two databases
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#dry-run" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2879,6 +2890,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#compare-two-databases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Compare two databases
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#dry-run" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3445,12 +3467,30 @@
 <p>An urgent fix for production: remove the entry from <code>after</code> in <code>config.cue</code> in a reviewed pull request. No command skips it.</p>
 <p>The dry run says it too: <code>waiting for staging: …</code>.</p>
 <hr />
+<h2 id="compare-two-databases">Compare two databases<a class="headerlink" href="#compare-two-databases" title="Permanent link">&para;</a></h2>
+<p><strong>Compare with…</strong>, a tab of the Environments panel of a database rule (it shows with two written environments or more), reads the databases of two environments and says what one holds that the other does not. The same answer comes from the API:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>GET /v1/ui/rules/{platform}/{datasource}/targets/{env}/compare?with_target={env}
+</span></code></pre></div>
+<p>Add <code>&amp;with={platform}/{datasource}</code> when the other environment belongs to another rule (staging on another server). It needs permission to read both environments, reads both databases, and changes nothing.</p>
+<p>It compares the two things varTrack knows about a database:</p>
+<ul>
+<li><strong>The history:</strong> a migration or a definition that is in one and not the other, or has a different sha256, or came to be another way (<code>adopted</code>, <code>found</code>, <code>defined</code>).</li>
+<li><strong>The shape:</strong> the tables, columns, indexes and constraints, read live, each object that differs. The history table itself is left out.</li>
+</ul>
+<p>Each difference is a sentence in the drift report's words:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>migration 0042_add_phone is in staging and not in production
+</span><span id="__span-19-2"><a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>column users.phone is in staging and not in production
+</span><span id="__span-19-3"><a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a>index orders_tmp is in production and not in staging
+</span><span id="__span-19-4"><a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a>migration 0007_backfill differs: sha256 3fa1c2d9e0b4 in staging, sha256 91be07c4a2d8, adopted in production
+</span></code></pre></div>
+<p>The first 200 differences are listed, and the count says how many there are.</p>
+<hr />
 <h2 id="dry-run">Dry run<a class="headerlink" href="#dry-run" title="Permanent link">&para;</a></h2>
 <p>A dry run lists the migrations that would run and what would stop them, and changes nothing. It also says which migrations would be adopted (<code>adopt migrations 0001_init to 0002_orders</code>), which would be recorded as found (<code>record migration 0004_phone_index as found</code>), the <a href="#definitions">definitions</a> it would make (<code>create view active_users</code>), and when a database is refused for holding tables and no history. Use <strong>Dry run</strong> in the web UI, or:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>vt<span class="w"> </span>sync<span class="w"> </span>--revision<span class="w"> </span>main<span class="w"> </span>--datasource<span class="w"> </span>sql-orders<span class="w"> </span>--env<span class="w"> </span>production<span class="w"> </span>--dry-run
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-20-1"><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a>vt<span class="w"> </span>sync<span class="w"> </span>--revision<span class="w"> </span>main<span class="w"> </span>--datasource<span class="w"> </span>sql-orders<span class="w"> </span>--env<span class="w"> </span>production<span class="w"> </span>--dry-run
 </span></code></pre></div>
 <p><strong>On a pull request,</strong> the file of the branch can be checked against the real database before it is merged:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>vt<span class="w"> </span>sync<span class="w"> </span>--file<span class="w"> </span>db/schema.yaml<span class="w"> </span>--datasource<span class="w"> </span>sql-orders<span class="w"> </span>--env<span class="w"> </span>production<span class="w"> </span>--dry-run<span class="w"> </span>--wait
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-21-1"><a id="__codelineno-21-1" name="__codelineno-21-1" href="#__codelineno-21-1"></a>vt<span class="w"> </span>sync<span class="w"> </span>--file<span class="w"> </span>db/schema.yaml<span class="w"> </span>--datasource<span class="w"> </span>sql-orders<span class="w"> </span>--env<span class="w"> </span>production<span class="w"> </span>--dry-run<span class="w"> </span>--wait
 </span></code></pre></div>
 <p>It only reads: it takes no lock and creates nothing, not even the history table. The step fails when the plan has a problem (an edited migration, a half-done step, a database that holds tables and no history). Run it once for each environment. A write of a local file is still refused: <code>vt sync --file</code> without <code>--dry-run</code> fails, because a change comes from Git.</p>
 <hr />

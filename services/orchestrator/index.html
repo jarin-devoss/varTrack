@@ -3047,6 +3047,11 @@ three intervals (<code>no Git poll for 9 min</code>). It stays ready, since push
 <td>Desired value (Git) and current value (sink) of every key</td>
 </tr>
 <tr>
+<td><code>GET</code></td>
+<td><code>/v1/ui/rules/{platform}/{datasource}/targets/{env}/compare?with_target={env}</code></td>
+<td>The objects one environment's database holds that another's does not</td>
+</tr>
+<tr>
 <td><code>POST</code></td>
 <td><code>/v1/ui/rules/{platform}/{datasource}/sync</code></td>
 <td>Re-sync environments from the branch head in Git — body <code>{"envs": [], "dryRun": false, "prune": false}</code></td>

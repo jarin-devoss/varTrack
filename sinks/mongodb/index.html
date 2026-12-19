@@ -1770,6 +1770,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#compare-two-databases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Compare two databases
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#dry-run-and-drift" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3007,6 +3018,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#compare-two-databases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Compare two databases
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#dry-run-and-drift" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3414,6 +3436,8 @@ the regression uses to check prune and per-key drift.</p>
 <p>A step that rebuilds an index (<code>force</code>), creates a unique index, or runs a data migration on a collection with at least <code>large_collection_documents</code> documents (default 100000, <code>estimatedDocumentCount</code>, in the database that sync changes) is said in the dry run and in the sync's note, and still runs: <code>rebuild index users.email_1 (force): the index is dropped first, so queries that used it scan the collection until the new one is built: users has about 3.1M documents here</code>.</p>
 <h3 id="staging-first">Staging first<a class="headerlink" href="#staging-first" title="Permanent link">&para;</a></h3>
 <p><code>after: {production: "staging"}</code> in the rule makes <code>production</code> wait until staging has applied the data migrations it would run, with the same text. Indexes and validators are state and are not waited for. How it looks, and how it ends, is the same as for <a href="../sql/#staging-first">SQL</a>: the sync ends with nothing written and <code>waiting for staging: migration 0001_backfill_phone is not applied there yet</code>, it is listed in <em>Needs attention</em>, and it follows when staging has synced.</p>
+<h3 id="compare-two-databases">Compare two databases<a class="headerlink" href="#compare-two-databases" title="Permanent link">&para;</a></h3>
+<p><strong>Compare with…</strong> on the rule's page (and <code>GET /v1/ui/rules/{platform}/{datasource}/targets/{env}/compare?with_target={env}</code>) reads the databases of two environments and lists what one holds that the other does not: data migrations (by sha256), collections, validators and indexes. <code>index users.phone_1 is in staging and not in production</code>. See <a href="../sql/#compare-two-databases">SQL</a> for the answer's shape; it is the same for both.</p>
 <h3 id="dry-run-and-drift">Dry run and drift<a class="headerlink" href="#dry-run-and-drift" title="Permanent link">&para;</a></h3>
 <p>A dry run lists what would be created, changed, run and dropped, and changes nothing. It can be run from a pull request on the file of its branch (<code>vt sync --file db/mongo.yaml --datasource mongo-orders --env production --dry-run</code>), where it also counts the documents a new validator would fail. The keys of the file are compared with what the database holds, so a dropped index or a changed validator is out of sync. With <code>self_heal</code>, indexes and validators are put back. A data migration is never run again.</p>
 <p>An index someone made in a collection the file names, and the file does not, is shown as an <em>unmanaged</em> row of the drift view, named <code>users.email_unique</code>, with the reason <code>index is in the database and not in the file</code>. It is shown and not counted as drift; <code>prune</code> drops it. <code>drift_ignore: ["users.tmp_*"]</code> shows the ones that match as <em>ignored</em>, as it does for a SQL database's tables.</p>
