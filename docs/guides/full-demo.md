@@ -63,7 +63,7 @@ TOKEN=$(curl -s -u demo-admin:VarTrack123 -X POST -H "Content-Type: application/
   -d '{"name":"vt","scopes":["read:user","read:repository"]}' \
   http://localhost:3000/api/v1/users/demo-admin/tokens | python3 -c "import sys,json;print(json.load(sys.stdin)['sha1'])")
 vt login --server http://localhost:5657 --token "$TOKEN"
-vt sync --file app-settings.yaml --datasource mongo-primary --env staging --wait   # the full demo's rule tracks app-settings.yaml
+vt sync --file app-settings.yaml --rule mongo-primary --env staging --wait   # the full demo's rule tracks app-settings.yaml
 ```
 
 `demo-admin` administers the demo repositories, so it can sync anywhere; `demo-viewer` can only read them, so it can validate and dry-run but not sync ([the example OPA policy](https://github.com/jarin-devoss/varTrack/blob/main/examples/policies/vartrack_authz.rego) adds: writers never sync production or `configs/secrets/*`). The same token, pasted into the *Git token* card on the UI's Playground page, drives the Playground.

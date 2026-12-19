@@ -1,6 +1,6 @@
 # Supported File Formats
 
-varTrack auto-detects the format of your config file from its extension. All formats are parsed into the same flat `{ "key": "value" }` map, which is what is validated and what most sinks write. Sinks that store a file as one document (MongoDB and S3 with `update_strategy: "STRATEGY_DOCUMENT"` or `"STRATEGY_FILE"`) also keep the shape the file parsed to: nested for YAML, JSON, TOML, INI, HCL and XML, flat for `.env`.
+varTrack auto-detects the format of your config file from its extension. All formats are parsed into the same flat `{ "key": "value" }` map, which is what is validated and what most sinks write. Sinks that store a file as one document (a MongoDB or S3 rule with `update_strategy: "STRATEGY_DOCUMENT"` or `"STRATEGY_FILE"`) also keep the shape the file parsed to: nested for YAML, JSON, TOML, INI, HCL and XML, flat for `.env`.
 
 ---
 
@@ -33,7 +33,7 @@ Use `--format` on the `vt sync` command to override auto-detection.
 
 ## What a file sink writes
 
-A sink with `update_strategy: STRATEGY_FILE` (S3 and a Linux server) stores each file **as a file**, not as keys.
+A rule with `update_strategy: STRATEGY_FILE` (on S3, MongoDB, SQL and a Linux server; a Linux server stores only files) stores each file **as a file**, not as keys.
 
 - **In its own format.** A YAML file is a YAML file in the store, an XML file is XML, and so on for JSON, TOML, HCL, `.tfvars`, INI, `.env` and `.properties`.
 - **As it is in Git when nothing changed it**: byte for byte, with its comments, order, quoting and line endings. A sync changes a file when it takes an [environment out of it](../concepts/environment-resolution.md), extracts a `root_key`, resolves a secret or renames a key (`variables_map`).
@@ -213,7 +213,7 @@ Before any real sync, you can simulate the full parse → flatten → env-slice 
 
 ```bash
 # CLI
-vt sync --file configs/app.yaml --datasource mongo --env staging --dry-run
+vt sync --file configs/app.yaml --rule mongo --env staging --dry-run
 
 # HTTP
 POST /v1/webhooks/mongo/dry-run

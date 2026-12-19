@@ -30,7 +30,7 @@ rules: [{
 }]
 ```
 
-A rule is named by its platform and datasource; one rule can cover many repositories with
+A rule is named by its platform and name (its datasource unless it sets `name`); one rule can cover many repositories with
 patterns, and `exclude_repositories` leaves some out. The gateway reads `config.cue` when it
 starts, so the change takes effect after the gateway restarts.
 
@@ -45,7 +45,7 @@ In the repository's settings, add a webhook:
 
 | Field | Value |
 |---|---|
-| Payload URL | `https://<gateway>/webhooks/<datasource>` — e.g. `https://vartrack.example.com/webhooks/mongo` |
+| Payload URL | `https://<gateway>/webhooks/<rule>` — e.g. `https://vartrack.example.com/webhooks/mongo` |
 | Content type | `application/json` |
 | Secret | the platform's `secret` from `config.cue` (ask the team running varTrack) |
 | Events | **Pushes**, and **Pull requests** if the rule syncs PRs (`pr_as_env`) |
@@ -103,7 +103,7 @@ See [Per-repo overrides](../configuration/per-repo-overrides.md).
 `vt` checks what a sync would do, without writing anything:
 
 ```bash
-vt validate --file configs/app.yaml --datasource mongo   # the file against its CUE schema
+vt validate --file configs/app.yaml --rule mongo   # the file against its CUE schema
 vt validate-config                                       # vartrack.json, the way a sync reads it
 ```
 

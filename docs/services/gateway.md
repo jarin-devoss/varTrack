@@ -72,7 +72,7 @@ Every variable, with the observability ones, is in [Environment variables](../re
 ### Webhook endpoint
 
 ```
-POST /webhooks/{datasource}
+POST /webhooks/{rule}
 ```
 
 | Status | Description |

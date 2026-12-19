@@ -157,7 +157,7 @@ Push a change to a tracked repository, then check MongoDB:
 mongosh vartrack --eval 'db["production-config"].find().pretty()'
 ```
 
-You should see one document for the file, with your config values nested under `data` (the default `STRATEGY_DOCUMENT`; set `update_strategy: "STRATEGY_KEY_VALUE"` for one document per key instead).
+You should see one document for the file, with your config values nested under `data` (the default `STRATEGY_DOCUMENT`; set `update_strategy: "STRATEGY_KEY_VALUE"` on the rule for one document per key instead).
 
 ---
 
@@ -174,7 +174,7 @@ mv vt /usr/local/bin/vt
 vt login --server http://localhost:5657 --token <your Git token>
 
 # Push a file manually
-vt sync --file configs/app.yaml --datasource mongo --env staging --wait
+vt sync --file configs/app.yaml --rule mongo --env staging --wait
 ```
 
 What `vt` may do is what your Git token may do in the rule's repositories: push access syncs, read access validates and dry-runs — see [Authentication & Authorization](configuration/auth.md). The [full demo](guides/full-demo.md#the-cli-in-the-full-demo) shows how to make a token for its Gitea and what each demo user may do.

@@ -28,6 +28,8 @@
 | [SQL database](../sinks/sql.md) | The table (`STRATEGY_SCHEMA`: the database) | `"config_{env}"` | `config_production` |
 | [OCI registry](../sinks/oci.md) | Folder inside the artifact, under the datasource's `base_path` | `"checkout"` | `config/checkout/values.yaml` |
 
+A datasource is a server, and the template is how a rule says where on it. When two rules write to one datasource, give each its own template: for a ConfigMap, Helm, Linux server or Git datasource the config does not load when two rules have the same one, and for the others two rules in one place are kept apart only when they store different keys.
+
 ---
 
 ## Examples

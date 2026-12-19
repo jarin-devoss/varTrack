@@ -48,7 +48,8 @@ Every service reads `config.cue` through one loader and refuses a config it cann
 
 1. **Names.** A field the protos do not have, a typo, is refused, and so is a value an enum does not have (`sync_mode: "FAST"`), with the values it does.
 2. **Shorthands.** `"30s"`, `prune: true` and a secret written as a plain string are read as what they stand for.
-3. **The rules the protos declare.** Ranges (`redis.database` is 0 to 15), lengths, allowed values, and the rules that tie fields together: a Mongo `username` needs its `password`; a Mongo needs a `collection` unless `env_as_collection` is on; `host_key_verification: "accept-new"` needs `known_hosts_file`; a ZooKeeper datasource is `STRATEGY_KEY_VALUE` or unset.
+3. **The rules the protos declare.** Ranges (`redis.database` is 0 to 15), lengths, allowed values, and the rules that tie fields together: a Mongo `username` needs its `password`; `host_key_verification: "accept-new"` needs `known_hosts_file`.
+4. **What each rule asks of its datasource.** A rule's `update_strategy` and `data_structure` are checked against the kind of datasource it writes to (a ZooKeeper rule is `STRATEGY_KEY_VALUE` or unset, a Linux server rule `STRATEGY_FILE` or unset), a rule that stores values in Mongo has a collection to write to (the datasource's `collection` or `env_as_collection`, or the rule's `destination_template`), and two rules on one ConfigMap, Helm, Linux server or Git datasource may not write the same place. [Rule options](rule-options.md) has the table.
 
 A rule on a field applies when the config **sets** the field, or when the field is required: at least one platform, datasource and rule, a rule's `repositories`, a datasource's `hosts`. A field you leave out is its default, and is not held to a rule. Every broken rule is listed at once, each with the path of the field:
 
@@ -107,7 +108,6 @@ datasources: [{
     endpoint:        "mongodb://mongo:27017"
     database:        "vartrack"
     collection:      "variables"
-    update_strategy: "STRATEGY_DOCUMENT"       // the default; or "STRATEGY_KEY_VALUE", "STRATEGY_FILE": see the MongoDB sink
   }
 }]
 ```
@@ -156,7 +156,7 @@ For all datasource options see the individual [sink pages](../sinks/index.md).
 
 Rules map a platform + file combination to a datasource and define how data is written. They are the first of the [layers a rule is built from](schema-registry.md#how-a-rule-is-built): a tenant's `bundle.json` and a repository's `vartrack.json` can change some of their settings, and `force` pins the ones they may not.
 
-A rule is identified by its `platform` and `datasource`. Each pair has at most one rule, and varTrack refuses to start when two share it; to write a second destination in the same database, declare a tagged datasource for it and give it its own rule. Rules on **different** platforms may write to the same datasource: a webhook is then told apart by the event header of the platform that sent it (`X-Gitea-Event`, `X-GitHub-Event`), and `vt sync` and `vt validate` need `--platform` to say which rule they mean.
+A datasource is a server, and a rule says what is stored there, where, and in what shape. A rule is identified by its `platform` and its `name`; the name is the rule's `datasource` unless the rule sets `name`, so a config with one rule for each datasource needs no names. varTrack refuses to start when two rules share a platform and a name. Several rules may write to one datasource when each has a name: two rules on one MongoDB, one storing a document for each key and the other a document for each file, each in a collection of its own. Webhook URLs, the web UI, events and `vt` name the rule (`/v1/webhooks/mongo-kv`); a tenant's `destinations`, the sync limits and a sink's connection settings are per datasource, the server. Rules on **different** platforms may share a name: a webhook is then told apart by the event header of the platform that sent it (`X-Gitea-Event`, `X-GitHub-Event`), and `vt sync` and `vt validate` need `--platform` to say which rule they mean.
 
 Two platforms of the **same type** (say two GitHub hosts) send the same headers, so the webhook secret tells them apart: the gateway checks the signature of the delivery against each candidate platform's `secret` and uses the one that signed it. Give each of them its own `secret`. A delivery signed by none of them is refused (`401`); when two share a secret, or none has one, or signatures are not checked (a non-production gateway), the webhook is refused as ambiguous (`400`).
 
@@ -164,10 +164,12 @@ Two platforms of the **same type** (say two GitHub hosts) send the same headers,
 rules: [{
   platform:             "github"              // matches platform name (or "github-{tag}")
   datasource:           "mongo"               // matches datasource name (or "mongo-{tag}")
+  name:                 "mongo-kv"            // optional: the rule's name, its datasource when unset
   repositories:         ["my-org/*"]          // glob patterns — which repos trigger this
 
-  // Where data lands
+  // Where data lands, and in what shape
   destination_template: "{env}-config"
+  update_strategy:      "STRATEGY_KEY_VALUE"  // a document for each key; what a sink takes: Rule options
 
   // Source (pick one)
   file_name:     "configs/app.yaml"           // single file tracked in all repos

@@ -11,18 +11,19 @@ Keep a database's structure in a repository, review changes to it in pull reques
 
 ## 1. Declare the datasource and the rule
 
-In `config.cue`, one datasource for each database server, and one rule for all its environments:
+In `config.cue`, one datasource for each database server, and one rule for all its environments. The rule says it keeps a structure, not values:
 
 ```cue
 datasources: [
-  {sql: {tag: "orders", engine: "postgres", host: "db.example.com", database: "postgres", username: "vartrack", password: "secret", update_strategy: "STRATEGY_SCHEMA"}},
+  {sql: {tag: "orders", engine: "postgres", host: "db.example.com", database: "postgres", username: "vartrack", password: "secret"}},
 ]
 ```
 
 ```cue
 rules: [
   {platform: "github", datasource: "sql-orders", repositories: ["acme/orders"],
-   file_name: "db/schema.yaml", branch_map: {develop: "staging", main: "production"},
+   update_strategy: "STRATEGY_SCHEMA", file_name: "db/schema.yaml",
+   branch_map: {develop: "staging", main: "production"},
    destination_template: "orders_{env}", schema_shape: "nested"},
 ]
 ```
@@ -52,10 +53,10 @@ A change is always a **new** migration. One that was applied cannot be edited: t
 A pull request never changes a database. Check the file in CI:
 
 ```bash
-vt validate --file db/schema.yaml --datasource sql-orders
+vt validate --file db/schema.yaml --rule sql-orders
 ```
 
-To see what a sync would run, use **Dry run** in the web UI, or `vt sync --revision <branch> --datasource … --env … --dry-run`.
+To see what a sync would run, use **Dry run** in the web UI, or `vt sync --revision <branch> --rule … --env … --dry-run`.
 
 ## 5. Merge
 
@@ -63,7 +64,7 @@ The push syncs the rule. The *Rules* page shows the result, and a failed migrati
 
 `vt sync --file` is refused for these rules, except with `--dry-run`. `vt sync --revision` applies the file of another branch or tag, and needs the same push access to the environment's branch that merging does.
 
-**Check the pull request first.** Run `vt sync --file db/schema.yaml --datasource sql-orders --env production --dry-run --wait` in CI, once for each environment. It reads the real database and reports what would run, what would be found already done, and what would stop: nothing is created or locked.
+**Check the pull request first.** Run `vt sync --file db/schema.yaml --rule sql-orders --env production --dry-run --wait` in CI, once for each environment. It reads the real database and reports what would run, what would be found already done, and what would stop: nothing is created or locked.
 
 ---
 

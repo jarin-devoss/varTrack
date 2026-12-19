@@ -1,6 +1,6 @@
 # watcher-service
 
-For every rule with `self_heal: true`, the watcher-service asks the orchestrator on each poll whether the datasource still matches Git (`CheckDatasource`), and has it restore the ones that drifted (`SyncDatasource`). The orchestrator reads the sinks and builds the rules; the watcher holds no sink credentials and reads no rule. It needs only the orchestrator's address, and `config.cue` for [leader election](../concepts/drift-detection.md#multi-replica-deployments). It finds drift: values that no longer match what varTrack last synced. Commits that no webhook reported are found by the orchestrator's [Git poll](orchestrator.md#the-scheduler-and-the-git-poll).
+For every rule with `self_heal: true`, the watcher-service asks the orchestrator on each poll whether what a rule wrote still matches Git (`CheckRule`), and has it restore the ones that drifted (`SyncRule`). The orchestrator reads the sinks and builds the rules; the watcher holds no sink credentials and reads no rule. It needs only the orchestrator's address, and `config.cue` for [leader election](../concepts/drift-detection.md#multi-replica-deployments). It finds drift: values that no longer match what varTrack last synced. Commits that no webhook reported are found by the orchestrator's [Git poll](orchestrator.md#the-scheduler-and-the-git-poll).
 
 ---
 
@@ -10,11 +10,11 @@ For every rule with `self_heal: true`, the watcher-service asks the orchestrator
 Every POLL_INTERVAL
   ├── ListWatchTargets (the orchestrator lists the rules to watch: self_heal on, not suspended)
   └── for each rule
-        └── CheckDatasource (the orchestrator reads the sink and compares with Git, key by key)
+        └── CheckRule (the orchestrator reads the sink and compares with Git, key by key)
               ├── in sync  → OK
               ├── syncing  → look again next poll
               ├── unknown  → no heal
-              └── drifted  → log + increment metric + SyncDatasource (heal)
+              └── drifted  → log + increment metric + SyncRule (heal)
 ```
 
 ### Which rules it watches
@@ -99,4 +99,4 @@ Key metrics:
 | `vartrack_watcher_drift_detected_total` | Drift found, by rule |
 | `vartrack_watcher_heal_triggered_total` | Heals the orchestrator accepted |
 | `vartrack_watcher_heal_failed_total` | Heals that could not be requested |
-| `vartrack_watcher_poll_duration_seconds` | How long a `CheckDatasource` took |
+| `vartrack_watcher_poll_duration_seconds` | How long a `CheckRule` took |

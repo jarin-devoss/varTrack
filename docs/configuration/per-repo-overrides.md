@@ -98,7 +98,7 @@ These keys can be set in `vartrack.json`; what each does, its type, and how it c
 
 Infrastructure and security-critical keys are **always** taken from the central bundle and cannot be changed by the repository:
 
-- `platform`, `datasource`, `repo_url`
+- `platform`, `datasource`, `name`, `repo_url`, and the rule's `update_strategy` and `data_structure`
 - `token`, `secret_manager`, `secret_managers`
 - `repositories`, `exclude_repositories`
 - `self_heal` and all Celery wiring keys
@@ -113,7 +113,7 @@ A key the `config.cue` rule lists under `force` cannot be overridden either: `fo
 
 ## Rules that change a database
 
-On a rule that keeps a [database's structure](../guides/database-schema.md) (a `sql` or MongoDB datasource with `STRATEGY_SCHEMA`), `vartrack.json` also cannot set `branch_map`, `file_path_map`, `branch_as_env`, `pr_as_env`, `tag_as_env`, `variables_map`, `schema_shape` or `strict_validation`. The file is read at the pushed commit, so with these a branch nobody reviewed could call itself production, or turn the check off. They are ignored, with a warning in the log. Only `config.cue` and `bundle.json` say which branch changes which database.
+On a rule that keeps a [database's structure](../guides/database-schema.md) (a `sql` or MongoDB rule with `STRATEGY_SCHEMA`), `vartrack.json` also cannot set `branch_map`, `file_path_map`, `branch_as_env`, `pr_as_env`, `tag_as_env`, `variables_map`, `schema_shape` or `strict_validation`. The file is read at the pushed commit, so with these a branch nobody reviewed could call itself production, or turn the check off. They are ignored, with a warning in the log. Only `config.cue` and `bundle.json` say which branch changes which database.
 
 ---
 

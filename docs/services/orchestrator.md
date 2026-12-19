@@ -133,8 +133,8 @@ Every variable, with the observability ones, is in [Environment variables](../re
 
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/v1/webhooks/{datasource}` | Ingest webhook, enqueue ETL task |
-| `POST` | `/v1/webhooks/{datasource}/dry-run` | Simulate without writing |
+| `POST` | `/v1/webhooks/{rule}` | Ingest webhook, enqueue ETL task |
+| `POST` | `/v1/webhooks/{rule}/dry-run` | Simulate without writing |
 | `GET` | `/v1/tasks/{task_id}` | Poll task status |
 | `GET` | `/v1/health` | Liveness probe |
 | `GET` | `/metrics` | Prometheus metrics |
@@ -147,10 +147,10 @@ The web UI reads everything it shows from these endpoints. They cover every regi
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/v1/ui/rules` | Every visible rule, of every tenant, with one target per synced environment; `hidden` counts rules on platforms the user has not connected |
-| `GET` | `/v1/ui/rules/{platform}/{datasource}` | One rule |
-| `GET` | `/v1/ui/rules/{platform}/{datasource}/targets/{env}/keys` | Desired value (Git) and current value (sink) of every key |
-| `GET` | `/v1/ui/rules/{platform}/{datasource}/targets/{env}/compare?with_target={env}` | The objects one environment's database holds that another's does not |
-| `POST` | `/v1/ui/rules/{platform}/{datasource}/sync` | Re-sync environments from the branch head in Git — body `{"envs": [], "dryRun": false, "prune": false}` |
+| `GET` | `/v1/ui/rules/{platform}/{name}` | One rule |
+| `GET` | `/v1/ui/rules/{platform}/{name}/targets/{env}/keys` | Desired value (Git) and current value (sink) of every key |
+| `GET` | `/v1/ui/rules/{platform}/{name}/targets/{env}/compare?with_target={env}` | The objects one environment's database holds that another's does not |
+| `POST` | `/v1/ui/rules/{platform}/{name}/sync` | Re-sync environments from the branch head in Git — body `{"envs": [], "dryRun": false, "prune": false}` |
 | `GET` | `/v1/ui/events?rule=&limit=` | Pushes, syncs, drift and heals, newest first |
 | `GET` | `/v1/ui/tasks?rule=&limit=` | Sync tasks, newest first |
 | `GET` | `/v1/ui/tasks/{task_id}` | One task with its per-file results |
@@ -178,8 +178,8 @@ With sign-in set up (the bundle's `ui.auth` block), every `/v1/ui/*` endpoint ne
 | RPC | Called by | Description |
 |---|---|---|
 | `ProcessWebhook` | gateway-service | Enqueue ETL pipeline |
-| `CheckDatasource` | watcher-service | Does the datasource still match Git? `in_sync`, `drifted`, `syncing` or `unknown`, per environment |
-| `SyncDatasource` | watcher-service | Re-sync one datasource from Git on drift (self-heal) |
+| `CheckRule` | watcher-service | Does the rule's datasource still match Git? `in_sync`, `drifted`, `syncing` or `unknown`, per environment |
+| `SyncRule` | watcher-service | Re-sync one rule from Git on drift (self-heal) |
 | `CLIService.SyncFile` | gateway-service | `vt sync`: run a file's content through the pipeline for the rule of its datasource |
 | `CLIService.ValidateFile` | gateway-service | `vt validate`: parse and check a file against the tenant's schema |
 | `CLIService.ValidateConfig` | gateway-service | `vt validate-config`: check a `vartrack.json` or `bundle.json` the way a sync would read it |

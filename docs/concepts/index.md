@@ -22,7 +22,7 @@ match platform    parse file          write to sinks
 When a webhook arrives at the gateway-service, varTrack resolves:
 
 - Which **platform** sent the event (GitHub or Gitea)
-- Which **rule** applies: the one for the platform that sent the event and the datasource in the webhook URL (a rule is identified by that pair). Its `repositories` and `exclude_repositories` decide whether the pushed repository is synced, and `file_name` or `file_path_map` which files
+- Which **rule** applies: the one for the platform that sent the event and the rule's name in the webhook URL (a rule is identified by that pair; its name is its datasource unless it sets one). Its `repositories` and `exclude_repositories` decide whether the pushed repository is synced, and `file_name` or `file_path_map` which files
 - Which **environment** to target (from branch name, PR number, tag, or explicit `branch_map`)
 
 ### Stage 2 — ETL
@@ -120,9 +120,9 @@ A push from the CLI (`vt sync`) carries a label rather than a commit, so it is n
                     ┌──────────────────────────────────────┐
                     │          watcher-service              │
                     │  every 60 s, per self_heal rule:     │
-                    │  CheckDatasource (gRPC) — the        │
+                    │  CheckRule (gRPC) — the        │
                     │  orchestrator compares sink vs Git   │
-                    │  drifted → SyncDatasource (gRPC)     │
+                    │  drifted → SyncRule (gRPC)     │
                     └──────────────────────────────────────┘
 ```
 

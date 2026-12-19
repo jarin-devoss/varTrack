@@ -1,14 +1,14 @@
 # SQL Sink
 
-A Postgres or MySQL 8 database, in one of two ways. `update_strategy` picks the half:
+A Postgres or MySQL 8 database, in one of two ways. The rule's `update_strategy` picks the half:
 
-| `update_strategy` | What the datasource holds |
+| `update_strategy` | What the rule keeps |
 |---|---|
 | unset, or `STRATEGY_KEY_VALUE` | **Config values**, a row for each key, in one table |
 | `STRATEGY_FILE` | **Config values**, a row for each file, in one table |
 | `STRATEGY_SCHEMA` | **A database's structure**, kept in Git as numbered migrations: [A database's structure](#a-databases-structure) |
 
-`STRATEGY_DOCUMENT` is not for a SQL datasource: it stores a row for each key or for each file, and the load says so.
+`STRATEGY_DOCUMENT` is not for a SQL rule: it stores a row for each key or for each file, and the load says so.
 
 ---
 
@@ -26,7 +26,6 @@ datasources: [{
     username: "vartrack"
     password: "secret"                         // or a Vault reference
     table:    "vartrack_config"                // the default
-    update_strategy: "STRATEGY_KEY_VALUE"      // the default; or "STRATEGY_FILE"
     notify_channel:  "config_changed"          // Postgres only: tell the application
   }
 }]
@@ -37,6 +36,7 @@ rules: [{
   platform:   "github"
   datasource: "sql-config"
   repositories: ["acme/app"]
+  update_strategy: "STRATEGY_KEY_VALUE"       // the default; or "STRATEGY_FILE"
   file_name:  "config/app.yaml"
   branch_map: {develop: "staging", main: "production"}
   self_heal:  true
@@ -50,7 +50,6 @@ rules: [{
 | `port` | 5432 or 3306 | |
 | `password` | none | A string, `{value}`, `{file}` or `{ref}`. Never logged |
 | `table` | `vartrack_config` | The table values go to when the rule has no `destination_template`. Letters, digits and `_`, at most 63 |
-| `update_strategy` | `STRATEGY_KEY_VALUE` | `STRATEGY_KEY_VALUE` or `STRATEGY_FILE` |
 | `notify_channel` | none | Postgres only: [Telling the application](#telling-the-application) |
 | `ssl` | `false` | Connect over TLS, and check the server's certificate and name |
 | `ssl_ca_path` | the system's CAs | The CA that signed the server's certificate. Implies `ssl` |
@@ -93,7 +92,7 @@ A file the rule stops reading is **let go**: its row is deleted.
 
 ### Changing strategy
 
-A datasource that changes its `update_strategy` finds the other shape's rows for each file it writes next, and deletes them in the same transaction as the write. The sync says how many (`replaced`) and the web UI shows a **Shape changed** event, as for MongoDB.
+A rule that changes its `update_strategy` finds the other shape's rows for each file it writes next, and deletes them in the same transaction as the write. The sync says how many (`replaced`) and the web UI shows a **Shape changed** event, as for MongoDB.
 
 ---
 
@@ -125,8 +124,8 @@ One table holds both shapes. The first write of an environment makes it with `CR
 
 | Column | Holds |
 |---|---|
-| `_vt_id` | The primary key: the SHA-256, in hex, of the row's identity (tenant, datasource, environment, `key` or `file`, and the key or the path) |
-| `_vt_tenant`, `_vt_datasource`, `_vt_env` | Whose row it is. Environments never share keys, even in one table |
+| `_vt_id` | The primary key: the SHA-256, in hex, of the row's identity (tenant, the rule's name, environment, `key` or `file`, and the key or the path) |
+| `_vt_tenant`, `_vt_datasource`, `_vt_env` | Whose row it is: `_vt_datasource` holds the name of the rule that wrote it. Environments never share keys, and neither do two rules on one datasource, even in one table |
 | `key`, `value` | A `STRATEGY_KEY_VALUE` row's key and its text value |
 | `data`, `content`, `format` | A `STRATEGY_FILE` row's parsed shape, its text and the format of that text |
 | `_vt_managed_by`, `_vt_repo`, `_vt_branch`, `_vt_commit`, `_vt_file` | Who wrote it: `vartrack`, the repository, the branch, the first 12 characters of the commit and the file |
@@ -180,13 +179,13 @@ A table cannot say who changed a row, so the drift report says what it can: `cha
 
 ## A database's structure
 
-A datasource with `update_strategy: "STRATEGY_SCHEMA"` changes a database's structure. A sync runs the migrations the database has not run yet, in the order of their names, and records each one in a history table. A migration that ran is never run again. Start with [A database's schema from Git](../guides/database-schema.md) if this is your first one. The rest of this page is about that half.
+A rule with `update_strategy: "STRATEGY_SCHEMA"` changes a database's structure. A sync runs the migrations the database has not run yet, in the order of their names, and records each one in a history table. A migration that ran is never run again. Start with [A database's schema from Git](../guides/database-schema.md) if this is your first one. The rest of this page is about that half.
 
 A table of config values (one with a `_vt_id` column) is not part of the structure: it changes with every sync of a values datasource, so [Drift](#drift) leaves it out.
 
 ---
 
-## Configuring a structure datasource
+## Configuring a structure rule
 
 A datasource is a **server**, and the database it connects to first. The rule's `destination_template` names the **database** a sync of an environment changes, as it names the database on MongoDB; without one, a sync changes the datasource's `database`. varTrack never creates or drops a database: it has to exist.
 
@@ -199,7 +198,6 @@ datasources: [{
     database: "orders"
     username: "vartrack"
     password: "secret"                         // or a Vault reference
-    update_strategy: "STRATEGY_SCHEMA"         // a database's structure; unset is config values
     ssl:      true
     ssl_ca_path: "/etc/ssl/db-ca.pem"
   }
@@ -211,6 +209,7 @@ rules: [{
   platform:   "github"
   datasource: "sql-orders"
   repositories: ["acme/orders"]
+  update_strategy: "STRATEGY_SCHEMA"          // a database's structure; unset is config values
   file_name:  "db/schema.yaml"
   branch_map: {develop: "staging", main: "production"}
   destination_template: "orders_{env}"        // the database; without it, the datasource's `database`
@@ -218,7 +217,7 @@ rules: [{
 }]
 ```
 
-One rule serves every environment: `develop` changes `orders_staging` and `main` changes `orders_production`, on the same server. Each database has its own history table, its own lock and its own fingerprint, so a migration can be in staging and not yet in production. Staging on another server is another datasource and another rule, as for every sink.
+One rule serves every environment: `develop` changes `orders_staging` and `main` changes `orders_production`, on the same server. Each database has its own history table, its own lock and its own fingerprint, so a migration can be in staging and not yet in production. Staging on another server is another datasource and another rule, as for every sink. Two rules may share one server: each changes its own databases.
 
 `{env}` is the environment's name with every character but a letter, a digit and `_` written as `_` (`release/1.0` is `release_1_0`), and `{tenant}` the tenant's. A name that is not a plain identifier (letters, digits and `_`, at most 63) is refused before anything connects.
 
@@ -238,7 +237,7 @@ One rule serves every environment: `develop` changes `orders_staging` and `main`
 | `schema_fingerprint` | `true` | Report a change made to the tables by hand ([Drift](#drift)) |
 | `large_table_rows` | 100000 | A migration that locks or rewrites a table with at least this many rows (in the database it changes) is reported: [Lock and size warnings](#lock-and-size-warnings) |
 
-`update_strategy` is `STRATEGY_SCHEMA`. Unset it is config values ([Write strategies](#write-strategies)), and a file of migrations in a values datasource fails with `a file with migrations needs update_strategy: "STRATEGY_SCHEMA" on its datasource`.
+The rule's `update_strategy` is `STRATEGY_SCHEMA`. Unset it is config values ([Write strategies](#write-strategies)), and a file of migrations in a values rule fails with `a file of migrations needs update_strategy: "STRATEGY_SCHEMA" on its rule`.
 
 **Connect to the database itself**, not through a pooler in transaction mode (PgBouncer's `pool_mode = transaction`): the sync's lock and its time limits belong to one session.
 
@@ -546,6 +545,7 @@ rules: [{
   platform:   "github"
   datasource: "sql-orders"
   repositories: ["acme/orders"]
+  update_strategy: "STRATEGY_SCHEMA"
   file_name:  "db/schema.yaml"
   branch_map: {develop: "staging", main: "production"}
   destination_template: "orders_{env}"
@@ -623,7 +623,7 @@ The dry run says it too: `waiting for staging: …`.
 **Compare with…**, a tab of the Environments panel of a database rule (it shows with two written environments or more), reads the databases of two environments and says what one holds that the other does not. The same answer comes from the API:
 
 ```text
-GET /v1/ui/rules/{platform}/{datasource}/targets/{env}/compare?with_target={env}
+GET /v1/ui/rules/{platform}/{name}/targets/{env}/compare?with_target={env}
 ```
 
 Add `&with={platform}/{datasource}` when the other environment belongs to another rule (staging on another server). It needs permission to read both environments, reads both databases, and changes nothing.
@@ -651,13 +651,13 @@ The first 200 differences are listed, and the count says how many there are.
 A dry run lists the migrations that would run and what would stop them, and changes nothing. It also says which migrations would be adopted (`adopt migrations 0001_init to 0002_orders`), which would be recorded as found (`record migration 0004_phone_index as found`), the [definitions](#definitions) it would make (`create view active_users`), and when a database is refused for holding tables and no history. Use **Dry run** in the web UI, or:
 
 ```bash
-vt sync --revision main --datasource sql-orders --env production --dry-run
+vt sync --revision main --rule sql-orders --env production --dry-run
 ```
 
 **On a pull request,** the file of the branch can be checked against the real database before it is merged:
 
 ```bash
-vt sync --file db/schema.yaml --datasource sql-orders --env production --dry-run --wait
+vt sync --file db/schema.yaml --rule sql-orders --env production --dry-run --wait
 ```
 
 It only reads: it takes no lock and creates nothing, not even the history table. The step fails when the plan has a problem (an edited migration, a half-done step, a database that holds tables and no history). Run it once for each environment. A write of a local file is still refused: `vt sync --file` without `--dry-run` fails, because a change comes from Git.

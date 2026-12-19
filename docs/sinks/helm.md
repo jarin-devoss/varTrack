@@ -40,6 +40,8 @@ rules: [{
 | `main` | `myapp-production` |
 | `develop` | `myapp-staging` |
 
+Two rules may write to one cluster, each its own releases. The config does not load when two rules on one Helm datasource have the same `destination_template`: they would overwrite each other on every sync.
+
 ---
 
 ## Upgrade strategies

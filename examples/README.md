@@ -50,7 +50,7 @@ The name is what a rule's `datasource` says, what `celery_broker_datasource`, `g
   in `global_tags`, whose only keys are `git_cache_dir`, `git_cache_max_entries`, `schema_cache_dir` and `schema_ttl`).
   Production does not start without `gateway_nonce_datasource`.
 - A file (`file_name` or `file_path_map`) and the environments (`branch_map`, …) on every rule: a rule without them is refused.
-- `update_strategy` on each MongoDB, S3 and other file-keeping datasource, on purpose: changing it later replaces what is stored.
+- `update_strategy` on each MongoDB, S3 and other file-keeping rule, on purpose: changing it later replaces what is stored.
 
 ## Config files (`configs/`)
 
