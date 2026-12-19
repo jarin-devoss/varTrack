@@ -34,7 +34,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
-from app.pipeline.sinks import sql_definitions, sql_shape, sql_text
+from app.pipeline.sinks import sql_definitions, sql_shape, sql_text, sql_warnings
 from app.pipeline.sinks.base import UNREADABLE, BaseSink
 from app.pipeline.sinks.key_formatter import resolve_destination
 from app.pipeline.sinks.sql_definitions import Definition
@@ -431,6 +431,10 @@ class _Engine:
         """Drop it if it is there. Never with CASCADE: what depends on it makes this fail."""
         raise NotImplementedError
 
+    def rows_of(self, table: str) -> Optional[int]:
+        """The server's estimate of the rows of *table* (written as the file writes it); None when it has none."""
+        raise NotImplementedError
+
     def columns_changed(self, exc: BaseException) -> bool:
         """Whether *exc* is the server refusing to replace a view whose columns differ."""
         return False
@@ -575,6 +579,13 @@ class _Postgres(_Engine):
                              "JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = %s AND p.proname = %s "
                              "AND p.prokind = 'f'", (self.schema, name)):
             self.execute(f"DROP FUNCTION {row[0]}")
+
+    def rows_of(self, table: str) -> Optional[int]:
+        schema, _, name = table.rpartition(".")
+        found = self.rows("/* vartrack: rows */ SELECT t.reltuples::bigint FROM pg_class t JOIN pg_namespace n "
+                          "ON n.oid = t.relnamespace WHERE n.nspname = %s AND t.relname = %s "
+                          "AND t.relkind IN ('r', 'p')", (schema or self.schema, name))
+        return int(found[0][0]) if found and found[0][0] is not None and int(found[0][0]) >= 0 else None
 
     def columns_changed(self, exc: BaseException) -> bool:
         return getattr(exc, "sqlstate", None) == "42P16"
@@ -728,6 +739,12 @@ class _MySql(_Engine):
     def drop_definition(self, kind: str, name: str) -> None:
         self.execute(f"DROP VIEW IF EXISTS {self.named(name)}")
 
+    def rows_of(self, table: str) -> Optional[int]:
+        schema, _, name = table.rpartition(".")
+        found = self.rows("/* vartrack: rows */ SELECT table_rows FROM information_schema.tables "
+                          "WHERE table_schema = %s AND table_name = %s", (schema or self.database, name))
+        return int(found[0][0]) if found and found[0][0] is not None else None
+
     def apply(self, migration: Migration, row: Any, check: Optional[Callable[[], None]] = None) -> None:
         # One statement. A change of data commits with its row; a schema statement commits by itself, before it.
         self.running = self.conn.thread_id()         # kept: the connection may be gone when it is needed
@@ -850,10 +867,28 @@ class SqlSink(BaseSink):
             if record["file"] == file_path and name not in here and not sql_definitions.is_definition(name):
                 plan.reports.append(f"migration {name} was removed from Git, and stays applied")
         self._foresee(db, plan)
+        plan.reports.extend(self._lock_warnings(db, plan.pending))
         by_hand = self._changed_by_hand(db, records)
         if by_hand:
             plan.reports.append(_CHANGED_BY_HAND + sql_shape.summary(by_hand))
         return plan
+
+    def _lock_warnings(self, db: _Engine, pending: list[Migration]) -> list[str]:
+        """What the migrations to run do to a table the database holds many rows of. Only said, never a stop."""
+        threshold = int(self._settings.get("large_table_rows") or sql_warnings.DEFAULT_LARGE_TABLE_ROWS)
+        said: list[str] = []
+        sizes: dict[str, Optional[int]] = {}
+        for migration in pending:
+            for table, what in sql_warnings.findings(migration.sql, db.name):
+                if table not in sizes:
+                    try:
+                        sizes[table] = db.rows_of(table)
+                    except Exception:
+                        sizes[table] = None          # a warning is never a reason to fail
+                rows = sizes[table]
+                if rows is not None and rows >= threshold:
+                    said.append(sql_warnings.warning(migration.id, table, what, rows))
+        return said
 
     def _adoption(self, db: _Engine, migrations: list[Migration], env: str, had_history: bool, taken: set[str],
                   plan: _Plan) -> list[Migration]:

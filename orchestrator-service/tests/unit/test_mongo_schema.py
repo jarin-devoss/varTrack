@@ -720,3 +720,40 @@ def test_a_data_migration_with_other_text_in_staging_holds_production_back_and_t
     report = sink.plan(_data(), "production", FILE)
     assert report["waiting"].startswith("waiting for staging") and report["plan"][-1] == report["waiting"]
     assert "waiting" not in sink.plan(_data(), "staging", FILE)
+
+
+# ── Size warnings ─────────────────────────────────────────────────────────────────────────────────────────
+
+def test_a_rebuild_a_unique_index_and_a_data_migration_on_a_large_collection_are_warned_about_and_still_run():
+    sink = _sink()
+    first = _data()
+    _sync(sink, first)
+    db = _db(sink)
+    db["users"].total = 3_100_000
+    changed = _data()
+    changed["collections"]["users"]["indexes"]["email_1"].update(sparse=True, force=True)
+    changed["collections"]["users"]["indexes"]["name_1"] = {"keys": [{"field": "name", "order": 1}], "unique": True}
+    changed["migrations"]["0002_more"] = {"collection": "users", "filter": {}, "update": {"$set": {"x": 1}}}
+    report = sink.plan(changed, "production", FILE)["reports"]
+    assert ("rebuild index users.email_1 (force): the index is dropped first, so queries that used it scan the "
+            "collection until the new one is built: users has about 3.1M documents here") in report
+    assert ("create index users.name_1: it is unique, and fails part way if the documents there repeat a value: "
+            "users has about 3.1M documents here") in report
+    assert ("migration 0002_more: one updateMany over every document that matches, within 240 s: "
+            "users has about 3.1M documents here") in report
+    assert "rebuild index users.email_1 (force)" in _sync(sink, changed)["note"]       # said, and it ran
+
+
+def test_a_small_collection_and_one_the_server_cannot_count_are_not_warned_about():
+    sink = _sink()
+    _sync(sink)
+    changed = _data()
+    changed["migrations"]["0002_more"] = {"collection": "users", "filter": {}, "update": {"$set": {"x": 1}}}
+    _db(sink)["users"].total = 99_999
+    assert sink.plan(changed, "production", FILE)["reports"] == []
+    _db(sink)["users"].total = 10
+    sink._settings = Settings.of("mongo", update_strategy="STRATEGY_SCHEMA", database="fallback",
+                                 large_collection_documents=5)
+    assert len(sink.plan(changed, "production", FILE)["reports"]) == 1
+    _db(sink)["users"].estimated_document_count = lambda: (_ for _ in ()).throw(OSError("no"))
+    assert sink.plan(changed, "production", FILE)["reports"] == []

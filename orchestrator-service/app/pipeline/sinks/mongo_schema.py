@@ -52,6 +52,7 @@ from app.tasks.payload import extract_prune_config
 logger = logging.getLogger(__name__)
 
 HISTORY = "_vartrack_migrations"
+DEFAULT_LARGE_COLLECTION_DOCUMENTS = 100_000
 STRATEGY = "STRATEGY_SCHEMA"
 
 _SYSTEM_DATABASES = ("admin", "config", "local")
@@ -345,6 +346,7 @@ class _Plan:
     problems: list[str] = field(default_factory=list)         # why nothing may run
     reports: list[str] = field(default_factory=list)          # said, and left alone
     unchanged: int = 0
+    weigh: list[tuple[str, str, str]] = field(default_factory=list)   # (collection, the step, what it does to it)
 
     def described(self) -> list[str]:
         return ([s.what for s in self.structure]
@@ -430,7 +432,27 @@ class MongoSchemaSink(BaseSink):
         for name, wanted in collections.items():
             self._plan_collection(db, name, wanted, states.get(name), prune, plan)
         self._plan_migrations(db, migrations, file_path, plan)
+        for migration in plan.migrations:
+            plan.weigh.append((migration.collection, f"migration {migration.id}",
+                               "one updateMany over every document that matches, within 240 s"))
+        plan.reports.extend(self._size_warnings(db, plan))
         return plan
+
+    def _size_warnings(self, db: Any, plan: _Plan) -> list[str]:
+        """What a step does to a collection that holds many documents here. Only said, never a stop."""
+        threshold = int(self._settings.get("large_collection_documents") or DEFAULT_LARGE_COLLECTION_DOCUMENTS)
+        sizes: dict[str, Optional[int]] = {}
+        said = []
+        for collection, step, what in plan.weigh:
+            if collection not in sizes:
+                try:
+                    sizes[collection] = db[collection].estimated_document_count()
+                except Exception:
+                    sizes[collection] = None             # a warning is never a reason to fail
+            total = sizes[collection]
+            if total is not None and total >= threshold:
+                said.append(f"{step}: {what}: {collection} has about {_about(total)} documents here")
+        return said
 
     def _plan_collection(self, db: Any, name: str, wanted: Collection_, live_state: Optional[tuple[dict, str]],
                          prune: Any, plan: _Plan) -> None:
@@ -471,6 +493,9 @@ class MongoSchemaSink(BaseSink):
                     continue
                 plan.structure.append(_Step(f"create index {what}", partial(_create, collection, index, spec),
                                             partial(collection.drop_index, index)))
+                if getattr(spec, "unique", False) and exists:
+                    plan.weigh.append((name, f"create index {what}",
+                                       "it is unique, and fails part way if the documents there repeat a value"))
                 continue
             different = spec.differs_from(_live_index(live[index]))
             if not different:
@@ -481,6 +506,9 @@ class MongoSchemaSink(BaseSink):
                     f"so it needs force: true on the index")
             else:
                 plan.structure.append(self._rebuild(collection, index, spec, live[index], what))
+                plan.weigh.append((name, f"rebuild index {what} (force)",
+                                   "the index is dropped first, so queries that used it scan the collection until the "
+                                   "new one is built"))
 
         for index in sorted(set(live) - set(wanted.indexes)):
             what = f"{name}.{index}"

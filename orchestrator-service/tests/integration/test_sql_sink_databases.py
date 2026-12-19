@@ -659,3 +659,23 @@ def test_production_waits_for_staging_in_a_database_of_its_own(server):
         for name in names.values():
             force = " WITH (FORCE)" if server.engine == "postgres" else ""
             server.query(f"DROP DATABASE IF EXISTS {name}{force}", on=server.admin)
+
+
+def test_a_migration_on_a_table_with_many_rows_is_warned_about_by_the_servers_own_estimate(server):
+    server.query("CREATE TABLE users (id int PRIMARY KEY, age int)")
+    for start in range(0, 60, 20):
+        server.query("INSERT INTO users (id, age) VALUES " + ", ".join(f"({i}, 1)" for i in range(start, start + 20)))
+    server.query("ANALYZE TABLE users" if server.engine == "mysql" else "ANALYZE users")
+    sql = ("ALTER TABLE users MODIFY age bigint NOT NULL" if server.engine == "mysql"
+           else "ALTER TABLE users ALTER COLUMN age SET NOT NULL")
+    sink = server.sink(schema_fingerprint=False, large_table_rows=10)
+    try:
+        reports = sink.plan({"migrations": {"0001_age": {"sql": sql}}}, "production", FILE)["reports"]
+    finally:
+        sink.close()
+    assert len(reports) == 1 and reports[0].startswith("migration 0001_age ") and "users has about 60 rows here" in reports[0]
+    quiet = server.sink(schema_fingerprint=False)
+    try:
+        assert quiet.plan({"migrations": {"0001_age": {"sql": sql}}}, "production", FILE)["reports"] == []
+    finally:
+        quiet.close()

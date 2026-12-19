@@ -58,6 +58,7 @@ class FakeDatabase:
         self.views: set[str] = set()
         self.effects: dict[str, Any] = {}           # {part of a statement: what it does to the shape}
         self.defs: dict[tuple[str, str], str] = {}  # {(kind, name): the database's own text of a view or function}
+        self.row_counts: dict[str, int] = {}        # {table: the server's estimate of its rows}
         self.seen: dict[str, str] = {}              # {definition id: seen_sha256}
         self.used: dict[str, str] = {}              # {definition: what depends on it, which a drop refuses}
         self.fail_once: dict[str, Exception] = {}   # as fail, for the first statement only
@@ -139,6 +140,9 @@ class FakeCursor:
             self._answer([] if text is None else [(text,)])
         elif "vartrack: functions" in query:
             self._answer([(f"{name}()",) for kind, name in sorted(db.defs) if kind == "function" and name == args[1]])
+        elif "vartrack: rows" in query:
+            table = args[1]
+            self._answer([(db.row_counts[table],)] if table in db.row_counts else [])
         elif "vartrack: views" in query:
             self._answer([(name,) for name in sorted(db.views)])
         elif "vartrack: " in query:
@@ -1331,3 +1335,78 @@ def test_what_a_migration_leaves_and_removes_is_not_drift(database):
     assert set(held) == set(keys)                                          # every key is answered
     assert held["migrations.0001_init.sql"] == "CREATE TABLE users (id int)"
     assert all(isinstance(v, Unreadable) for k, v in held.items() if not k.endswith(".sql"))
+
+
+# ── Lock and size warnings ────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("engine, sql, table, what", [
+    ("postgres", "CREATE INDEX users_email ON users (email)", "users", "blocks writes to users while it builds"),
+    ("postgres", "CREATE UNIQUE INDEX IF NOT EXISTS i ON ONLY billing.invoices (n)", "billing.invoices",
+     "blocks writes to billing.invoices while it builds"),
+    ("postgres", "ALTER TABLE users ALTER COLUMN age TYPE bigint", "users", "rewrites users, blocking reads and writes"),
+    ("postgres", "ALTER TABLE users ALTER age SET DATA TYPE bigint", "users", "rewrites users, blocking reads and writes"),
+    ("postgres", "ALTER TABLE users ALTER COLUMN age SET NOT NULL", "users", "reads the whole of users under a lock"),
+    ("postgres", "ALTER TABLE orders ADD CONSTRAINT o_u FOREIGN KEY (u) REFERENCES users (id)", "orders",
+     "reads the whole of orders under a lock"),
+    ("postgres", "ALTER TABLE orders ADD CONSTRAINT c CHECK (n > 0)", "orders", "reads the whole of orders under a lock"),
+    ("mysql", "ALTER TABLE users MODIFY COLUMN age bigint", "users",
+     "copies users: add ALGORITHM=INSTANT or INPLACE to make it fail instead"),
+    ("mysql", "ALTER TABLE users CHANGE age years bigint", "users",
+     "copies users: add ALGORITHM=INSTANT or INPLACE to make it fail instead"),
+    ("postgres", "UPDATE users SET a = 1", "users",
+     "locks every row of users it changes until it ends: split it over several migrations"),
+    ("mysql", "DELETE FROM `users` WHERE a = 1", "users",
+     "locks every row of users it changes until it ends: split it over several migrations"),
+])
+def test_a_statement_that_locks_or_rewrites_a_table_is_recognised(engine, sql, table, what):
+    from app.pipeline.sinks import sql_warnings
+    assert sql_warnings.findings(sql, engine) == [(table, what)]
+
+
+@pytest.mark.parametrize("engine, sql", [
+    ("postgres", "CREATE INDEX CONCURRENTLY i ON users (email)"),
+    ("postgres", "ALTER TABLE orders ADD CONSTRAINT c CHECK (n > 0) NOT VALID"),
+    ("postgres", "ALTER TABLE users ADD COLUMN age int"),
+    ("postgres", "SELECT 'UPDATE users SET a = 1'"),
+    ("postgres", "INSERT INTO log (m) VALUES ('ALTER TABLE users ALTER COLUMN a TYPE int')"),
+    ("mysql", "ALTER TABLE users MODIFY age bigint, ALGORITHM=INPLACE"),
+    ("mysql", "ALTER TABLE users ADD COLUMN age int"),
+    ("mysql", "CREATE INDEX i ON users (email)"),               # an online change in MySQL
+])
+def test_what_does_not_lock_or_rewrite_a_table_is_not_recognised(engine, sql):
+    from app.pipeline.sinks import sql_warnings
+    assert sql_warnings.findings(sql, engine) == []
+
+
+@pytest.mark.parametrize("rows, said", [(999, "999"), (120_000, "120K"), (2_100_000, "2.1M"), (3_000_000, "3M")])
+def test_a_row_count_is_said_short(rows, said):
+    from app.pipeline.sinks import sql_warnings
+    assert sql_warnings.about(rows) == said
+
+
+def test_a_large_table_is_warned_about_in_the_dry_run_and_the_note_and_a_small_one_is_not(database):
+    data = {"migrations": {"0001_init": {"sql": "CREATE TABLE users (id int)"},
+                           "0002_age": {"sql": "ALTER TABLE users ALTER COLUMN age SET NOT NULL"}}}
+    database.shape["tables"]["users"] = {}
+    database.history = {}
+    database.row_counts["users"] = 2_100_000
+    sink = _sink()
+    said = "migration 0002_age reads the whole of users under a lock: users has about 2.1M rows here"
+    assert said in sink.plan(data, "production", FILE)["reports"]
+    database.row_counts["users"] = 99_999
+    assert not any("under a lock" in r for r in sink.plan(data, "production", FILE)["reports"])
+    database.row_counts["users"] = 2_100_000
+    assert said in _sync(sink, data)["note"]                                  # said, and the sync still ran
+    assert "ALTER TABLE users ALTER COLUMN age SET NOT NULL" in database.ran
+
+
+def test_the_threshold_is_the_datasources_and_an_estimate_the_server_has_not_made_is_no_warning(database):
+    data = {"migrations": {"0001_a": {"sql": "UPDATE users SET a = 1"}}}
+    database.history = {}
+    database.row_counts["users"] = 5_000
+    assert _sink(large_table_rows=1000).plan(data, "production", FILE)["reports"] == [
+        "migration 0001_a locks every row of users it changes until it ends: split it over several migrations: "
+        "users has about 5K rows here"]
+    assert _sink().plan(data, "production", FILE)["reports"] == []
+    database.row_counts.clear()                                                # never analysed: no number
+    assert _sink(large_table_rows=1).plan(data, "production", FILE)["reports"] == []
