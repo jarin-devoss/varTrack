@@ -15,6 +15,16 @@ func wholeBundle(platformExtra, datasources, ruleExtra string) string {
 `
 }
 
+// wholeBundleFor is wholeBundle with a rule that writes to another datasource.
+func wholeBundleFor(datasources, ruleDatasource, ruleExtra string) string {
+	return `bundle: {
+	platforms: [{gitea: {endpoint: "http://gitea:3000", token: "t"}}]
+	datasources: [` + datasources + `]
+	rules: [{platform: "gitea", datasource: "` + ruleDatasource + `", repositories: ["acme/configs"], ` + ruleExtra + `}]
+}
+`
+}
+
 const mongoOK = `{mongo: {endpoint: "mongodb://m:27017", database: "v", collection: "c"}}`
 
 func loadWhole(t *testing.T, text string) error {
@@ -121,9 +131,8 @@ func TestOptionsTheProtosRelaxedAreOptional(t *testing.T) {
 // What the sinks used to refuse only at their first push, a config refuses when it loads.
 func TestARuleThatNeededASinkToFailIsRefusedWhenTheConfigLoads(t *testing.T) {
 	for name, c := range map[string]struct{ datasource, want string }{
-		"an S3 with no bucket":               {`{s3: {endpoint: "http://minio:9000"}}`, "datasources[1].s3.bucket"},
-		"accept-new with nowhere to record":  {`{linux_server: {host: "h", username: "u", password: "p", file_paths: ["/etc/a"], host_key_verification: "accept-new"}}`, "accept-new needs known_hosts_file"},
-		"a ZooKeeper that stores a document": {`{zookeeper: {hosts: ["z:2181"], update_strategy: "STRATEGY_DOCUMENT"}}`, "one znode per key"},
+		"an S3 with no bucket":              {`{s3: {endpoint: "http://minio:9000"}}`, "datasources[1].s3.bucket"},
+		"accept-new with nowhere to record": {`{linux_server: {host: "h", username: "u", password: "p", file_paths: ["/etc/a"], host_key_verification: "accept-new"}}`, "accept-new needs known_hosts_file"},
 	} {
 		err := loadWhole(t, wholeBundle(`token: "t"`, mongoOK+`, `+c.datasource, ``))
 		if err == nil || !strings.Contains(err.Error(), c.want) {
@@ -135,7 +144,7 @@ func TestARuleThatNeededASinkToFailIsRefusedWhenTheConfigLoads(t *testing.T) {
 func TestTheSameSettingsThatAreRightLoad(t *testing.T) {
 	right := `{s3: {bucket: "b", endpoint: "http://minio:9000"}},
 		{linux_server: {host: "h", username: "u", password: "p", file_paths: ["/etc/a"], host_key_verification: "accept-new", known_hosts_file: "/etc/kh"}},
-		{zookeeper: {hosts: ["z:2181"], update_strategy: "STRATEGY_KEY_VALUE"}},
+		{zookeeper: {hosts: ["z:2181"]}},
 		{zookeeper: {tag: "unset", hosts: ["z:2181"]}}`
 	if err := loadWhole(t, wholeBundle(`token: "t"`, mongoOK+`, `+right, ``)); err != nil {
 		t.Fatalf("valid settings were refused: %v", err)
@@ -155,22 +164,45 @@ func TestARuleWithAnUnknownSchemaShapeIsRefused(t *testing.T) {
 	}
 }
 
-// A database's structure can only be given to MongoDB (and to sql): anywhere else it means nothing.
+// A database's structure can only be given to MongoDB (and to sql): anywhere else it means nothing. The rule says
+// it, so the refusal names the rule.
 func TestStrategySchemaIsRefusedOnASinkThatHasNoStructure(t *testing.T) {
 	for kind, block := range map[string]string{
-		"redis":        `{redis: {hosts: ["r:6379"], update_strategy: "STRATEGY_SCHEMA"}}`,
-		"s3":           `{s3: {bucket: "b", update_strategy: "STRATEGY_SCHEMA"}}`,
-		"linux_server": `{linux_server: {host: "h", username: "u", password: "p", file_paths: ["/a"], update_strategy: "STRATEGY_SCHEMA"}}`,
-		"zookeeper":    `{zookeeper: {hosts: ["z:2181"], update_strategy: "STRATEGY_SCHEMA"}}`,
+		"redis":        `{redis: {hosts: ["r:6379"]}}`,
+		"s3":           `{s3: {bucket: "b"}}`,
+		"linux_server": `{linux_server: {host: "h", username: "u", password: "p", file_paths: ["/a"]}}`,
+		"zookeeper":    `{zookeeper: {hosts: ["z:2181"]}}`,
 	} {
-		err := loadWhole(t, wholeBundle(`token: "t"`, mongoOK+", "+block, ``))
-		if err == nil || !strings.Contains(err.Error(), "datasources[1]."+kind) {
+		err := loadWhole(t, wholeBundleFor(block, kind, `update_strategy: "STRATEGY_SCHEMA"`))
+		if err == nil || !strings.Contains(err.Error(), "rules[0] (gitea/"+kind+")") {
 			t.Errorf("%s took STRATEGY_SCHEMA: %v", kind, err)
 		}
 	}
 	// Its file names the collections, so the datasource needs none.
-	mongo := `{mongo: {endpoint: "mongodb://m:27017", update_strategy: "STRATEGY_SCHEMA"}}`
-	if err := loadWhole(t, wholeBundle(`token: "t"`, mongo, ``)); err != nil {
+	mongo := `{mongo: {endpoint: "mongodb://m:27017"}}`
+	if err := loadWhole(t, wholeBundleFor(mongo, "mongo", `update_strategy: "STRATEGY_SCHEMA"`)); err != nil {
 		t.Errorf("mongo refused STRATEGY_SCHEMA: %v", err)
+	}
+}
+
+// How a rule stores is the rule's to say: a datasource that still says it is refused, naming the field.
+func TestAStrategyOnADatasourceIsRefusedAsAnUnknownField(t *testing.T) {
+	for _, block := range []string{
+		`{mongo: {endpoint: "mongodb://m:27017", collection: "c", update_strategy: "STRATEGY_FILE"}}`,
+		`{redis: {hosts: ["r:6379"], data_structure: "JSON"}}`,
+		`{s3: {bucket: "b", one_file_per_key: true}}`,
+	} {
+		err := loadWhole(t, wholeBundleFor(block, "mongo", ``))
+		if err == nil || !strings.Contains(err.Error(), "unknown field") {
+			t.Errorf("%s was accepted: %v", block, err)
+		}
+	}
+}
+
+// A ZooKeeper rule that asks for a document is refused with what the datasource stores.
+func TestAZooKeeperRuleThatStoresADocumentIsRefused(t *testing.T) {
+	err := loadWhole(t, wholeBundleFor(`{zookeeper: {hosts: ["z:2181"]}}`, "zookeeper", `update_strategy: "STRATEGY_DOCUMENT"`))
+	if err == nil || !strings.Contains(err.Error(), "a znode per key") {
+		t.Fatalf("got %v", err)
 	}
 }

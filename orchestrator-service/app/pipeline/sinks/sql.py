@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from app.parsers import formats
-from app.pipeline.sinks.base import BaseSink, Plan, update_strategy
+from app.pipeline.sinks.base import BaseSink, Plan, strategy_of
 from app.pipeline.sinks.file_output import file_output
 from app.pipeline.sinks.key_formatter import (
     SINK_DEFAULT_FORMAT, format_keys, key_format_from_str, resolve_destination, validate_sink_format,
@@ -127,11 +127,11 @@ class SqlSink(BaseSink):
         engine = str(settings.get("engine") or "")
         if engine not in _ENGINES:
             raise ValueError(f"sql datasource {settings.name}: engine must be postgres or mysql")
-        strategy = update_strategy(settings.get("update_strategy"))
+        rule = rule_config or {}
+        strategy = strategy_of(rule)
         if strategy not in ("STRATEGY_UNSPECIFIED", KEY_VALUE, FILE):
             raise ValueError(f"sql datasource {settings.name}: this sink stores a row per key or a row per file; "
-                             f"update_strategy is {KEY_VALUE} or {FILE} (a database's structure is STRATEGY_SCHEMA)")
-        rule = rule_config or {}
+                             f"the rule's update_strategy is {KEY_VALUE} or {FILE} (a database's structure is STRATEGY_SCHEMA)")
         table = str(settings.get("table") or DEFAULT_TABLE)
         if not _IDENTIFIER.match(table):
             raise ValueError(f"sql datasource {settings.name}: table must be a plain table name")
@@ -157,25 +157,25 @@ class SqlSink(BaseSink):
     # ── What a rule's strategy says, without a connection ────────────────────
 
     @classmethod
-    def _strategy_of(cls, settings: Any) -> str:
+    def _strategy_of(cls, rule_config: dict | None) -> str:
         try:
-            name = update_strategy(settings.get("update_strategy"))
+            name = strategy_of(rule_config)
         except ValueError:
             return ""
         return KEY_VALUE if name in ("STRATEGY_UNSPECIFIED", KEY_VALUE) else name
 
     @classmethod
     def prunes_keys(cls, settings: Any, rule_config: dict) -> bool:
-        return cls._strategy_of(settings) == KEY_VALUE
+        return cls._strategy_of(rule_config) == KEY_VALUE
 
     @classmethod
     def prunes_files(cls, settings: Any, rule_config: dict) -> bool:
-        return cls._strategy_of(settings) == FILE
+        return cls._strategy_of(rule_config) == FILE
 
     @classmethod
     def compares_first(cls, settings: Any, rule_config: dict) -> bool:
         # A row that already holds the value is not written again: the sink reads before it writes, at any size.
-        return cls._strategy_of(settings) in (KEY_VALUE, FILE)
+        return cls._strategy_of(rule_config) in (KEY_VALUE, FILE)
 
     @classmethod
     def key_space(cls, settings: Any, rule_config: dict, tenant_id: str, env: str) -> str:

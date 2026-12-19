@@ -43,7 +43,7 @@ import logging
 from collections.abc import Collection
 from typing import Any, TYPE_CHECKING
 
-from app.pipeline.sinks.base import BaseSink, update_strategy
+from app.pipeline.sinks.base import BaseSink, strategy_of
 from app.pipeline.sinks.labels import VarTrackLabels
 from app.pipeline.sinks.key_formatter import (
     KeyFormat, format_keys, key_format_from_str, validate_sink_format,
@@ -105,7 +105,7 @@ class ZookeeperSink(BaseSink):
         s    = settings or Settings.of("zookeeper")
         rule = rule_config or {}
 
-        strategy = update_strategy(s.get("update_strategy"))
+        strategy = strategy_of(rule)
         if strategy not in ("STRATEGY_UNSPECIFIED", "STRATEGY_KEY_VALUE"):
             raise ValueError(
                 f"ZooKeeper stores one znode per key; update_strategy {strategy} is not supported. "

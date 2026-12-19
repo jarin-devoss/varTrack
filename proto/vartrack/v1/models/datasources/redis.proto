@@ -2,9 +2,7 @@ syntax = "proto3";
 
 package vartrack.v1;
 
-import "vartrack/v1/enums/strategy.proto";
 import "vartrack/v1/enums/deployment_mode.proto";
-import "vartrack/v1/enums/data_structure.proto";
 import "vartrack/v1/utils/secret_ref.proto";
 import "vartrack/v1/options.proto";
 import "buf/validate/validate.proto";
@@ -35,12 +33,11 @@ message RedisConfig {
     (buf.validate.field).string.min_len = 1,
     (google.api.field_behavior) = OPTIONAL, (vartrack.v1.config) = {unused_reason: "the redis sink does not read it yet, so set in config.cue it has no effect"}
   ];
-  Strategy update_strategy = 11 [(buf.validate.field).enum = {defined_only: true, not_in: [4]}, (vartrack.v1.config) = {unused_reason: "the redis sink does not read it yet, so set in config.cue it has no effect"}];
+  reserved 11;
+  reserved "update_strategy";
 
-  DataStructure data_structure = 12 [
-    (buf.validate.field).enum.defined_only = true,
-    (google.api.field_behavior) = OPTIONAL
-  ];
+  reserved 12;
+  reserved "data_structure";
   optional string hash_key = 13 [(google.api.field_behavior) = OPTIONAL];
   google.protobuf.Duration ttl = 14 [
     (buf.validate.field).duration.gte = {seconds: 0},

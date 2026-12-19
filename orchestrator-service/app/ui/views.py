@@ -188,7 +188,7 @@ def _read_current(rule: dict, tenant: str, env: str, keys: list[str]) -> tuple[d
         if type(sink).read_values is BaseSink.read_values:
             return None, f"reading current values from {sink_type(rule)} isn't supported yet"
         sink.strict_reads = True  # a failed read is "can't tell", not "every key is missing"
-        return sink.read_values(keys, datasource, env), None
+        return sink.read_values(keys, _rule_identity(rule), env), None
     except Exception as exc:
         return None, f"read failed: {exc}"
     finally:
@@ -439,7 +439,7 @@ def _compare_now(rule: dict, tenant: str, record: dict, cache_key: tuple) -> dic
                     "reason": "no longer read by the rule",
                 })
         if gone:
-            ledger.settle_let_go(tenant=tenant, datasource=str(rule.get("datasource", "")), env=env, gone=gone)
+            ledger.settle_let_go(tenant=tenant, datasource=_rule_identity(rule), env=env, gone=gone)
         for name, reason in _unmanaged(rule, tenant, env, list(desired)):
             # drift_ignore names these too: a table an application makes itself is shown, and not reported.
             keys.append({"key": name, "liveValue": reason, "secret": False, "protected": False,

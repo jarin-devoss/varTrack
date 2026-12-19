@@ -138,6 +138,9 @@ func fromJSON(jsonBytes []byte, opts Options) (*pb.Bundle, error) {
 	if err := checkSyncLimits(bundle, opts.Fragment); err != nil {
 		return nil, err
 	}
+	if err := checkRuleStrategies(bundle); err != nil {
+		return nil, err
+	}
 	if err := checkRules(bundle, opts.Fragment); err != nil {
 		return nil, err
 	}

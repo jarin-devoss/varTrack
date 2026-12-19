@@ -2,13 +2,12 @@ syntax = "proto3";
 
 package vartrack.v1;
 
-import "vartrack/v1/enums/strategy.proto";
 import "vartrack/v1/utils/secret_ref.proto";
 import "buf/validate/validate.proto";
 import "google/api/field_behavior.proto";
 import "google/protobuf/duration.proto";
 
-// A SQL database, in one of two ways, by update_strategy.
+// A SQL database, in one of two ways, by the update_strategy of a rule that writes to it.
 //
 // Config values (STRATEGY_KEY_VALUE, the default, or STRATEGY_FILE): a row for each key, or a row for each file, in a
 // table of the database. The rule's destination_template names the table; without one that is `table`.
@@ -19,24 +18,6 @@ import "google/protobuf/duration.proto";
 //
 // A datasource is the server, and the database it connects to first.
 message SqlConfig {
-  // A row is a key or a file: there is no document to store whole.
-  option (buf.validate.message).cel = {
-    id: "sql.row_per_key_or_file",
-    message: "a SQL datasource stores a row per key or a row per file: update_strategy is STRATEGY_KEY_VALUE, STRATEGY_FILE, STRATEGY_SCHEMA or unset",
-    expression: "this.update_strategy == 0 || this.update_strategy == 1 || this.update_strategy == 3 || this.update_strategy == 4"
-  };
-  // What only a database's structure uses.
-  option (buf.validate.message).cel = {
-    id: "sql.schema_only_fields",
-    message: "history_table, statement_timeout, schema_fingerprint and large_table_rows are for update_strategy STRATEGY_SCHEMA: this datasource stores config values",
-    expression: "this.update_strategy == 4 || (this.history_table == '' && !has(this.statement_timeout) && !has(this.schema_fingerprint) && this.large_table_rows == 0)"
-  };
-  // What only config values use.
-  option (buf.validate.message).cel = {
-    id: "sql.value_only_fields",
-    message: "table and notify_channel are for config values: this datasource has update_strategy STRATEGY_SCHEMA, which names its database in the rule's destination_template",
-    expression: "this.update_strategy != 4 || (this.table == '' && this.notify_channel == '')"
-  };
   option (buf.validate.message).cel = {
     id: "sql.notify_is_postgres",
     message: "notify_channel is for Postgres (LISTEN / NOTIFY): MySQL has no such signal, so poll MAX(_vt_updated_at) of the environment instead",
@@ -84,13 +65,8 @@ message SqlConfig {
     (google.api.field_behavior) = OPTIONAL
   ];
 
-  // STRATEGY_KEY_VALUE (a row for each key; the default), STRATEGY_FILE (a row for each file: its parsed shape in
-  // `data` and the file itself in `content`) or STRATEGY_SCHEMA (a database's structure, as migrations).
-  Strategy update_strategy = 12 [
-    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
-    (buf.validate.field).enum.defined_only = true,
-    (google.api.field_behavior) = OPTIONAL
-  ];
+  reserved 12;
+  reserved "update_strategy";
   // The table that records the migrations that ran. Default vartrack_schema_history.
   string history_table = 13 [
     (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,

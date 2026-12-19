@@ -34,15 +34,16 @@ LOCAL_FILE_REFUSED = ("a database schema is synced from Git only: push the chang
 
 def is_schema_rule(rule_config: Optional[dict], datasource: str = "") -> bool:
     """Whether the rule's datasource is given a database's structure rather than config values."""
-    from app.pipeline.sinks.settings import for_rule, kind_of
+    from app.pipeline.sinks.settings import kind_of, server_of
 
     rule = rule_config or {}
-    name = datasource or str(rule.get("datasource") or "")
+    name = server_of(rule, datasource)
     kind = kind_of(name)
     if kind not in _KINDS:
         return False
     try:
-        return for_rule(rule, name).get("update_strategy") == SCHEMA_STRATEGY
+        from app.pipeline.sinks.base import strategy_of
+        return strategy_of(rule) == SCHEMA_STRATEGY
     except Exception:
         return False        # settings that cannot be read fail the sync with their own error, when the sink is opened
 

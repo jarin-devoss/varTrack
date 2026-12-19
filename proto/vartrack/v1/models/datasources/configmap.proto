@@ -2,7 +2,6 @@ syntax = "proto3";
 
 package vartrack.v1;
 
-import "vartrack/v1/enums/strategy.proto";
 import "vartrack/v1/enums/conflict_strategy.proto";
 import "vartrack/v1/utils/secret_ref.proto";
 import "vartrack/v1/options.proto";
@@ -29,7 +28,8 @@ message ConfigMapConfig {
   ];
   bool env_as_namespace = 11 [(google.api.field_behavior) = OPTIONAL];
   bool env_as_name_suffix = 12 [(google.api.field_behavior) = OPTIONAL];
-  Strategy update_strategy = 13 [(buf.validate.field).enum = {defined_only: true, not_in: [4]}, (vartrack.v1.config) = {unused_reason: "the configmap sink does not read it yet, so set in config.cue it has no effect"}];
+  reserved 13;
+  reserved "update_strategy";
   bool flatten_to_keys = 14 [(google.api.field_behavior) = OPTIONAL, (vartrack.v1.config) = {unused_reason: "the configmap sink does not read it yet, so set in config.cue it has no effect"}];
   optional string data_key = 15 [(google.api.field_behavior) = OPTIONAL, (vartrack.v1.config) = {unused_reason: "the configmap sink does not read it yet, so set in config.cue it has no effect"}];
   string data_format = 16 [

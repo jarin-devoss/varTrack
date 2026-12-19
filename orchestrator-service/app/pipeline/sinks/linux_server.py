@@ -59,7 +59,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol, TYPE_CHECKING
 
-from app.pipeline.sinks.base import BaseSink, Plan, update_strategy
+from app.pipeline.sinks.base import BaseSink, Plan, strategy_of
 from app.pipeline.sinks.file_output import file_output
 from app.pipeline.sinks.labels import VarTrackLabels
 from app.pipeline.sinks.key_formatter import (
@@ -121,7 +121,7 @@ class LinuxServerSink(BaseSink):
         self._dest_tpl  = rule.get("destination_template", "")
         self._file_format     = rule.get("file_format", self._base_path.suffix.lstrip(".") or "env")
         # STRATEGY_FILE: the file as a file. rule file_format (explicit) and xml_root_tag are read by file_output.
-        self._file_mode       = update_strategy(s.get("update_strategy")) == "STRATEGY_FILE"
+        self._file_mode       = strategy_of(rule) == "STRATEGY_FILE"
         self._explicit_format = rule.get("file_format") or None
         self._xml_root        = rule.get("xml_root_tag") or "config"
         self._source_family   = _family_of_rule(rule)

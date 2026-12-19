@@ -30,6 +30,7 @@ def destination_of(datasource: str, rule_config: dict, tenant_id: str, env: str,
     """The place a sync of *env* writes for the rule, or "" for a kind that has none to name: the
     datasource's typed settings (config.cue's block) and the rule's own destination_template. Nothing is
     connected to."""
+    from app.pipeline.sinks.base import strategy_of
     from app.pipeline.sinks.settings import for_rule, server_of
 
     datasource = server_of(rule_config, datasource)
@@ -46,7 +47,7 @@ def destination_of(datasource: str, rule_config: dict, tenant_id: str, env: str,
         from app.pipeline.sinks.zookeeper import ZookeeperSink
         return ZookeeperSink._root_of(s, rule_config, tenant_id, env)
     if kind == "mongo":
-        if s.get("update_strategy") == "STRATEGY_SCHEMA":
+        if strategy_of(rule_config) == "STRATEGY_SCHEMA":
             from app.pipeline.sinks.mongo_schema import database_of
             return database_of(s, rule_config, tenant_id, env)        # the template names the database
         safe = env.replace("/", "_").replace(".", "_").replace("$", "_").replace("\0", "_")
@@ -56,7 +57,7 @@ def destination_of(datasource: str, rule_config: dict, tenant_id: str, env: str,
         return f"{base}_{safe}" if s.get("env_as_collection") else str(base)
     if kind == "sql":
         server = f"{s.get('host', '')}:{s.get('port') or s.get('engine', '')}"
-        if s.get("update_strategy") == "STRATEGY_SCHEMA":
+        if strategy_of(rule_config) == "STRATEGY_SCHEMA":
             from app.pipeline.sinks.sql_schema import database_of
             return f"{server}/{database_of(s, rule_config, tenant_id, env)}"      # the template names the database
         from app.pipeline.sinks.sql import table_of

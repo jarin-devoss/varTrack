@@ -39,7 +39,7 @@ import mimetypes
 from typing import Any, TYPE_CHECKING
 from urllib.parse import quote, unquote
 
-from app.pipeline.sinks.base import BaseSink, update_strategy
+from app.pipeline.sinks.base import BaseSink, strategy_of
 from app.pipeline.sinks.labels import VarTrackLabels
 from app.pipeline.sinks.key_formatter import resolve_destination
 from app.pipeline.sinks.file_output import file_output
@@ -89,11 +89,9 @@ class S3Sink(BaseSink):
             raise ValueError(f"s3 datasource {s.name}: bucket is required")
         self._bucket          = s.get("bucket")
         self._prefix          = s.get("prefix", "").rstrip("/")
-        # S3Config.update_strategy; unset keeps one_file_per_key.
-        self._strategy        = update_strategy(s.get("update_strategy"))
-        self._one_per_key     = self._strategy == "STRATEGY_KEY_VALUE" or (
-            self._strategy == "STRATEGY_UNSPECIFIED" and bool(s.get("one_file_per_key", False))
-        )
+        # The rule's update_strategy: an object per key for KEY_VALUE; unset is one config.json with the keys flat.
+        self._strategy        = strategy_of(rule)
+        self._one_per_key     = self._strategy == "STRATEGY_KEY_VALUE"
         self._static_tags     = rule.get("s3_object_tags", {})
         self._dynamic_tag_keys= rule.get("s3_tag_keys", [])
         self._tenant_id       = tenant_id

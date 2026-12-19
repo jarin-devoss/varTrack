@@ -623,7 +623,7 @@ def test_a_history_table_that_is_not_a_plain_name_is_refused():
 
 
 BUNDLE = {"datasources": [{"sql": {"tag": "orders", "engine": "postgres", "host": "db", "database": "orders",
-                                   "username": "vt", "update_strategy": "STRATEGY_SCHEMA"}}]}
+                                   "username": "vt"}}]}
 
 
 @pytest.fixture(autouse=True)
@@ -634,7 +634,7 @@ def the_datasource_is_given_a_structure(monkeypatch):
 
 def test_a_sql_datasource_gets_the_sql_sink_and_its_database_is_the_target(monkeypatch):
     monkeypatch.setattr(datasource_settings, "_bundle", lambda: BUNDLE)
-    rule = {"platform": "gh", "datasource": "sql-orders"}
+    rule = {"platform": "gh", "datasource": "sql-orders", "update_strategy": "STRATEGY_SCHEMA"}
     assert type(create_sink(datasource="sql-orders", rule_config=rule, tenant_id="default")) is SqlSchemaSink
     assert place_of("sql-orders", rule, "default", "production") == "db:postgres/orders"
     assert place_of("sql-orders", rule, "default", "staging") == "db:postgres/orders"
@@ -651,7 +651,7 @@ def test_a_sql_datasource_gets_the_sql_sink_and_its_database_is_the_target(monke
     ({"pr_as_env": True}, "never changes a database"),
 ])
 def test_what_a_sql_rule_may_not_say(extra, says):
-    found = schema_rules.problem({"platform": "gh", "datasource": "sql-orders", **extra})
+    found = schema_rules.problem({"platform": "gh", "datasource": "sql-orders", "update_strategy": "STRATEGY_SCHEMA", **extra})
     assert says in found if says else found == ""
 
 
@@ -1304,7 +1304,7 @@ def test_the_dry_run_says_production_would_wait(server):
     ({"production": "staging", "staging": "production"}, "they wait for each other"),
 ])
 def test_after_that_cannot_be_right_is_refused_at_load(after, says):
-    rule = {"platform": "gh", "datasource": "sql-orders", "branch_map": {"develop": "staging", "main": "production"},
+    rule = {"platform": "gh", "datasource": "sql-orders", "update_strategy": "STRATEGY_SCHEMA", "branch_map": {"develop": "staging", "main": "production"},
             "after": after}
     found = schema_rules.problem(rule)
     assert says in found if says else found == ""

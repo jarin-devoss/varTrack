@@ -15,10 +15,10 @@ from app.pipeline.sinks.settings import Settings, for_rule, load
 BUNDLE = {
     "datasources": [
         {"mongo": {"tag": "primary", "endpoint": "mongodb://mongo:27017", "database": "vartrack",
-                   "collection": "variables", "update_strategy": "STRATEGY_DOCUMENT"}},
+                   "collection": "variables"}},
         {"mongo": {"tag": "auth", "host": "db", "port": 27018, "username": "vt", "password": {"value": "p@ss:w"}}},
         {"redis": {"hosts": ["redis:6379"], "database": 2, "password": {"value": "rpw"},
-                   "data_structure": "HASH", "ttl": "90s"}},
+                   "ttl": "90s"}},
         {"s3": {"tag": "minio", "bucket": "configs", "region": "us-east-1", "endpoint": "http://minio:9000",
                 "access_key_id": {"value": "AKIA"}, "secret_access_key": {"value": "s3cret"}, "prefix": "acme/"}},
         {"linux_server": {"tag": "web", "host": "app-01", "port": 2222, "username": "deploy",
@@ -39,7 +39,7 @@ def test_each_field_reaches_the_sink_under_its_own_name_and_type():
     redis = settings_for("redis")
     assert (redis.kind, redis.name) == ("redis", "redis")
     assert redis.get("hosts") == ["redis:6379"] and redis.get("database") == 2
-    assert redis.secret("password") == "rpw" and redis.get("data_structure") == "HASH"
+    assert redis.secret("password") == "rpw"
     assert redis.seconds("ttl") == 90
 
     s3 = settings_for("s3-minio")
@@ -69,8 +69,6 @@ def test_set_means_written_in_config_cue_so_an_explicit_false_is_not_a_default()
     s = Settings.of("configmap", env_as_name_suffix=False)
     assert s.has("env_as_name_suffix") and s.get("env_as_name_suffix", True) is False
     assert not s.has("env_as_namespace") and s.get("env_as_namespace", "unset") == "unset"
-    # an enum left at *_UNSPECIFIED counts as unset
-    assert Settings.of("mongo", update_strategy="STRATEGY_UNSPECIFIED").get("update_strategy", "d") == "d"
 
 
 def test_a_field_config_cue_cannot_write_is_refused_when_parsed():

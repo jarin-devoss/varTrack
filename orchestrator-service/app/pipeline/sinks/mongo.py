@@ -55,7 +55,7 @@ import os
 from collections.abc import Collection
 from typing import Any, TYPE_CHECKING
 
-from app.pipeline.sinks.base import BaseSink, update_strategy
+from app.pipeline.sinks.base import BaseSink, strategy_of, update_strategy
 from app.pipeline.sinks.labels import VarTrackLabels
 from app.pipeline.sinks.key_formatter import resolve_destination
 from app.pipeline.sinks.strategies.mongo import get_strategy, MongoWriteStrategy
@@ -135,8 +135,8 @@ class MongoSink(BaseSink):
         # Takes precedence over env_as_collection logic when set.
         self._dest_tpl   = rule.get("destination_template", "")
 
-        # MongoConfig.update_strategy: STRATEGY_DOCUMENT (default), STRATEGY_KEY_VALUE or STRATEGY_FILE.
-        strategy_name = s.get("update_strategy")
+        # The rule's update_strategy: STRATEGY_DOCUMENT (default), STRATEGY_KEY_VALUE or STRATEGY_FILE.
+        strategy_name = rule.get("update_strategy")
         self._strategy: MongoWriteStrategy = get_strategy(strategy_name)
         self._strategy_name = update_strategy(strategy_name) if strategy_name else "STRATEGY_DOCUMENT"
 
@@ -299,7 +299,7 @@ class MongoSink(BaseSink):
         # is asked for: the default, like the file strategy, replaces the file's
         # document on every write.
         try:
-            return update_strategy(settings.get("update_strategy")) == "STRATEGY_KEY_VALUE"
+            return strategy_of(rule_config) == "STRATEGY_KEY_VALUE"
         except ValueError:
             return False
 
@@ -308,10 +308,10 @@ class MongoSink(BaseSink):
         # The strategies that keep a file as its own document (tagged _vt_file): the document is what a file the rule
         # stops reading leaves behind, and delete_file_data removes it.
         try:
-            # update_strategy is a field of the datasource block (mongo.proto). A datasource that does not set it
-            # reads as STRATEGY_UNSPECIFIED, the enum's zero value: "it did not say". The sink then writes DOCUMENT, one
-            # document per file (see __init__, docs/sinks/mongodb.md), so it keeps a document per file too.
-            return update_strategy(settings.get("update_strategy")) in (
+            # update_strategy is a field of the rule. A rule that does not set it reads as STRATEGY_UNSPECIFIED, the
+            # enum's zero value: "it did not say". The sink then writes DOCUMENT, one document per file
+            # (see __init__, docs/sinks/mongodb.md), so it keeps a document per file too.
+            return strategy_of(rule_config) in (
                 "STRATEGY_UNSPECIFIED", "STRATEGY_DOCUMENT", "STRATEGY_FILE")
         except ValueError:
             return False

@@ -208,7 +208,7 @@ def _file_format_against_name(rule: dict, datasource: str, where: str, result: R
     too: both together must agree, or the file would be named one thing and written as another."""
     from app.parsers import formats
     from app.pipeline.sinks import sink_class
-    from app.pipeline.sinks.base import update_strategy
+    from app.pipeline.sinks.base import strategy_of
     from app.pipeline.sinks.settings import for_rule
 
     if not rule.get("file_format") or sink_class(datasource) is None:
@@ -221,11 +221,12 @@ def _file_format_against_name(rule: dict, datasource: str, where: str, result: R
     if want is None:
         return
     try:
-        settings = for_rule(rule, datasource)
-        if update_strategy(settings.get("update_strategy")) != "STRATEGY_FILE":
+        if strategy_of(rule) != "STRATEGY_FILE":
             return
+        settings = for_rule(rule, datasource)
     except Exception:
         return
+
     def option(key: str) -> Any:
         try:
             return settings.get(key)    # a datasource has the fields of its own kind only
