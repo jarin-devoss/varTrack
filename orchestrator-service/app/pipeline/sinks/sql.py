@@ -923,10 +923,10 @@ class SqlSink(BaseSink):
         out: dict[str, str] = {}
         for key in keys:
             parts = key.split(".")
-            if len(parts) != 3 or parts[0] != "migrations" or parts[1] not in records:
+            if len(parts) < 3 or parts[0] != "migrations" or parts[1] not in records:
                 continue
-            # transaction and destructive say how to run it: the database holds neither.
-            out[key] = records[parts[1]]["sql"] if parts[2] == "sql" else UNREADABLE
+            # transaction, destructive, leaves and removes say how to run it and what it does: the database holds none.
+            out[key] = records[parts[1]]["sql"] if parts[2:] == ["sql"] else UNREADABLE
         return out
 
     def unmanaged(self, env: str, keys: Collection[str] = ()) -> list[tuple[str, str]]:

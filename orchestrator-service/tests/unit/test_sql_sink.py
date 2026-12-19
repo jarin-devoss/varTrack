@@ -903,3 +903,18 @@ def test_a_first_migration_that_finds_its_table_says_the_database_is_live_when_n
     database.fail["CREATE TABLE users"] = error
     with pytest.raises(SqlSyncError, match="this database already has it: if it is live, take it over with adopt"):
         _sync(_ruled(engine, schema_fingerprint=False), LIVE)
+
+
+def test_what_a_migration_leaves_and_removes_is_not_drift(database):
+    data = {"migrations": {
+        "0001_init": {"sql": "CREATE TABLE users (id int)", "leaves": {"tables": ["users"]}},
+        "0002_drop": {"sql": "DROP TABLE legacy", "destructive": True, "removes": {"tables": ["legacy"]}}}}
+    database.shape["tables"]["legacy"] = {}
+    database.effects["CREATE TABLE users"] = lambda db: db.shape["tables"].update(users={})
+    database.effects["DROP TABLE legacy"] = lambda db: db.shape["tables"].pop("legacy")
+    _sync(_sink(schema_fingerprint=False), data)
+    keys = list(transformer._flatten(data))
+    held = _sink().read_values(keys, "sql", "production")
+    assert set(held) == set(keys)                                          # every key is answered
+    assert held["migrations.0001_init.sql"] == "CREATE TABLE users (id int)"
+    assert all(isinstance(v, Unreadable) for k, v in held.items() if not k.endswith(".sql"))
