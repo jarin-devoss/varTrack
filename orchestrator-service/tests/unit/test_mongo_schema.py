@@ -341,6 +341,28 @@ def test_an_index_the_file_does_not_name_stays_without_prune():
     assert result["note"] == "index users.by_hand is in the database and not in the file"
 
 
+def test_an_index_with_the_files_keys_under_another_name_is_named_before_anything_is_created():
+    sink = _sink()
+    db = _db(sink)
+    db.create_collection("users")
+    db["users"].indexes["email_unique"] = {"key": [("email", 1)], "v": 2, "unique": True}
+    with pytest.raises(SchemaSyncError, match="users already has these keys as email_unique: use that name in the file"):
+        _sync(sink)
+    assert list(db["users"].indexes) == ["email_unique"]            # nothing was created, nothing run
+    assert sink.plan(_data(), "production", FILE)["problems"] == [
+        "users already has these keys as email_unique: use that name in the file"]
+
+
+def test_an_index_that_has_the_files_name_is_in_place_and_one_with_other_keys_is_not_confused_with_it():
+    sink = _sink()
+    db = _db(sink)
+    db.create_collection("users")
+    db["users"].indexes["email_1"] = {"key": [("email", 1)], "v": 2, "unique": True}
+    db["users"].indexes["other"] = {"key": [("x", 1)], "v": 2}
+    result = _sync(sink)
+    assert "create index users.email_1" not in result["note"] and "create index users.seen_1" in result["note"]
+
+
 def test_prune_drops_indexes_the_file_does_not_name_but_not_protected_ones():
     sink = _sink(prune={"enabled": True, "protection": ["users.keep_*"]})
     _sync(sink)

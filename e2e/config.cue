@@ -409,8 +409,11 @@ bundle: {
 			datasource: "sql-pg"
 			repositories: ["vartrack-demo/demo-configs"]
 			file_name: "e2e-db/postgres.yaml"
-			branch_map: {"e2e-db": "live", "e2e-db-next": "next"}
+			// `held` is a live database the rule has not been told about; `taken` is one it has: both were built by hand
+			// with the same table, so both have the shape adopt pins.
+			branch_map: {"e2e-db": "live", "e2e-db-next": "next", "e2e-db-held": "held", "e2e-db-taken": "taken"}
 			destination_template: "e2e_schema_{env}"
+			adopt: {taken: {through: "0001_init", shape: "93384d4ff73ddb3a7adc94ed421e0869b9368f83130224e6669b2e07acc08e96"}}
 			schema_shape:      "nested"
 			strict_validation: true
 			schema_map: [{match: "e2e-db/postgres.yaml", schema: "db/sql-schema.cue"}]

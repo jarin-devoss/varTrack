@@ -260,6 +260,31 @@ def test_the_demo_stacks_configs_load_through_the_real_program_and_these_protos(
         assert bundle["rules"] and bundle["datasources"]
 
 
+ADOPT_RULE = ('bundle: {platforms: [{gitea: {endpoint: "http://gitea:3000"}}], '
+              'datasources: [{sql: {tag: "orders", engine: "postgres", host: "db", database: "orders", '
+              'username: "vt", password: "x"}}], '
+              'rules: [{platform: "gitea", datasource: "sql-orders", repositories: ["acme/orders"], '
+              'file_name: "db/schema.yaml", branch_map: {main: "production"}, '
+              'adopt: {production: {through: "0002_create_orders", shape: "%s"}}}]}\n')
+
+
+@pytest.mark.skipif(not _built_binary(), reason="vartrack-bundle is not built")
+def test_adopt_is_read_through_the_real_program_and_a_shape_that_is_not_a_digest_is_refused(monkeypatch, tmp_path):
+    monkeypatch.setenv("VARTRACK_BUNDLE_BINARY", _built_binary())
+    path = tmp_path / "config.cue"
+    path.write_text(ADOPT_RULE % ("4f" * 32))
+    rule = app_config._load_cue_bundle(str(path))["rules"][0]
+    assert rule["adopt"] == {"production": {"through": "0002_create_orders", "shape": "4f" * 32}}
+    for bad in ("sha256:" + "4f" * 32, "4F" * 32, "4f" * 31):
+        path.write_text(ADOPT_RULE % bad)
+        with pytest.raises(app_config.BundleError, match="shape"):
+            app_config._load_cue_bundle(str(path))
+
+
+def test_a_tenant_cannot_take_a_database_over():
+    assert "adopt" not in tenant(adopt={"production": {"through": "0001_a", "shape": "a" * 64}})
+
+
 @pytest.mark.skipif(not _built_binary(), reason="vartrack-bundle is not built")
 def test_a_typo_is_refused_through_the_real_program(monkeypatch, tmp_path):
     monkeypatch.setenv("VARTRACK_BUNDLE_BINARY", _built_binary())

@@ -3379,8 +3379,11 @@ def suite_30_git_poll(orchestrator, gitea, gitea_url, document_rules):
 
 SCHEMA_BRANCH = "e2e-db"                 # the branch of suite 31's rules (config.cue)
 SCHEMA_BRANCH_NEXT = "e2e-db-next"       # the sql-pg rule's second environment, a database of its own
+SCHEMA_BRANCH_HELD = "e2e-db-held"       # a live database nothing has told the rule about
+SCHEMA_BRANCH_TAKEN = "e2e-db-taken"     # a live database the rule's adopt names (config.cue pins its shape)
 SCHEMA_ENV = "live"
-PG_DATABASES = {"live": "e2e_schema_live", "next": "e2e_schema_next"}      # the sql-pg rule's destination_template
+PG_DATABASES = {"live": "e2e_schema_live", "next": "e2e_schema_next", "held": "e2e_schema_held",
+                "taken": "e2e_schema_taken"}      # the sql-pg rule's destination_template
 SCHEMA_FILES = {"sql-pg": "e2e-db/postgres.yaml", "sql-mysql": "e2e-db/mysql.yaml",
                 "mongo-schema": "e2e-db/mongo.yaml"}
 SCHEMA_CUE = ("db/sql-schema.cue", "db/mongo-schema.cue", "db/users.cue")
@@ -3403,6 +3406,28 @@ PG_DROP = PG_PHONE + """  "0003_drop_users":
 PG_BREAKS = PG_PHONE + """  "0003_breaks":
     sql: SELECT nextval('attempts'); SELECT 1 / 0;
 """
+
+# A table somebody made by hand: the shape of a database that holds it is the one config.cue's adopt pins for `taken`.
+PG_BY_HAND = "CREATE TABLE users (id bigint PRIMARY KEY, email varchar(255) NOT NULL UNIQUE)"
+PG_LIVE = f"""migrations:
+  "0001_init":
+    sql: {PG_BY_HAND}
+    leaves: {{tables: [users], columns: [users.id, users.email]}}
+"""
+PG_LIVE_PHONE = PG_LIVE + """  "0002_add_phone":
+    sql: ALTER TABLE users ADD COLUMN phone varchar(32)
+    leaves: {columns: [users.phone]}
+"""
+# The second migration of a database where somebody made the index first.
+PG_FOUND = PG_INIT + """  "0002_email_index":
+    sql: CREATE INDEX users_email_lower ON users (lower(email))
+    leaves: {indexes: [users_email_lower]}
+"""
+PG_AFTER_HAND = PG_FOUND + """  "0003_nothing":
+    sql: SELECT 1
+"""
+
+ADOPTED_SHAPE = "93384d4ff73ddb3a7adc94ed421e0869b9368f83130224e6669b2e07acc08e96"      # as config.cue's adopt has it
 
 MYSQL_INIT = """migrations:
   "0001_init":
@@ -3487,6 +3512,12 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
     def note(outcome: TaskOutcome) -> str:
         return "; ".join(str(f.get("note", "")) for f in outcome.files)
 
+    def push_to(branch: str, content: str, label: str) -> TaskOutcome | None:
+        sha = gitea.push_file_on(CONFIG_REPO, SCHEMA_FILES["sql-pg"], content.encode(), f"e2e: {label}", branch)
+        task_id = trigger_push(orchestrator, "sql-pg", branch, sha, gitea_url, [SCHEMA_FILES["sql-pg"]])
+        result.add_check(f"{label}: push accepted", task_id is not None, str(task_id))
+        return wait_for_task(orchestrator, task_id) if task_id else None
+
     try:
         hold_git_poll()                  # until the check that the poll does not try a failed migration again
         for database in PG_DATABASES.values():          # one for each environment of the rule: varTrack makes none
@@ -3494,7 +3525,7 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
             _sql("postgres", f"CREATE DATABASE {database}", "e2e_schema")
         _sql("mysql", f"DROP TABLE IF EXISTS users, {MIGRATION_HISTORY}")
         mongo.drop_database(SCHEMA_DB)
-        for branch in (SCHEMA_BRANCH, SCHEMA_BRANCH_NEXT):
+        for branch in (SCHEMA_BRANCH, SCHEMA_BRANCH_NEXT, SCHEMA_BRANCH_HELD, SCHEMA_BRANCH_TAKEN):
             gitea.delete_branch(CONFIG_REPO, branch)
             gitea.ensure_branch(CONFIG_REPO, branch)
         for name in SCHEMA_CUE:
@@ -3537,6 +3568,58 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
                          str(_history("postgres", PG_DATABASES["next"])))
         result.add_check("postgres, next: the live database is untouched by it",
                          _history("postgres") == ["0001_init", "0002_add_phone"], str(_history("postgres")))
+
+        # A step somebody did by hand is found: recorded as found, and not run again.
+        _sql("postgres", "CREATE INDEX users_email_lower ON users (lower(email))", PG_DATABASES["next"])
+        found = push_to(SCHEMA_BRANCH_NEXT, PG_FOUND, "postgres, a step done by hand")
+        if found:
+            result.add_check("postgres, a step done by hand: Task finished SUCCEEDED (nothing written: it was found)",
+                             found.state == "SUCCEEDED", found.said())
+            result.add_check("postgres, a step done by hand: it is found, and not run",
+                             "found migration 0002_email_index: index users_email_lower is already there" in note(found),
+                             note(found))
+        result.add_check("postgres, a step done by hand: its row says found",
+                         _sql("postgres", f"SELECT how FROM {MIGRATION_HISTORY} WHERE id = '0002_email_index'",
+                              PG_DATABASES["next"]) == [("found",)], "")
+
+        # A column added by hand is named in the sync's report, with the object and what happened to it.
+        _sql("postgres", "ALTER TABLE users ADD COLUMN nickname text", PG_DATABASES["next"])
+        named = push_to(SCHEMA_BRANCH_NEXT, PG_AFTER_HAND, "postgres, a column added by hand")
+        if named:
+            check_synced(result, named, "postgres, a column added by hand: ")
+            result.add_check("postgres, a column added by hand: the sync names it",
+                             "changed outside varTrack since the last sync: users.nickname" in note(named), note(named))
+        _sql("postgres", "ALTER TABLE users DROP COLUMN nickname", PG_DATABASES["next"])    # the environment is quiet again
+
+        # A live database nothing has told the rule about is refused, and says its shape; the same database, named in
+        # adopt, is taken over.
+        for name in ("held", "taken"):
+            _sql("postgres", PG_BY_HAND, PG_DATABASES[name])
+        refused = push_to(SCHEMA_BRANCH_HELD, PG_LIVE, "postgres, a live database")
+        said = (refused.message + " ".join(str(f.get("error", "")) for f in refused.files)) if refused else ""
+        result.add_check("postgres, a live database: refused with its shape",
+                         bool(refused) and refused.state == "FAILED" and "already holds 1 table and no varTrack history" in said
+                         and "adopt: {held:" in said, said[:300])
+        result.add_check("postgres, a live database: nothing was changed, not even the history table",
+                         _sql("postgres", f"SELECT to_regclass('{MIGRATION_HISTORY}')", PG_DATABASES["held"]) == [(None,)],
+                         "")
+        pinned = re.search(r'shape: "([0-9a-f]{64})"', said)
+        result.add_check("postgres, a live database: the shape it gives is the one config.cue pins for the taken one",
+                         bool(pinned) and pinned.group(1) == ADOPTED_SHAPE, pinned.group(1) if pinned else said[:200])
+        taken = push_to(SCHEMA_BRANCH_TAKEN, PG_LIVE_PHONE, "postgres, adopted")
+        if taken:
+            check_synced(result, taken, "postgres, adopted: ")
+            result.add_check("postgres, adopted: the first migration is adopted and the second runs",
+                             note(taken) == "adopted migration 0001_init; applied migration 0002_add_phone", note(taken))
+        result.add_check("postgres, adopted: the history says how each row came to be",
+                         _sql("postgres", f"SELECT id, how FROM {MIGRATION_HISTORY} WHERE id <> '_fingerprint' ORDER BY id",
+                              PG_DATABASES["taken"]) == [("0001_init", "adopted"), ("0002_add_phone", "ran")], "")
+        # So that no failed sync is left behind for the browser tests: the refused database is emptied, and built.
+        _sql("postgres", "DROP TABLE users", PG_DATABASES["held"])
+        built = push_to(SCHEMA_BRANCH_HELD, PG_LIVE, "postgres, the refused database, emptied")
+        result.add_check("postgres, the refused database, emptied: it is built from the file",
+                         bool(built) and built.state == "SUCCEEDED"
+                         and _history("postgres", PG_DATABASES["held"]) == ["0001_init"], built.said() if built else "")
 
         _, dropped = push("sql-pg", PG_DROP, "postgres, DROP without destructive")
         if dropped:

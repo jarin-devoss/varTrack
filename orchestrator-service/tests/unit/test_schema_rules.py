@@ -67,6 +67,17 @@ def test_a_schema_rule_any_branch_could_feed_is_refused(option, value, datasourc
     assert refusal(rule(datasource="mongo", **{option: value})) == ""
 
 
+def test_adopt_names_an_environment_of_a_sql_rule_and_nothing_else():
+    adopt = {"production": {"through": "0002_orders", "shape": "a" * 64}}
+    assert refusal(rule(datasource="sql-orders", adopt=adopt)) == ""
+    why = refusal(rule(datasource="sql-orders", adopt={"staging": adopt["production"]}))
+    assert why.endswith("adopt names staging, which is not an environment of the rule (branch_map names production)")
+    for datasource in (SCHEMA_DATASOURCE, "mongo", "redis"):
+        assert refusal(rule(datasource=datasource, adopt=adopt)).endswith(
+            "adopt applies to a sql rule only: it takes over a database that is already live")
+    assert refusal(rule(datasource="sql-orders", adopt={})) == ""
+
+
 def test_a_schema_rule_with_prune_and_self_heal_loads_on_mongo():
     assert refusal(rule(prune=True, self_heal=True)) == ""
 

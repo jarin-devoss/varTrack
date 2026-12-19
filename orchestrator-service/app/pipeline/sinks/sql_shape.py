@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Collection
 from typing import Optional
 
 KINDS = ("tables", "columns", "indexes", "constraints")
@@ -105,3 +106,26 @@ def summary(pairs: list[tuple[str, str]], names: int = 4) -> str:
     shown = [name for name, _ in held[:names]]
     rest = len(held) - len(shown) + unlisted
     return ", ".join(shown) + (f" and {rest} more" if rest > 0 else "")
+
+
+# ── What a migration says it leaves or removes ───────────────────────────────
+
+OBJECT_KINDS = ("tables", "columns", "indexes", "constraints", "views")
+_WORD = {"tables": "table", "columns": "column", "indexes": "index", "constraints": "constraint", "views": "view"}
+
+
+def word(kind: str) -> str:
+    return _WORD[kind]
+
+
+def find(shape: dict, views: Collection[str], kind: str, name: str) -> Optional[dict]:
+    """What the database holds under *name*: its entry in the shape ({} for a table or a view), or None. An index is
+    named by itself, or as MySQL names it in the shape, table.index."""
+    if kind == "views":
+        return {} if name in views else None
+    if kind == "indexes":
+        for key, entry in shape["indexes"].items():
+            if key == name or key.endswith("." + name) and "." not in name:
+                return entry
+        return None
+    return shape[kind].get(name)

@@ -120,6 +120,7 @@ NOT_SHOWN_IN_UI: dict[str, str] = {
     "root_key": "an ETL detail; the rule page does not list it",
     "variables_map": "an ETL detail; the rule page does not list it",
     "overrides": "repository filtering; the page lists the repositories the rule ends up with",
+    "adopt": "a takeover of a live database that is done once; the refusal and the dry run say what it waits for",
     "force": "pins applied last; the page shows the rule as built, with them applied",
     "tenants": "which tenants may layer the rule; the page is already for one tenant",
     "drift_ignore": "its effect shows as the 'ignored' state of a key, not as a list of patterns",
