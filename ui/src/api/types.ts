@@ -40,11 +40,11 @@ export interface PruneConfig {
 }
 
 export interface Rule {
-  /** `platform/datasource` — the identity the services use for a rule. */
+  /** `platform/name` — the identity the services use for a rule. The name is the datasource unless the rule has its own. */
   name: string;
   tenant: string;
   platform: string;
-  /** Bundle datasource name: `{type}` or `{type}-{tag}`. */
+  /** The server the rule writes to: a bundle datasource, `{type}` or `{type}-{tag}`. Several rules may share one. */
   datasource: string;
   sinkType: SinkType;
   repositories: string[];
@@ -56,6 +56,10 @@ export interface Rule {
   prAsEnv: boolean;
   tagAsEnv: boolean;
   destinationTemplate: string;
+  /** How the rule stores its values (`STRATEGY_KEY_VALUE`, ...); empty when it does not say. */
+  updateStrategy?: string;
+  /** A Redis rule's structure (`HASH`, `STRING`, `JSON`); empty when it does not say. */
+  dataStructure?: string;
   syncMode: SyncMode;
   /** Which commit a push to a branch applies; NEWEST when absent. */
   applyCommit?: string;
@@ -273,10 +277,10 @@ export interface ServiceHealth {
   error?: string;
 }
 
-/** A rule is identified by its tenant, platform and datasource. */
+/** A rule is identified by its tenant, platform and name. */
 export interface RuleRef {
   tenant: string;
-  /** `platform/datasource`. */
+  /** `platform/name`. */
   name: string;
 }
 

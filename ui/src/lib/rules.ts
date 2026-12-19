@@ -45,15 +45,23 @@ export function keyDiffers(key: Pick<KeyEntry, 'state' | 'gitValue' | 'liveValue
   return key.state !== 'synced';
 }
 
-/** What names a rule: its tenant (when known) and `platform/datasource`. */
+/**
+ * The rule's own name, without its platform: the datasource it writes to unless the rule has a `name` of its own,
+ * so two rules on one datasource read apart.
+ */
+export function ruleLabel(rule: { name: string; platform: string }): string {
+  return rule.name.startsWith(`${rule.platform}/`) ? rule.name.slice(rule.platform.length + 1) : rule.name;
+}
+
+/** What names a rule: its tenant (when known) and `platform/name`. */
 export interface RuleLike {
   name: string;
   tenant?: string;
 }
 
 /**
- * The identity a rule is kept under in favorites: `tenant/platform/datasource`.
- * `platform/datasource` alone is not unique across tenants.
+ * The identity a rule is kept under in favorites: `tenant/platform/name`.
+ * `platform/name` alone is not unique across tenants.
  */
 export function ruleKey(rule: RuleLike): string {
   return rule.tenant ? `${rule.tenant}/${rule.name}` : rule.name;
@@ -61,7 +69,7 @@ export function ruleKey(rule: RuleLike): string {
 
 /**
  * Whether a favorite names the rule. Favorites saved before rules had a tenant
- * are `platform/datasource`: they name every rule of that name.
+ * are `platform/name`: they name every rule of that name.
  */
 export function isPinned(pinned: string[], rule: RuleLike): boolean {
   return pinned.includes(ruleKey(rule)) || pinned.includes(rule.name);

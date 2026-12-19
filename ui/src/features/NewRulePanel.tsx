@@ -7,6 +7,8 @@ import { toCue } from './rule/DefinitionTab';
 interface Draft {
   platform: string;
   datasource: string;
+  /** The rule's name; empty is the datasource's name. */
+  name: string;
   repositories: string;
   excludeRepositories: string;
   fileName: string;
@@ -25,6 +27,7 @@ interface Draft {
 const EMPTY: Draft = {
   platform: 'github',
   datasource: '',
+  name: '',
   repositories: '',
   excludeRepositories: '',
   fileName: 'configs/app.yaml',
@@ -49,7 +52,7 @@ export function draftToRule(d: Draft, bundle?: BundleView): Rule {
     if (branch && env) branchMap[branch] = env;
   }
   return {
-    name: `${d.platform}/${d.datasource}`,
+    name: `${d.platform}/${d.name.trim() || d.datasource}`,
     tenant: bundle?.tenants[0] ?? 'default',
     platform: d.platform,
     datasource: d.datasource,
@@ -94,7 +97,7 @@ export function NewRulePanel({ open, onClose, bundle, existing }: { open: boolea
 
   const rule = draftToRule(d, bundle);
   const problems = ruleProblems(rule);
-  if (existing.includes(rule.name)) problems.push(`a rule for ${rule.name} already exists — rules are matched by platform and datasource`);
+  if (existing.includes(rule.name)) problems.push(`a rule named ${rule.name} already exists — rules are matched by platform and name (give this one a name of its own to write to a datasource another rule uses)`);
   const cue = toCue(rule);
 
   const text = (key: keyof Draft, props: Record<string, unknown> = {}) => ({
@@ -147,6 +150,12 @@ export function NewRulePanel({ open, onClose, bundle, existing }: { open: boolea
               ) : (
                 <input className="input mono" {...text('datasource')} />
               )}
+              <span className="field__hint">The server it writes to. Several rules may share one.</span>
+            </label>
+            <label className="field">
+              <span className="field__label">Name</span>
+              <input className="input mono" placeholder={d.datasource || 'the datasource'} {...text('name')} />
+              <span className="field__hint">What the webhook URL, <code>vt --rule</code> and this page call the rule. Empty: the datasource.</span>
             </label>
           </div>
           <h3 className="section-label">Source</h3>
