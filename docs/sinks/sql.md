@@ -467,13 +467,19 @@ The first 200 differences are listed, and the count says how many there are.
 
 ## Dry run
 
-A dry run lists the migrations that would run and what would stop them, and changes nothing. It also says which migrations would be adopted (`adopt migrations 0001_init to 0002_orders`), which would be recorded as found (`record migration 0004_phone_index as found`), and when a database is refused for holding tables and no history. Use **Dry run** in the web UI, or:
+A dry run lists the migrations that would run and what would stop them, and changes nothing. It also says which migrations would be adopted (`adopt migrations 0001_init to 0002_orders`), which would be recorded as found (`record migration 0004_phone_index as found`), the [definitions](#definitions) it would make (`create view active_users`), and when a database is refused for holding tables and no history. Use **Dry run** in the web UI, or:
 
 ```bash
 vt sync --revision main --datasource sql-orders --env production --dry-run
 ```
 
-`vt sync --file` is refused for a database: a change comes from Git.
+**On a pull request,** the file of the branch can be checked against the real database before it is merged:
+
+```bash
+vt sync --file db/schema.yaml --datasource sql-orders --env production --dry-run --wait
+```
+
+It only reads: it takes no lock and creates nothing, not even the history table. The step fails when the plan has a problem (an edited migration, a half-done step, a database that holds tables and no history). Run it once for each environment. A write of a local file is still refused: `vt sync --file` without `--dry-run` fails, because a change comes from Git.
 
 ---
 

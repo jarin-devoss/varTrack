@@ -3599,6 +3599,7 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
             check_synced(result, named, "postgres, a column added by hand: ")
             result.add_check("postgres, a column added by hand: the sync names it",
                              "changed outside varTrack since the last sync: users.nickname" in note(named), note(named))
+        _sql("postgres", "ALTER TABLE users DROP COLUMN nickname", PG_DATABASES["next"])    # the environment is quiet again
 
         # A view is a definition: made, recorded as defined, and made again when its text changes.
         view = push_to(SCHEMA_BRANCH_NEXT, PG_VIEW, "postgres, a view")
