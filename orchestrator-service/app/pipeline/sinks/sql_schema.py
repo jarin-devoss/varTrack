@@ -1,6 +1,6 @@
 """
-app/pipeline/sinks/sql.py
-─────────────────────────
+app/pipeline/sinks/sql_schema.py
+────────────────────────────────
 A SQL database (Postgres or MySQL) whose structure is kept in Git as numbered migrations:
 
     migrations:
@@ -785,7 +785,7 @@ class _MySql(_Engine):
 
 # ── The sink ──────────────────────────────────────────────────────────────────
 
-class SqlSink(BaseSink):
+class SqlSchemaSink(BaseSink):
     """A SQL database's migrations."""
 
     object_name = "database"
@@ -1035,7 +1035,7 @@ class SqlSink(BaseSink):
         if other_rule is None:
             return self._for(after)
         other = create_sink(datasource=other_rule["datasource"], rule_config=other_rule, tenant_id=self._tenant_id)
-        if not isinstance(other, SqlSink):
+        if not isinstance(other, SqlSchemaSink):
             raise SqlSyncError(f"after names {after}, which is not a sql database")
         self._others.append(other)
         return other._for(after)
@@ -1315,7 +1315,7 @@ class SqlSink(BaseSink):
             db.connect()
             records = db.records()
         except Exception as exc:
-            return self._read_failed(exc, "SqlSink.read_values")
+            return self._read_failed(exc, "SqlSchemaSink.read_values")
         out: dict[str, str] = {}
         for key in keys:
             parts = key.split(".")

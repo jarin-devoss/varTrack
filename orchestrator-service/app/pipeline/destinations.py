@@ -54,7 +54,7 @@ def destination_of(datasource: str, rule_config: dict, tenant_id: str, env: str,
         base = s.get("collection") or "configs"
         return f"{base}_{safe}" if s.get("env_as_collection") else str(base)
     if kind == "sql":
-        from app.pipeline.sinks.sql import database_of
+        from app.pipeline.sinks.sql_schema import database_of
         return f"{s.get('host', '')}:{s.get('port') or s.get('engine', '')}/{database_of(s, rule_config, tenant_id, env)}"
     if kind == "linux_server":
         from app.pipeline.sinks.linux_server import LinuxServerSink, _safe_filename

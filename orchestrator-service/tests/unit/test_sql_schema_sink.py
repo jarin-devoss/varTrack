@@ -1,6 +1,6 @@
 """
 The SQL sink, against a driver that keeps the history table in memory: what a sync runs, in which order, what it
-records, and how a failure is classed. tests/integration/test_sql_sink_databases.py runs the same against Postgres
+records, and how a failure is classed. tests/integration/test_sql_schema_sink_databases.py runs the same against Postgres
 and MySQL.
 """
 from __future__ import annotations
@@ -20,7 +20,7 @@ from app.pipeline import datasource_settings, push_attempts, schema_rules, trans
 from app.pipeline.sinks import create_sink, sql_shape, sql_text
 from app.pipeline.sinks.base import UNREADABLE, Unreadable
 from app.pipeline.sinks.settings import Settings
-from app.pipeline.sinks.sql import SchemaFileError, SqlSink, SqlSyncError, parse, problem_of, Migration
+from app.pipeline.sinks.sql_schema import SchemaFileError, SqlSchemaSink, SqlSyncError, parse, problem_of, Migration
 from app.pipeline.stage_sync import place_of
 
 FILE = "db/schema.yaml"
@@ -247,7 +247,7 @@ def _settings(engine="postgres", **more):
 
 
 def _sink(engine="postgres", **more):
-    return SqlSink(settings=_settings(engine, **more), rule_config={"platform": "gh", "datasource": "sql"})
+    return SqlSchemaSink(settings=_settings(engine, **more), rule_config={"platform": "gh", "datasource": "sql"})
 
 
 def _sync(sink, data=None, file_path=FILE, commit="a" * 40):
@@ -342,7 +342,7 @@ def test_a_failed_migration_stops_the_file_and_the_earlier_ones_stay(database, e
     assert "stay applied" in str(failure.value)
     assert "0001_init" in database.history and "0002_add_phone" not in database.history
     assert push_attempts.is_passing(failure.value) is False
-    assert SqlSink.can_restore is False
+    assert SqlSchemaSink.can_restore is False
 
 
 @pytest.mark.parametrize("engine, error, passing", [
@@ -364,7 +364,7 @@ def test_a_failure_is_retried_only_when_trying_again_can_get_past_it(database, e
 def test_a_statement_mysql_ran_too_long_is_stopped_and_not_tried_again(database, monkeypatch):
     database.fail["ADD COLUMN"] = DriverError(2013, "Lost connection (timed out)")
     clock = iter(range(0, 100_000, 300))
-    monkeypatch.setattr("app.pipeline.sinks.sql.time.monotonic", lambda: next(clock))
+    monkeypatch.setattr("app.pipeline.sinks.sql_schema.time.monotonic", lambda: next(clock))
     with pytest.raises(SqlSyncError, match="ran longer than statement_timeout \\(240s\\)") as failure:
         _sync(_sink("mysql"))
     assert "KILL %s" in database.said
@@ -619,7 +619,7 @@ def test_mysql_tls_checks_the_name_too(database):
 
 def test_a_history_table_that_is_not_a_plain_name_is_refused():
     with pytest.raises(Exception, match="history_table|pattern"):
-        SqlSink(settings=_settings(history_table="x; drop table y"))
+        SqlSchemaSink(settings=_settings(history_table="x; drop table y"))
 
 
 BUNDLE = {"datasources": [{"sql": {"tag": "orders", "engine": "postgres", "host": "db", "database": "orders",
@@ -635,7 +635,7 @@ def the_datasource_is_given_a_structure(monkeypatch):
 def test_a_sql_datasource_gets_the_sql_sink_and_its_database_is_the_target(monkeypatch):
     monkeypatch.setattr(datasource_settings, "_bundle", lambda: BUNDLE)
     rule = {"platform": "gh", "datasource": "sql-orders"}
-    assert type(create_sink(datasource="sql-orders", rule_config=rule, tenant_id="default")) is SqlSink
+    assert type(create_sink(datasource="sql-orders", rule_config=rule, tenant_id="default")) is SqlSchemaSink
     assert place_of("sql-orders", rule, "default", "production") == "db:postgres/orders"
     assert place_of("sql-orders", rule, "default", "staging") == "db:postgres/orders"
     templated = {**rule, "destination_template": "orders_{env}"}
@@ -675,7 +675,7 @@ def _templated(engine="postgres", template="orders_{env}"):
     rule = {"platform": "gh", "datasource": "sql"}
     if template:
         rule["destination_template"] = template
-    return SqlSink(settings=_settings(engine), rule_config=rule)
+    return SqlSchemaSink(settings=_settings(engine), rule_config=rule)
 
 
 def _sync_env(sink, env, data=None, commit="a" * 40):
@@ -721,7 +721,7 @@ def test_a_template_that_is_not_a_database_name_is_refused_before_any_connection
 
 
 def test_the_tenant_may_be_in_the_name(server):
-    sink = SqlSink(settings=_settings(), rule_config={"platform": "gh", "datasource": "sql",
+    sink = SqlSchemaSink(settings=_settings(), rule_config={"platform": "gh", "datasource": "sql",
                                                       "destination_template": "{tenant}_{env}"}, tenant_id="acme-eu")
     _sync_env(sink, "production")
     assert sorted(server) == ["acme_eu_production"]
@@ -887,7 +887,7 @@ def _ruled(engine="postgres", adopt=None, **settings):
     rule = {"platform": "gh", "datasource": "sql"}
     if adopt is not None:
         rule["adopt"] = adopt
-    return SqlSink(settings=_settings(engine, **settings), rule_config=rule)
+    return SqlSchemaSink(settings=_settings(engine, **settings), rule_config=rule)
 
 
 def _adopt(database, through="0002_orders"):
@@ -989,7 +989,7 @@ definitions:
 
 
 def _defined(engine="postgres", **rule):
-    return SqlSink(settings=_settings(engine), rule_config={"platform": "gh", "datasource": "sql", **rule})
+    return SqlSchemaSink(settings=_settings(engine), rule_config={"platform": "gh", "datasource": "sql", **rule})
 
 
 def _view(database, name):
@@ -1240,7 +1240,7 @@ def test_what_the_history_holds_of_a_definition_is_what_drift_compares(database)
 def _after(engine="postgres", **more):
     rule = {"platform": "gh", "datasource": "sql", "destination_template": "orders_{env}",
             "branch_map": {"develop": "staging", "main": "production"}, "after": {"production": "staging"}, **more}
-    return SqlSink(settings=_settings(engine), rule_config=rule)
+    return SqlSchemaSink(settings=_settings(engine), rule_config=rule)
 
 
 @pytest.mark.parametrize("engine", ENGINES)

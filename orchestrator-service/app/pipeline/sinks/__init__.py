@@ -22,7 +22,7 @@ from app.pipeline.sinks.helm         import HelmSink         # noqa: F401
 from app.pipeline.sinks.git          import GitSink          # noqa: F401
 from app.pipeline.sinks.oci          import OciSink          # noqa: F401
 from app.pipeline.sinks.mongo_schema import MongoSchemaSink, STRATEGY  # noqa: F401
-from app.pipeline.sinks.sql          import SqlSink          # noqa: F401
+from app.pipeline.sinks.sql_schema   import SqlSchemaSink    # noqa: F401
 
 # ── Sink registry: datasource name → sink class ───────────────────────────────
 
@@ -36,7 +36,7 @@ SINK_REGISTRY: dict[str, type[BaseSink]] = {
     "zookeeper":    ZookeeperSink,
     "git":          GitSink,
     "oci":          OciSink,
-    "sql":          SqlSink,
+    "sql":          SqlSchemaSink,
 }
 
 
@@ -66,7 +66,7 @@ def create_sink(datasource: str, rule_config: dict, tenant_id: str) -> BaseSink:
         "zookeeper"    → ZookeeperSink
         "git"          → GitSink
         "oci"          → OciSink
-        "sql"          → SqlSink
+        "sql"          → SqlSchemaSink
 
     Parameters
     ----------

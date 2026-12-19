@@ -286,7 +286,7 @@ orchestrator-service/
 │   │       ├── helm.py         # Helm values sink
 │   │       ├── linux_server.py # SSH file sink
 │   │       ├── mongo_schema.py # MongoDB indexes, validators and data migrations
-│   │       ├── sql.py          # Postgres and MySQL migrations
+│   │       ├── sql_schema.py   # Postgres and MySQL migrations
 │   │       └── key_formatter.py# {tenant}/{env} placeholder resolution
 │   ├── parsers/                # YAML / JSON / TOML / .env / HCL / XML / INI
 │   ├── tasks/                  # Celery task definitions

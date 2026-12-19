@@ -1,8 +1,8 @@
 """
-tests/integration/test_sql_sink_databases.py
+tests/integration/test_sql_schema_sink_databases.py
 
 The SQL sink against real Postgres and MySQL: their locks, time limits, transactions and schema statements, which
-the unit tests (tests/unit/test_sql_sink.py) only model, and a worker killed in the middle of a migration.
+the unit tests (tests/unit/test_sql_schema_sink.py) only model, and a worker killed in the middle of a migration.
 
 Skipped unless VARTRACK_TEST_POSTGRES or VARTRACK_TEST_MYSQL names a server to use, as a user who may create
 databases (a throwaway server: databases named vt_test_* are created and dropped):
@@ -11,7 +11,7 @@ databases (a throwaway server: databases named vt_test_* are created and dropped
     docker run --rm -d -p 23306:3306 -e MYSQL_ROOT_PASSWORD=vt-pass mysql:8
     VARTRACK_TEST_POSTGRES=postgres://vt:vt-pass@127.0.0.1:25432/vt \
     VARTRACK_TEST_MYSQL=mysql://root:vt-pass@127.0.0.1:23306/mysql \
-        python -m pytest tests/integration/test_sql_sink_databases.py
+        python -m pytest tests/integration/test_sql_schema_sink_databases.py
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ import pytest
 
 from app.pipeline import push_attempts, transformer
 from app.pipeline.sinks.settings import Settings
-from app.pipeline.sinks.sql import SqlBusy, SqlSink, SqlSyncError
+from app.pipeline.sinks.sql_schema import SqlBusy, SqlSchemaSink, SqlSyncError
 
 SERVERS = {"postgres": os.environ.get("VARTRACK_TEST_POSTGRES", ""),
            "mysql": os.environ.get("VARTRACK_TEST_MYSQL", "")}
@@ -70,8 +70,8 @@ class Server:
         return {"engine": self.engine, "host": self.login["host"], "port": self.login["port"],
                 "database": self.name, "username": self.login["user"], "password": self.login["password"], **more}
 
-    def sink(self, rule: dict | None = None, **more) -> SqlSink:
-        return SqlSink(settings=Settings.of("sql", **self.settings(**more)),
+    def sink(self, rule: dict | None = None, **more) -> SqlSchemaSink:
+        return SqlSchemaSink(settings=Settings.of("sql", **self.settings(**more)),
                        rule_config={"platform": "gh", "datasource": "sql", **(rule or {})})
 
     def running(self, part: str) -> int:
@@ -101,7 +101,7 @@ def server(request):
     made.close()
 
 
-def _sync(sink: SqlSink, migrations: dict, commit: str = "a" * 40, definitions: dict | None = None) -> dict:
+def _sync(sink: SqlSchemaSink, migrations: dict, commit: str = "a" * 40, definitions: dict | None = None) -> dict:
     data = {"migrations": migrations, **({"definitions": definitions} if definitions else {})}
     try:
         return sink.write(flat_data=transformer._flatten(data), data=data, sync_mode=None, datasource="sql",
@@ -304,7 +304,7 @@ def test_a_history_table_an_older_release_made_is_brought_up_to_date_and_its_fin
 
 def test_a_database_that_is_not_there_is_something_passing(server):
     with pytest.raises(ConnectionError) as failure:
-        _sync(SqlSink(settings=Settings.of("sql", **server.settings(port=1, connect_timeout_ms=1000))),
+        _sync(SqlSchemaSink(settings=Settings.of("sql", **server.settings(port=1, connect_timeout_ms=1000))),
               {"0001_init": USERS})
     assert push_attempts.is_passing(failure.value) is True
     assert server.login["password"] not in str(failure.value)
@@ -320,10 +320,10 @@ def test_a_worker_killed_in_the_middle_of_a_migration_leaves_it_to_run_once(serv
     worker = textwrap.dedent(f"""
         from app.pipeline import transformer
         from app.pipeline.sinks.settings import Settings
-        from app.pipeline.sinks.sql import SqlSink
+        from app.pipeline.sinks.sql_schema import SqlSchemaSink
 
         data = {{"migrations": {migrations!r}}}
-        sink = SqlSink(settings=Settings.of("sql", **{json.loads(json.dumps(server.settings(schema_fingerprint=False)))!r}))
+        sink = SqlSchemaSink(settings=Settings.of("sql", **{json.loads(json.dumps(server.settings(schema_fingerprint=False)))!r}))
         sink.write(flat_data=transformer._flatten(data), data=data, sync_mode=None, datasource="sql",
                    env="production", repo="acme/shop", branch="main", commit_sha="a" * 40, file_path={FILE!r})
     """)
@@ -358,7 +358,7 @@ def test_one_rule_changes_a_database_for_each_environment(server):
         server.query(f"CREATE DATABASE {name}", on=server.admin)
     try:
         def sync(env: str, migrations: dict) -> dict:
-            sink = SqlSink(settings=Settings.of("sql", **server.settings()),
+            sink = SqlSchemaSink(settings=Settings.of("sql", **server.settings()),
                            rule_config={"platform": "gh", "datasource": "sql",
                                         "destination_template": f"{server.name}_{{env}}"})
             data = {"migrations": migrations}
