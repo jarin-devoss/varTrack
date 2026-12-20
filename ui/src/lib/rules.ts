@@ -49,8 +49,8 @@ export function keyDiffers(key: Pick<KeyEntry, 'state' | 'gitValue' | 'liveValue
  * The rule's own name, without its platform: the datasource it writes to unless the rule has a `name` of its own,
  * so two rules on one datasource read apart.
  */
-export function ruleLabel(rule: { name: string; platform: string }): string {
-  return rule.name.startsWith(`${rule.platform}/`) ? rule.name.slice(rule.platform.length + 1) : rule.name;
+export function ruleLabel(rule: { name: string }): string {
+  return rule.name.slice(rule.name.indexOf('/') + 1);
 }
 
 /** What names a rule: its tenant (when known) and `platform/name`. */

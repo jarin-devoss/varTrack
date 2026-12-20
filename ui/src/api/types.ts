@@ -337,10 +337,11 @@ export interface SyncRequest {
 export interface ValidateRequest {
   filePath: string;
   content: string;
-  datasource?: string;
+  /** The rule whose schema checks the file: its name, which is its datasource unless it has its own. */
+  rule?: string;
   /** The tenant whose schema registry checks the file. */
   tenant?: string;
-  /** Needed only when rules on several platforms write to the datasource. */
+  /** Needed only when rules of one name are on several platforms. */
   platform?: string;
 }
 
@@ -351,7 +352,8 @@ export interface ValidateResult {
 }
 
 export interface CliSyncRequest {
-  datasource: string;
+  /** The rule to sync with: its name, which is its datasource unless it has its own. */
+  rule: string;
   /** The tenant the sync is for. */
   tenant?: string;
   env: string;

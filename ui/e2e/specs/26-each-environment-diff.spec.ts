@@ -67,7 +67,7 @@ test.describe('as admin', () => {
   /** The browser suite's world with mongo-kv given a file, a destination and these environments. */
   const bundle = (branchMap: Record<string, string>): string => {
     const rules = JSON.parse(world) as Array<Record<string, unknown>>;
-    Object.assign(rules.find(r => r.datasource === 'mongo-kv')!, {
+    Object.assign(rules.find(r => (r.name ?? r.datasource) === 'mongo-kv')!, {
       file_name: 'app-settings.yaml',
       branch_map: branchMap,
       destination_template: COLLECTION,

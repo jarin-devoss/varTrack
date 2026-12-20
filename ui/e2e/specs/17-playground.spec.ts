@@ -201,10 +201,10 @@ test('the CLI command follows the form and can be copied', async ({ page, contex
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const playground = new PlaygroundPage(page);
   await playground.environment.fill('staging');
-  await expect(playground.cli).toHaveText(`vt sync --file app-settings.yaml --datasource ${DATASOURCE} --tenant demo --env staging --dry-run --wait`);
+  await expect(playground.cli).toHaveText(`vt sync --file app-settings.yaml --rule ${DATASOURCE} --tenant demo --env staging --dry-run --wait`);
 
   await page.getByRole('button', { name: 'Copy command' }).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`vt sync --file app-settings.yaml --datasource ${DATASOURCE} --tenant demo --env staging --dry-run --wait`);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`vt sync --file app-settings.yaml --rule ${DATASOURCE} --tenant demo --env staging --dry-run --wait`);
 });
 
 test('the buttons are off until there is something to run', async ({ page }) => {
