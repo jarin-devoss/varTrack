@@ -155,7 +155,7 @@ export function NewRulePanel({ open, onClose, bundle, existing }: { open: boolea
             <label className="field">
               <span className="field__label">Name</span>
               <input className="input mono" placeholder={d.datasource || 'the datasource'} {...text('name')} />
-              <span className="field__hint">What the webhook URL, <code>vt --rule</code> and this page call the rule. Empty: the datasource.</span>
+              <span className="field__hint">What the webhook URL, <code>vt --rule</code> and this page call the rule. Empty: the server's name.</span>
             </label>
           </div>
           <h3 className="section-label">Source</h3>
