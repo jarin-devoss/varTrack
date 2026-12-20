@@ -3755,7 +3755,7 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
                               json={"name": f"e2e-schema-{uuid.uuid4().hex[:6]}", "scopes": ["all"]}).json()["sha1"]
         resp = requests.post(f"{os.environ.get('GATEWAY_URL', 'http://gateway:5657')}/v1/cli/sync", timeout=30,
                              headers={"Authorization": f"Bearer {token}", "X-Git-Platform": "gitea"},
-                             json={"datasource": "sql-pg", "env": SCHEMA_ENV, "file_path": SCHEMA_FILES["sql-pg"],
+                             json={"rule": "sql-pg", "env": SCHEMA_ENV, "file_path": SCHEMA_FILES["sql-pg"],
                                    "content": PG_PHONE, "tenant_id": DEMO_TENANT})
         result.add_check("vt sync of a local file: accepted as a task", resp.status_code == 202,
                          f"{resp.status_code} {resp.text[:160]}")
