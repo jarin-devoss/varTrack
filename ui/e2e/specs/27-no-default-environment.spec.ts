@@ -39,7 +39,7 @@ test('no rule produces an environment called default: it is a name a branch_map 
   // 2. a branch_map can still name an environment default: main feeds it...
   const rule = new RulePage(page);
   try {
-    await gitea.put(SCHEMA_REPO, 'bundle.json', rulesWith(rs => Object.assign(rs.find(r => r.datasource === 'mongo-kv')!, {
+    await gitea.put(SCHEMA_REPO, 'bundle.json', rulesWith(rs => Object.assign(rs.find(r => (r.name ?? r.datasource) === 'mongo-kv')!, {
       file_name: 'app-settings.yaml', branch_map: { main: 'default' }, destination_template: COLLECTION,
     })), 'ui-e2e: main feeds an environment called default', 'main');
     await stack.warm();
@@ -70,7 +70,7 @@ test('a rule that names no environments is refused: listed with why and no actio
 }) => {
   const rule = new RulePage(page);
   try {
-    await gitea.put(SCHEMA_REPO, 'bundle.json', rulesWith(rs => { delete rs.find(r => r.datasource === 'mongo-dr')!.branch_map; }), 'ui-e2e: a rule with no environments', 'main');
+    await gitea.put(SCHEMA_REPO, 'bundle.json', rulesWith(rs => { delete rs.find(r => (r.name ?? r.datasource) === 'mongo-dr')!.branch_map; }), 'ui-e2e: a rule with no environments', 'main');
     await stack.warm();
 
     // listed as refused, with why and how to fix it, and no Sync
@@ -128,7 +128,7 @@ test('a rule that names no file is refused too: listed with why, no actions, an 
   const rule = new RulePage(page);
   try {
     // keeps its branch_map, so only the file is missing
-    await gitea.put(SCHEMA_REPO, 'bundle.json', rulesWith(rs => { delete rs.find(r => r.datasource === 'mongo-dr')!.file_name; }), 'ui-e2e: a rule with no file', 'main');
+    await gitea.put(SCHEMA_REPO, 'bundle.json', rulesWith(rs => { delete rs.find(r => (r.name ?? r.datasource) === 'mongo-dr')!.file_name; }), 'ui-e2e: a rule with no file', 'main');
     await stack.warm();
 
     await page.goto('/rules?q=mongo-dr');
@@ -192,7 +192,7 @@ test('vt sync to an environment the rule does not produce is refused with the en
   const token = await Gitea.tokenFor('demo-admin', 'VarTrack123');
   const response = await page.request.post('/api/gateway/v1/cli/sync', {
     headers: { Authorization: `Bearer ${token}` },
-    data: { datasource: 'redis-hash', platform: 'gitea', env: 'default', file_path: 'app-settings.yaml', content: 'a: 1\n', dry_run: true, label: 'ui-e2e', tenant_id: 'demo' },
+    data: { rule: 'redis-hash', platform: 'gitea', env: 'default', file_path: 'app-settings.yaml', content: 'a: 1\n', dry_run: true, label: 'ui-e2e', tenant_id: 'demo' },
   });
   expect(response.status()).toBe(403);
   expect(await response.text()).toContain('nothing feeds default in the redis-hash rule');

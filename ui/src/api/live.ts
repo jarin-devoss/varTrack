@@ -213,7 +213,7 @@ export function createLiveApi(cfg: LiveConfig): VarTrackApi {
         {
           ...auth,
           method: 'POST',
-          body: { file_path: req.filePath, content: req.content, datasource: req.datasource, platform: req.platform, tenant_id: req.tenant },
+          body: { file_path: req.filePath, content: req.content, rule: req.rule, platform: req.platform, tenant_id: req.tenant },
         },
       );
       return { status: body.status, messages: body.messages ?? [], keyCount: body.key_count ?? 0 };
@@ -224,7 +224,7 @@ export function createLiveApi(cfg: LiveConfig): VarTrackApi {
         ...auth,
         method: 'POST',
         body: {
-          datasource: req.datasource,
+          rule: req.rule,
           platform: req.platform,
           env: req.env,
           file_path: req.filePath,

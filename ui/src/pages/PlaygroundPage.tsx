@@ -13,7 +13,7 @@ import { isProductionLike } from '../features/SyncPanel';
 import { shortId } from '../features/tasks';
 import { detectFormat, flattenConfig, plaintextSecrets } from '../lib/parse';
 import { usePrefs } from '../lib/prefs';
-import { ruleKey } from '../lib/rules';
+import { ruleKey, ruleLabel } from '../lib/rules';
 import { isActive } from '../lib/status';
 import { useQuery } from '../lib/useQuery';
 
@@ -67,7 +67,10 @@ export function PlaygroundPage() {
   const dsRules = useMemo(() => datasources.find(d => d.name === ds)?.rules ?? [], [datasources, ds]);
   const chosen = dsRules.find(r => ruleKey(r) === ruleChoice) ?? dsRules[0];
   const chosenTenant = chosen?.tenant;
-  const chosenPlatform = chosen && new Set(dsRules.map(r => r.name.split('/')[0])).size > 1 ? chosen.name.split('/')[0] : undefined;
+  // The request names the rule; rules of one name on several platforms also need the platform.
+  const ruleName = chosen ? ruleLabel(chosen) : ds;
+  const sameName = dsRules.filter(r => ruleLabel(r) === ruleName);
+  const chosenPlatform = chosen && new Set(sameName.map(r => r.name.split('/')[0])).size > 1 ? chosen.name.split('/')[0] : undefined;
   const format = detectFormat(filePath);
   const preview = useMemo(() => {
     try {
@@ -84,9 +87,9 @@ export function PlaygroundPage() {
     setError(null);
     try {
       if (kind === 'validate') {
-        setValidation(await api.validate({ filePath, content, datasource: ds || undefined, platform: chosenPlatform, tenant: chosenTenant }));
+        setValidation(await api.validate({ filePath, content, rule: ds ? ruleName : undefined, platform: chosenPlatform, tenant: chosenTenant }));
       } else {
-        const { taskId: id } = await api.cliSync({ datasource: ds, platform: chosenPlatform, tenant: chosenTenant, env, filePath, content, dryRun: kind === 'dry', label: 'ui-playground' });
+        const { taskId: id } = await api.cliSync({ rule: ruleName, platform: chosenPlatform, tenant: chosenTenant, env, filePath, content, dryRun: kind === 'dry', label: 'ui-playground' });
         setTaskId(id);
         notify({ tone: 'progress', title: kind === 'dry' ? 'Dry run started' : `Sync to ${env} started`, body: <Link to={`/tasks/${id}`}>Follow the task</Link> });
       }
@@ -99,7 +102,7 @@ export function PlaygroundPage() {
   };
 
   const canRun = !!ds && !!env.trim() && !!content.trim() && !!filePath.trim();
-  const cli = `vt sync --file ${filePath} --datasource ${ds || '<datasource>'}${chosenPlatform ? ` --platform ${chosenPlatform}` : ''}${chosenTenant && chosenTenant !== 'default' ? ` --tenant ${chosenTenant}` : ''} --env ${env || '<env>'} --dry-run --wait`;
+  const cli = `vt sync --file ${filePath} --rule ${ds ? ruleName : '<rule>'}${chosenPlatform ? ` --platform ${chosenPlatform}` : ''}${chosenTenant && chosenTenant !== 'default' ? ` --tenant ${chosenTenant}` : ''} --env ${env || '<env>'} --dry-run --wait`;
 
   return (
     <div className="page-stack">

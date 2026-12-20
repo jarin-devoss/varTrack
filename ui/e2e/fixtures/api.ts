@@ -108,7 +108,7 @@ export class UiApi {
   async cliDryRun(token: string, datasource: string, env: string, content: string, filePath = 'app-settings.yaml'): Promise<string> {
     const response = await this.request.post('/api/gateway/v1/cli/sync', {
       headers: { Authorization: `Bearer ${token}` },
-      data: { datasource, platform: 'gitea', env, file_path: filePath, content, dry_run: true, label: 'ui-e2e', tenant_id: 'demo' },
+      data: { rule: datasource, platform: 'gitea', env, file_path: filePath, content, dry_run: true, label: 'ui-e2e', tenant_id: 'demo' },
     });
     expect(response.status(), `POST cli/sync: ${await response.text()}`).toBe(202);
     return ((await response.json()) as { task_id: string }).task_id;
