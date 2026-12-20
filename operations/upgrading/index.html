@@ -2734,8 +2734,8 @@ authorizes the CLI by Git permission. Most configurations keep working; the item
 </thead>
 <tbody>
 <tr>
-<td><strong>MongoDB stores one document per file by default.</strong> A Mongo datasource with no <code>update_strategy</code> used to store one document per key; it now stores one nested document per file (<code>STRATEGY_DOCUMENT</code>). On its next sync each file's per-key documents are replaced, with a <strong>Shape changed</strong> event</td>
-<td>To keep per-key documents, set <code>update_strategy: "STRATEGY_KEY_VALUE"</code> on the datasource <strong>before</strong> upgrading</td>
+<td><strong>MongoDB stores one document per file by default.</strong> A Mongo rule with no <code>update_strategy</code> used to store one document per key; it now stores one nested document per file (<code>STRATEGY_DOCUMENT</code>). On its next sync each file's per-key documents are replaced, with a <strong>Shape changed</strong> event</td>
+<td>To keep per-key documents, set <code>update_strategy: "STRATEGY_KEY_VALUE"</code> on the rule <strong>before</strong> upgrading</td>
 </tr>
 <tr>
 <td><strong>The CLI API is authorized by the caller's Git token.</strong> JWT and the RBAC block are gone: <code>vt</code> sends a Git personal access token; syncing needs push access to the rule's repository, validating and reading tasks need read access. An <code>auth.opa</code> policy, when set, decides with the whole request</td>
@@ -2746,8 +2746,8 @@ authorizes the CLI by Git permission. Most configurations keep working; the item
 <td>Before upgrading, give every rule a <code>file_name</code> (or <code>file_path_map</code>) and its environments, in <code>config.cue</code> or the tenant's <code>bundle.json</code>; a repository's <code>vartrack.json</code> alone does not count. To keep an environment called <code>default</code>, set <code>branch_map: {"main": "default"}</code>. <code>vt validate-config</code> reports a <code>bundle.json</code> rule that would be refused</td>
 </tr>
 <tr>
-<td><strong>One rule per platform and datasource.</strong> A <code>config.cue</code> with two rules for the same pair is refused at startup</td>
-<td>Give the second destination its own tagged datasource and rule</td>
+<td><strong>A rule says how it stores, and several rules may share a datasource.</strong> <code>update_strategy</code> and <code>data_structure</code> moved from the datasource to the rule, S3's <code>one_file_per_key</code> is gone (<code>STRATEGY_KEY_VALUE</code>), and a rule's <code>name</code> (its datasource when unset) is what webhook URLs, the web UI, the ledger and <code>vt --rule</code> carry: one rule per platform and name</td>
+<td>Move the two settings onto the rules that wrote with them (a <code>config.cue</code> that leaves them on a datasource does not load), and change <code>vt --datasource</code> to <code>vt --rule</code></td>
 </tr>
 <tr>
 <td><strong><code>host_key_verification: "accept-new"</code> needs <code>known_hosts_file</code>.</strong> Without one it recorded nothing and verified nothing across connections</td>

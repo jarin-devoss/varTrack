@@ -1971,10 +1971,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#configuring-a-structure-datasource" class="md-nav__link">
+  <a href="#configuring-a-structure-rule" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Configuring a structure datasource
+        Configuring a structure rule
       
     </span>
   </a>
@@ -3033,10 +3033,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#configuring-a-structure-datasource" class="md-nav__link">
+  <a href="#configuring-a-structure-rule" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Configuring a structure datasource
+        Configuring a structure rule
       
     </span>
   </a>
@@ -3230,12 +3230,12 @@
 
 
 <h1 id="sql-sink">SQL Sink<a class="headerlink" href="#sql-sink" title="Permanent link">&para;</a></h1>
-<p>A Postgres or MySQL 8 database, in one of two ways. <code>update_strategy</code> picks the half:</p>
+<p>A Postgres or MySQL 8 database, in one of two ways. The rule's <code>update_strategy</code> picks the half:</p>
 <table>
 <thead>
 <tr>
 <th><code>update_strategy</code></th>
-<th>What the datasource holds</th>
+<th>What the rule keeps</th>
 </tr>
 </thead>
 <tbody>
@@ -3253,7 +3253,7 @@
 </tr>
 </tbody>
 </table>
-<p><code>STRATEGY_DOCUMENT</code> is not for a SQL datasource: it stores a row for each key or for each file, and the load says so.</p>
+<p><code>STRATEGY_DOCUMENT</code> is not for a SQL rule: it stores a row for each key or for each file, and the load says so.</p>
 <hr />
 <h2 id="configuration">Configuration<a class="headerlink" href="#configuration" title="Permanent link">&para;</a></h2>
 <p>A datasource is a <strong>server</strong> and the database it writes to. varTrack never creates or drops a database: it has to exist. The table is made when it is first needed (<a href="#the-table">The table</a>).</p>
@@ -3266,19 +3266,19 @@
 </span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    username: &quot;vartrack&quot;
 </span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    password: &quot;secret&quot;                         // or a Vault reference
 </span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    table:    &quot;vartrack_config&quot;                // the default
-</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    update_strategy: &quot;STRATEGY_KEY_VALUE&quot;      // the default; or &quot;STRATEGY_FILE&quot;
-</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    notify_channel:  &quot;config_changed&quot;          // Postgres only: tell the application
-</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>  }
-</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>}]
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    notify_channel:  &quot;config_changed&quot;          // Postgres only: tell the application
+</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>  }
+</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>}]
 </span></code></pre></div>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>rules: [{
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>  platform:   &quot;github&quot;
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>  datasource: &quot;sql-config&quot;
 </span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>  repositories: [&quot;acme/app&quot;]
-</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>  file_name:  &quot;config/app.yaml&quot;
-</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>  branch_map: {develop: &quot;staging&quot;, main: &quot;production&quot;}
-</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>  self_heal:  true
-</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a>}]
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>  update_strategy: &quot;STRATEGY_KEY_VALUE&quot;       // the default; or &quot;STRATEGY_FILE&quot;
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>  file_name:  &quot;config/app.yaml&quot;
+</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>  branch_map: {develop: &quot;staging&quot;, main: &quot;production&quot;}
+</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a>  self_heal:  true
+</span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>}]
 </span></code></pre></div>
 <table>
 <thead>
@@ -3313,11 +3313,6 @@
 <td><code>table</code></td>
 <td><code>vartrack_config</code></td>
 <td>The table values go to when the rule has no <code>destination_template</code>. Letters, digits and <code>_</code>, at most 63</td>
-</tr>
-<tr>
-<td><code>update_strategy</code></td>
-<td><code>STRATEGY_KEY_VALUE</code></td>
-<td><code>STRATEGY_KEY_VALUE</code> or <code>STRATEGY_FILE</code></td>
 </tr>
 <tr>
 <td><code>notify_channel</code></td>
@@ -3415,7 +3410,7 @@
 <p><code>content</code> is the file byte for byte while it is in the format Git has it in. The rule's <code>file_format</code> writes it in another (<code>json</code>, <code>yaml</code>, <code>toml</code>, <code>env</code>, ...) and <code>format</code> says which. An application that wants a tree reads <code>data</code>; one that wants the file reads <code>content</code>. A file that cannot be written in the format <code>file_format</code> names fails the sync and names the key.</p>
 <p>A file the rule stops reading is <strong>let go</strong>: its row is deleted.</p>
 <h3 id="changing-strategy">Changing strategy<a class="headerlink" href="#changing-strategy" title="Permanent link">&para;</a></h3>
-<p>A datasource that changes its <code>update_strategy</code> finds the other shape's rows for each file it writes next, and deletes them in the same transaction as the write. The sync says how many (<code>replaced</code>) and the web UI shows a <strong>Shape changed</strong> event, as for MongoDB.</p>
+<p>A rule that changes its <code>update_strategy</code> finds the other shape's rows for each file it writes next, and deletes them in the same transaction as the write. The sync says how many (<code>replaced</code>) and the web UI shows a <strong>Shape changed</strong> event, as for MongoDB.</p>
 <hr />
 <h2 id="one-write-one-step">One write, one step<a class="headerlink" href="#one-write-one-step" title="Permanent link">&para;</a></h2>
 <p>Everything a sync does to an environment happens in <strong>one database transaction</strong>: the rows of every file, the keys that were pruned, the files that were let go, and the change signal. The sink keeps what each file asks for, and writes it once every file of the sync has succeeded, as the Git sink commits once for an environment.</p>
@@ -3440,11 +3435,11 @@
 <tbody>
 <tr>
 <td><code>_vt_id</code></td>
-<td>The primary key: the SHA-256, in hex, of the row's identity (tenant, datasource, environment, <code>key</code> or <code>file</code>, and the key or the path)</td>
+<td>The primary key: the SHA-256, in hex, of the row's identity (tenant, the rule's name, environment, <code>key</code> or <code>file</code>, and the key or the path)</td>
 </tr>
 <tr>
 <td><code>_vt_tenant</code>, <code>_vt_datasource</code>, <code>_vt_env</code></td>
-<td>Whose row it is. Environments never share keys, even in one table</td>
+<td>Whose row it is: <code>_vt_datasource</code> holds the name of the rule that wrote it. Environments never share keys, and neither do two rules on one datasource, even in one table</td>
 </tr>
 <tr>
 <td><code>key</code>, <code>value</code></td>
@@ -3488,10 +3483,10 @@
 <p>A table cannot say who changed a row, so the drift report says what it can: <code>changed outside varTrack after varTrack last wrote it at 2026-12-14 09:12:03 UTC</code>. On Postgres with <code>track_commit_timestamp = on</code> it also says when the edit was committed. For who, use a trigger or the database's audit log.</p>
 <hr />
 <h2 id="a-databases-structure">A database's structure<a class="headerlink" href="#a-databases-structure" title="Permanent link">&para;</a></h2>
-<p>A datasource with <code>update_strategy: "STRATEGY_SCHEMA"</code> changes a database's structure. A sync runs the migrations the database has not run yet, in the order of their names, and records each one in a history table. A migration that ran is never run again. Start with <a href="../../guides/database-schema/">A database's schema from Git</a> if this is your first one. The rest of this page is about that half.</p>
+<p>A rule with <code>update_strategy: "STRATEGY_SCHEMA"</code> changes a database's structure. A sync runs the migrations the database has not run yet, in the order of their names, and records each one in a history table. A migration that ran is never run again. Start with <a href="../../guides/database-schema/">A database's schema from Git</a> if this is your first one. The rest of this page is about that half.</p>
 <p>A table of config values (one with a <code>_vt_id</code> column) is not part of the structure: it changes with every sync of a values datasource, so <a href="#drift">Drift</a> leaves it out.</p>
 <hr />
-<h2 id="configuring-a-structure-datasource">Configuring a structure datasource<a class="headerlink" href="#configuring-a-structure-datasource" title="Permanent link">&para;</a></h2>
+<h2 id="configuring-a-structure-rule">Configuring a structure rule<a class="headerlink" href="#configuring-a-structure-rule" title="Permanent link">&para;</a></h2>
 <p>A datasource is a <strong>server</strong>, and the database it connects to first. The rule's <code>destination_template</code> names the <strong>database</strong> a sync of an environment changes, as it names the database on MongoDB; without one, a sync changes the datasource's <code>database</code>. varTrack never creates or drops a database: it has to exist.</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>datasources: [{
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>  sql: {
@@ -3501,23 +3496,23 @@
 </span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>    database: &quot;orders&quot;
 </span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>    username: &quot;vartrack&quot;
 </span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>    password: &quot;secret&quot;                         // or a Vault reference
-</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>    update_strategy: &quot;STRATEGY_SCHEMA&quot;         // a database&#39;s structure; unset is config values
-</span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a>    ssl:      true
-</span><span id="__span-5-11"><a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>    ssl_ca_path: &quot;/etc/ssl/db-ca.pem&quot;
-</span><span id="__span-5-12"><a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a>  }
-</span><span id="__span-5-13"><a id="__codelineno-5-13" name="__codelineno-5-13" href="#__codelineno-5-13"></a>}]
+</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>    ssl:      true
+</span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a>    ssl_ca_path: &quot;/etc/ssl/db-ca.pem&quot;
+</span><span id="__span-5-11"><a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>  }
+</span><span id="__span-5-12"><a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a>}]
 </span></code></pre></div>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>rules: [{
 </span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>  platform:   &quot;github&quot;
 </span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>  datasource: &quot;sql-orders&quot;
 </span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>  repositories: [&quot;acme/orders&quot;]
-</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>  file_name:  &quot;db/schema.yaml&quot;
-</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>  branch_map: {develop: &quot;staging&quot;, main: &quot;production&quot;}
-</span><span id="__span-6-7"><a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>  destination_template: &quot;orders_{env}&quot;        // the database; without it, the datasource&#39;s `database`
-</span><span id="__span-6-8"><a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a>  schema_shape: &quot;nested&quot;
-</span><span id="__span-6-9"><a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a>}]
+</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>  update_strategy: &quot;STRATEGY_SCHEMA&quot;          // a database&#39;s structure; unset is config values
+</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>  file_name:  &quot;db/schema.yaml&quot;
+</span><span id="__span-6-7"><a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>  branch_map: {develop: &quot;staging&quot;, main: &quot;production&quot;}
+</span><span id="__span-6-8"><a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a>  destination_template: &quot;orders_{env}&quot;        // the database; without it, the datasource&#39;s `database`
+</span><span id="__span-6-9"><a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a>  schema_shape: &quot;nested&quot;
+</span><span id="__span-6-10"><a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a>}]
 </span></code></pre></div>
-<p>One rule serves every environment: <code>develop</code> changes <code>orders_staging</code> and <code>main</code> changes <code>orders_production</code>, on the same server. Each database has its own history table, its own lock and its own fingerprint, so a migration can be in staging and not yet in production. Staging on another server is another datasource and another rule, as for every sink.</p>
+<p>One rule serves every environment: <code>develop</code> changes <code>orders_staging</code> and <code>main</code> changes <code>orders_production</code>, on the same server. Each database has its own history table, its own lock and its own fingerprint, so a migration can be in staging and not yet in production. Staging on another server is another datasource and another rule, as for every sink. Two rules may share one server: each changes its own databases.</p>
 <p><code>{env}</code> is the environment's name with every character but a letter, a digit and <code>_</code> written as <code>_</code> (<code>release/1.0</code> is <code>release_1_0</code>), and <code>{tenant}</code> the tenant's. A name that is not a plain identifier (letters, digits and <code>_</code>, at most 63) is refused before anything connects.</p>
 <table>
 <thead>
@@ -3595,7 +3590,7 @@
 </tr>
 </tbody>
 </table>
-<p><code>update_strategy</code> is <code>STRATEGY_SCHEMA</code>. Unset it is config values (<a href="#write-strategies">Write strategies</a>), and a file of migrations in a values datasource fails with <code>a file with migrations needs update_strategy: "STRATEGY_SCHEMA" on its datasource</code>.</p>
+<p>The rule's <code>update_strategy</code> is <code>STRATEGY_SCHEMA</code>. Unset it is config values (<a href="#write-strategies">Write strategies</a>), and a file of migrations in a values rule fails with <code>a file of migrations needs update_strategy: "STRATEGY_SCHEMA" on its rule</code>.</p>
 <p><strong>Connect to the database itself</strong>, not through a pooler in transaction mode (PgBouncer's <code>pool_mode = transaction</code>): the sync's lock and its time limits belong to one session.</p>
 <p><strong>Give the user rights only on the databases a rule may change.</strong> It needs what the migrations need, and the right to create the history table.</p>
 <hr />
@@ -3922,13 +3917,14 @@
 </span><span id="__span-20-2"><a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a>  platform:   &quot;github&quot;
 </span><span id="__span-20-3"><a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a>  datasource: &quot;sql-orders&quot;
 </span><span id="__span-20-4"><a id="__codelineno-20-4" name="__codelineno-20-4" href="#__codelineno-20-4"></a>  repositories: [&quot;acme/orders&quot;]
-</span><span id="__span-20-5"><a id="__codelineno-20-5" name="__codelineno-20-5" href="#__codelineno-20-5"></a>  file_name:  &quot;db/schema.yaml&quot;
-</span><span id="__span-20-6"><a id="__codelineno-20-6" name="__codelineno-20-6" href="#__codelineno-20-6"></a>  branch_map: {develop: &quot;staging&quot;, main: &quot;production&quot;}
-</span><span id="__span-20-7"><a id="__codelineno-20-7" name="__codelineno-20-7" href="#__codelineno-20-7"></a>  destination_template: &quot;orders_{env}&quot;
-</span><span id="__span-20-8"><a id="__codelineno-20-8" name="__codelineno-20-8" href="#__codelineno-20-8"></a>  adopt: {
-</span><span id="__span-20-9"><a id="__codelineno-20-9" name="__codelineno-20-9" href="#__codelineno-20-9"></a>    production: {through: &quot;0002_create_orders&quot;, shape: &quot;4f1c9a6e2b7d03a18c5e9f4b6d2a7c1e0b3f58a9d4c6e7120a3b5c8d9e1f2a4b&quot;}   // as the refusal gave it
-</span><span id="__span-20-10"><a id="__codelineno-20-10" name="__codelineno-20-10" href="#__codelineno-20-10"></a>  }
-</span><span id="__span-20-11"><a id="__codelineno-20-11" name="__codelineno-20-11" href="#__codelineno-20-11"></a>}]
+</span><span id="__span-20-5"><a id="__codelineno-20-5" name="__codelineno-20-5" href="#__codelineno-20-5"></a>  update_strategy: &quot;STRATEGY_SCHEMA&quot;
+</span><span id="__span-20-6"><a id="__codelineno-20-6" name="__codelineno-20-6" href="#__codelineno-20-6"></a>  file_name:  &quot;db/schema.yaml&quot;
+</span><span id="__span-20-7"><a id="__codelineno-20-7" name="__codelineno-20-7" href="#__codelineno-20-7"></a>  branch_map: {develop: &quot;staging&quot;, main: &quot;production&quot;}
+</span><span id="__span-20-8"><a id="__codelineno-20-8" name="__codelineno-20-8" href="#__codelineno-20-8"></a>  destination_template: &quot;orders_{env}&quot;
+</span><span id="__span-20-9"><a id="__codelineno-20-9" name="__codelineno-20-9" href="#__codelineno-20-9"></a>  adopt: {
+</span><span id="__span-20-10"><a id="__codelineno-20-10" name="__codelineno-20-10" href="#__codelineno-20-10"></a>    production: {through: &quot;0002_create_orders&quot;, shape: &quot;4f1c9a6e2b7d03a18c5e9f4b6d2a7c1e0b3f58a9d4c6e7120a3b5c8d9e1f2a4b&quot;}   // as the refusal gave it
+</span><span id="__span-20-11"><a id="__codelineno-20-11" name="__codelineno-20-11" href="#__codelineno-20-11"></a>  }
+</span><span id="__span-20-12"><a id="__codelineno-20-12" name="__codelineno-20-12" href="#__codelineno-20-12"></a>}]
 </span></code></pre></div>
 <p><code>adopt</code> is a map from an environment to <code>{through, shape}</code>, as <code>file_path_map</code> is. <code>staging</code> has no entry, so its database is built from the file. Only <code>config.cue</code> sets it: a repository's <code>vartrack.json</code> cannot take a database over.</p>
 <p>The next sync, with the lock held:</p>
@@ -4004,7 +4000,7 @@
 <hr />
 <h2 id="compare-two-databases">Compare two databases<a class="headerlink" href="#compare-two-databases" title="Permanent link">&para;</a></h2>
 <p><strong>Compare with…</strong>, a tab of the Environments panel of a database rule (it shows with two written environments or more), reads the databases of two environments and says what one holds that the other does not. The same answer comes from the API:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-23-1"><a id="__codelineno-23-1" name="__codelineno-23-1" href="#__codelineno-23-1"></a>GET /v1/ui/rules/{platform}/{datasource}/targets/{env}/compare?with_target={env}
+<div class="language-text highlight"><pre><span></span><code><span id="__span-23-1"><a id="__codelineno-23-1" name="__codelineno-23-1" href="#__codelineno-23-1"></a>GET /v1/ui/rules/{platform}/{name}/targets/{env}/compare?with_target={env}
 </span></code></pre></div>
 <p>Add <code>&amp;with={platform}/{datasource}</code> when the other environment belongs to another rule (staging on another server). It needs permission to read both environments, reads both databases, and changes nothing.</p>
 <p>It compares the two things varTrack knows about a database:</p>
@@ -4022,10 +4018,10 @@
 <hr />
 <h2 id="dry-run">Dry run<a class="headerlink" href="#dry-run" title="Permanent link">&para;</a></h2>
 <p>A dry run lists the migrations that would run and what would stop them, and changes nothing. It also says which migrations would be adopted (<code>adopt migrations 0001_init to 0002_orders</code>), which would be recorded as found (<code>record migration 0004_phone_index as found</code>), the <a href="#definitions">definitions</a> it would make (<code>create view active_users</code>), and when a database is refused for holding tables and no history. Use <strong>Dry run</strong> in the web UI, or:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-25-1"><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a>vt<span class="w"> </span>sync<span class="w"> </span>--revision<span class="w"> </span>main<span class="w"> </span>--datasource<span class="w"> </span>sql-orders<span class="w"> </span>--env<span class="w"> </span>production<span class="w"> </span>--dry-run
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-25-1"><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a>vt<span class="w"> </span>sync<span class="w"> </span>--revision<span class="w"> </span>main<span class="w"> </span>--rule<span class="w"> </span>sql-orders<span class="w"> </span>--env<span class="w"> </span>production<span class="w"> </span>--dry-run
 </span></code></pre></div>
 <p><strong>On a pull request,</strong> the file of the branch can be checked against the real database before it is merged:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-26-1"><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a>vt<span class="w"> </span>sync<span class="w"> </span>--file<span class="w"> </span>db/schema.yaml<span class="w"> </span>--datasource<span class="w"> </span>sql-orders<span class="w"> </span>--env<span class="w"> </span>production<span class="w"> </span>--dry-run<span class="w"> </span>--wait
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-26-1"><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a>vt<span class="w"> </span>sync<span class="w"> </span>--file<span class="w"> </span>db/schema.yaml<span class="w"> </span>--rule<span class="w"> </span>sql-orders<span class="w"> </span>--env<span class="w"> </span>production<span class="w"> </span>--dry-run<span class="w"> </span>--wait
 </span></code></pre></div>
 <p>It only reads: it takes no lock and creates nothing, not even the history table. The step fails when the plan has a problem (an edited migration, a half-done step, a database that holds tables and no history). Run it once for each environment. A write of a local file is still refused: <code>vt sync --file</code> without <code>--dry-run</code> fails, because a change comes from Git.</p>
 <hr />

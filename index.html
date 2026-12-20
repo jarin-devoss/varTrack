@@ -2741,8 +2741,8 @@
     ORCH --&gt;|write| S3["S3 / MinIO"]
     ORCH --&gt;|write| OTHER["ConfigMap · Helm\nLinux"]
 
-    WATCH --&gt;|"CheckDatasource\n(drift check)"| ORCH
-    WATCH --&gt;|"SyncDatasource\n(self-heal)"| ORCH</code></pre>
+    WATCH --&gt;|"CheckRule\n(drift check)"| ORCH
+    WATCH --&gt;|"SyncRule\n(self-heal)"| ORCH</code></pre>
 <ol>
 <li>You push a config file.</li>
 <li><strong>gateway-service</strong> (Go) receives the webhook, verifies the HMAC signature, and forwards it via gRPC.</li>

@@ -3456,7 +3456,7 @@
 </table>
 <p>With <code>strict_validation</code> <strong>every file has to be checked</strong>: a file no schema checks (step 5 above) fails with <code>strict_validation: no schema checks configs/app.yaml (rule gitea/mongo): add a schema_map entry for it, or map it to "none" to leave it unchecked on purpose</code>. A rule that relied on "strict, but nothing checks this file" needs one <code>schema_map</code> entry for it.</p>
 <p><a href="../../cli/#vt-validate"><code>vt validate</code></a> always treats a failure as an error and exits 1, so a pull request check catches it before the merge.</p>
-<p>To try a schema on your machine, run <code>vt validate --file configs/app.yaml --datasource mongo</code>: it goes through the same parse, flatten and check as a sync, so what it says is what a sync would say. To run <code>cue vet -c</code> by hand, write the data as CUE with each value's readings, which is the form varTrack gives it:</p>
+<p>To try a schema on your machine, run <code>vt validate --file configs/app.yaml --rule mongo</code>: it goes through the same parse, flatten and check as a sync, so what it says is what a sync would say. To run <code>cue vet -c</code> by hand, write the data as CUE with each value's readings, which is the form varTrack gives it:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-29-1"><a id="__codelineno-29-1" name="__codelineno-29-1" href="#__codelineno-29-1"></a>&quot;database.port&quot;: *5432 | &quot;5432&quot;
 </span><span id="__span-29-2"><a id="__codelineno-29-2" name="__codelineno-29-2" href="#__codelineno-29-2"></a>&quot;features.dark_mode&quot;: *true | &quot;true&quot;
 </span><span id="__span-29-3"><a id="__codelineno-29-3" name="__codelineno-29-3" href="#__codelineno-29-3"></a>&quot;app.name&quot;: &quot;checkout&quot;
@@ -3507,18 +3507,21 @@
 <ul>
 <li><a href="../rule-options/#adopt"><code>adopt</code></a></li>
 <li><a href="../rule-options/#after"><code>after</code></a></li>
+<li><a href="../rule-options/#data_structure"><code>data_structure</code></a></li>
 <li><a href="../rule-options/#exclude_repositories"><code>exclude_repositories</code></a></li>
 <li><a href="../rule-options/#force"><code>force</code></a></li>
+<li><a href="../rule-options/#name"><code>name</code></a></li>
 <li><a href="../rule-options/#overrides"><code>overrides</code></a></li>
 <li><a href="../rule-options/#repositories"><code>repositories</code></a></li>
 <li><a href="../rule-options/#secret_manager"><code>secret_manager</code></a></li>
 <li><a href="../rule-options/#self_heal"><code>self_heal</code></a></li>
 <li><a href="../rule-options/#tenants"><code>tenants</code></a></li>
+<li><a href="../rule-options/#update_strategy"><code>update_strategy</code></a></li>
 </ul>
 <!-- /rule-options:admin-only -->
 
 <p><code>force</code> cannot pin these either; they are set on the rule itself.</p>
-<p><strong>Which rules exist.</strong> The rules are <code>config.cue</code>'s, since the gateway only routes pushes to those. A <code>bundle.json</code> rule for a platform and datasource with no rule in <code>config.cue</code> is ignored with a warning. A <code>config.cue</code> rule that no tenant's <code>bundle.json</code> names still syncs, as tenant <code>default</code>'s. Its <code>repo_url</code> is derived from the platform's <code>endpoint</code> and the rule's only repository (<code>http://gitea:3000</code> + <code>acme/configs</code> → <code>http://gitea:3000/acme/configs.git</code>); a webhook for a rule covering several repositories reads the pushed one.</p>
+<p><strong>Which rules exist.</strong> The rules are <code>config.cue</code>'s, since the gateway only routes pushes to those. A <code>bundle.json</code> rule for a platform and name with no rule in <code>config.cue</code> is ignored with a warning. A <code>config.cue</code> rule that no tenant's <code>bundle.json</code> names still syncs, as tenant <code>default</code>'s. Its <code>repo_url</code> is derived from the platform's <code>endpoint</code> and the rule's only repository (<code>http://gitea:3000</code> + <code>acme/configs</code> → <code>http://gitea:3000/acme/configs.git</code>); a webhook for a rule covering several repositories reads the pushed one.</p>
 <p>A bundle whose <code>config.cue</code> has no <code>rules</code> gets only the second layer: <code>bundle.json</code>'s rules are used as they are. Where the sink connects still comes from the datasource's block in <code>config.cue</code> only; a datasource <code>config.cue</code> does not declare runs on the sink's defaults.</p>
 <hr />
 <h2 id="presets-extends">Presets (<code>extends</code>)<a class="headerlink" href="#presets-extends" title="Permanent link">&para;</a></h2>
@@ -3588,7 +3591,7 @@
 <p>A preset adds to its layer only: presets that a <code>bundle.json</code> extends are part of the tenant's layer, so keys only <code>config.cue</code> sets are dropped from them too, and presets that a <code>vartrack.json</code> extends are limited to its <a href="../per-repo-overrides/#overridable-keys">overridable keys</a>. A changed preset is picked up when the tenant's schema repo is next refreshed (every <code>SCHEMA_TTL_SECONDS</code>, or on a push to it); a <code>vartrack.json</code>'s presets are read on every sync.</p>
 <hr />
 <h2 id="bundlejson"><code>bundle.json</code><a class="headerlink" href="#bundlejson" title="Permanent link">&para;</a></h2>
-<p><code>bundle.json</code> is a JSON array of rule objects — one entry per platform + datasource the tenant syncs. Each entry holds only what the tenant adds to, or changes in, the <code>config.cue</code> rule for that platform and datasource.</p>
+<p><code>bundle.json</code> is a JSON array of rule objects — one entry per platform + rule name the tenant syncs (a rule's name is its datasource unless the rule has a <code>name</code>). Each entry holds only what the tenant adds to, or changes in, the <code>config.cue</code> rule for that platform and name.</p>
 <h3 id="format">Format<a class="headerlink" href="#format" title="Permanent link">&para;</a></h3>
 <p>Two formats are accepted:</p>
 <p><strong>Array (recommended):</strong>

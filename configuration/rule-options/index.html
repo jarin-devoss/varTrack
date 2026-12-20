@@ -1399,6 +1399,39 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#name" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        name
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#update_strategy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        update_strategy
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#data_structure" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        data_structure
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#repositories" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3018,6 +3051,39 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#name" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        name
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#update_strategy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        update_strategy
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#data_structure" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        data_structure
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#repositories" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3481,7 +3547,7 @@
 <td>yes</td>
 <td>names the rule</td>
 <td>—</td>
-<td>names the rule (with <code>platform</code>/<code>datasource</code>): not changed by a layer</td>
+<td>names the rule (with <code>platform</code>/<code>datasource</code>/<code>name</code>): not changed by a layer</td>
 </tr>
 <tr>
 <td><a href="#datasource"><code>datasource</code></a></td>
@@ -3489,7 +3555,31 @@
 <td>yes</td>
 <td>names the rule</td>
 <td>—</td>
-<td>names the rule (with <code>platform</code>/<code>datasource</code>): not changed by a layer</td>
+<td>names the rule (with <code>platform</code>/<code>datasource</code>/<code>name</code>): not changed by a layer</td>
+</tr>
+<tr>
+<td><a href="#name"><code>name</code></a></td>
+<td>string</td>
+<td>yes</td>
+<td>names the rule</td>
+<td>—</td>
+<td>names the rule (with <code>platform</code>/<code>datasource</code>/<code>name</code>): not changed by a layer</td>
+</tr>
+<tr>
+<td><a href="#update_strategy"><code>update_strategy</code></a></td>
+<td>string or number</td>
+<td>yes</td>
+<td>—</td>
+<td>—</td>
+<td>only <code>config.cue</code> sets it</td>
+</tr>
+<tr>
+<td><a href="#data_structure"><code>data_structure</code></a></td>
+<td>string or number</td>
+<td>yes</td>
+<td>—</td>
+<td>—</td>
+<td>only <code>config.cue</code> sets it</td>
 </tr>
 <tr>
 <td><a href="#repositories"><code>repositories</code></a></td>
@@ -3782,7 +3872,7 @@
 </tbody>
 </table>
 <h2 id="platform"><code>platform</code><a class="headerlink" href="#platform" title="Permanent link">&para;</a></h2>
-<p>The platform that sends this rule's pushes: a platforms entry's name, "github", "gitea", or "{type}-{tag}" for a tagged one. With datasource it names the rule: a bundle.json rule layers the config.cue rule with the same platform and datasource, and there is at most one of each pair.</p>
+<p>The platform that sends this rule's pushes: a platforms entry's name, "github", "gitea", or "{type}-{tag}" for a tagged one. With datasource it names the rule (or the rule's own name, when it has one): a bundle.json rule layers the config.cue rule with the same platform and name, and there is at most one of each pair.</p>
 <table>
 <thead>
 <tr>
@@ -3801,12 +3891,12 @@
 </tr>
 <tr>
 <td>Across layers</td>
-<td>names the rule (with <code>platform</code>/<code>datasource</code>): not changed by a layer</td>
+<td>names the rule (with <code>platform</code>/<code>datasource</code>/<code>name</code>): not changed by a layer</td>
 </tr>
 </tbody>
 </table>
 <h2 id="datasource"><code>datasource</code><a class="headerlink" href="#datasource" title="Permanent link">&para;</a></h2>
-<p>Where the rule writes: a datasources entry's name, "mongo", "redis", or "{type}-{tag}" for a tagged one ("mongo-billing").</p>
+<p>Where the rule writes: a datasources entry's name, "mongo", "redis", or "{type}-{tag}" for a tagged one ("mongo-billing"). A datasource is a server: several rules may write to it.</p>
 <table>
 <thead>
 <tr>
@@ -3825,7 +3915,88 @@
 </tr>
 <tr>
 <td>Across layers</td>
-<td>names the rule (with <code>platform</code>/<code>datasource</code>): not changed by a layer</td>
+<td>names the rule (with <code>platform</code>/<code>datasource</code>/<code>name</code>): not changed by a layer</td>
+</tr>
+</tbody>
+</table>
+<h2 id="name"><code>name</code><a class="headerlink" href="#name" title="Permanent link">&para;</a></h2>
+<p>The rule's name, which its webhook URL, its page in the web UI, its events and its place in the ledger carry ("gitea/mongo-kv"). Unset, it is the rule's datasource, so a config with one rule per datasource keeps every name it has. Several rules may share a datasource when each has a name. It is the rule's identity: a bundle.json rule layers the config.cue rule with the same platform and name, so only config.cue sets it. A name may not be the name of another datasource that has a rule on the same platform.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Type</td>
+<td>string</td>
+</tr>
+<tr>
+<td>Set in</td>
+<td><code>config.cue</code>, <code>bundle.json</code></td>
+</tr>
+<tr>
+<td>Across layers</td>
+<td>names the rule (with <code>platform</code>/<code>datasource</code>/<code>name</code>): not changed by a layer</td>
+</tr>
+</tbody>
+</table>
+<h2 id="update_strategy"><code>update_strategy</code><a class="headerlink" href="#update_strategy" title="Permanent link">&para;</a></h2>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>How the rule&#39;s values are stored where it writes: what a datasource is asked to be is the rule&#39;s to say, so
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>two rules on one datasource may store differently. Which a sink takes is checked when the config loads:
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>  MongoDB    KEY_VALUE (a document per key), DOCUMENT (a document per file, nested; the default), FILE,
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>             SCHEMA (the file is the database&#39;s structure)
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>  ZooKeeper  KEY_VALUE or unset
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>  S3         KEY_VALUE (an object per key), DOCUMENT, FILE; unset is config.json with the keys flat
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>  Linux      FILE or unset
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>  SQL        KEY_VALUE (a row per key; the default), FILE (a row per file), SCHEMA
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>  Redis, ConfigMap, Helm, Git: unset
+</span></code></pre></div>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Type</td>
+<td>string or number</td>
+</tr>
+<tr>
+<td>Set in</td>
+<td><code>config.cue</code></td>
+</tr>
+<tr>
+<td>Across layers</td>
+<td>only <code>config.cue</code> sets it</td>
+</tr>
+</tbody>
+</table>
+<h2 id="data_structure"><code>data_structure</code><a class="headerlink" href="#data_structure" title="Permanent link">&para;</a></h2>
+<p>How a Redis rule stores its values: HASH (the default), STRING or JSON. Redis only.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Type</td>
+<td>string or number</td>
+</tr>
+<tr>
+<td>Set in</td>
+<td><code>config.cue</code></td>
+</tr>
+<tr>
+<td>Across layers</td>
+<td>only <code>config.cue</code> sets it</td>
 </tr>
 </tbody>
 </table>
@@ -3878,8 +4049,8 @@
 </tbody>
 </table>
 <h2 id="file_path_map"><code>file_path_map</code><a class="headerlink" href="#file_path_map" title="Permanent link">&para;</a></h2>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>Maps environment label → file path for per-env config files.
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>e.g. { &quot;production&quot;: &quot;config/prod.json&quot;, &quot;staging&quot;: &quot;config/staging.json&quot; }
+<div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>Maps environment label → file path for per-env config files.
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>e.g. { &quot;production&quot;: &quot;config/prod.json&quot;, &quot;staging&quot;: &quot;config/staging.json&quot; }
 </span></code></pre></div>
 <table>
 <thead>
@@ -3929,17 +4100,17 @@
 </table>
 <h2 id="root_key"><code>root_key</code><a class="headerlink" href="#root_key" title="Permanent link">&para;</a></h2>
 <p>Top-level key to extract from the parsed file BEFORE flattening. Only that subtree is written to the sink.</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>Default behaviour (field absent or unset):
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>  → &quot;vartrack&quot; is used as the key.
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>  → If the file contains a &quot;vartrack&quot; key, only that section is synced.
-</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>  → If &quot;vartrack&quot; is absent, the WHOLE FILE is used (soft fallback).
+<div class="language-text highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>Default behaviour (field absent or unset):
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>  → &quot;vartrack&quot; is used as the key.
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>  → If the file contains a &quot;vartrack&quot; key, only that section is synced.
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>  → If &quot;vartrack&quot; is absent, the WHOLE FILE is used (soft fallback).
 </span></code></pre></div>
 <p>A root_key set to anything else that the file lacks SKIPS the file: nothing is synced from it ("root_key=… not found in …, skipping").</p>
 <p>Set to "" to always process the entire file regardless of its contents.</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>Examples:
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>  root_key: &quot;properties&quot;  → sync only the &quot;properties&quot; object
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>  root_key: &quot;vartrack&quot;    → (default) sync &quot;vartrack&quot; section or whole file
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>  root_key: &quot;&quot;            → always sync whole file
+<div class="language-text highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>Examples:
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>  root_key: &quot;properties&quot;  → sync only the &quot;properties&quot; object
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>  root_key: &quot;vartrack&quot;    → (default) sync &quot;vartrack&quot; section or whole file
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>  root_key: &quot;&quot;            → always sync whole file
 </span></code></pre></div>
 <p>Works the same way for every supported format (JSON, YAML, TOML, XML, .env, .properties, HCL, INI, JS module): the key is looked up after the file is parsed.</p>
 <table>
@@ -4049,14 +4220,14 @@
 </tbody>
 </table>
 <h2 id="branch_map"><code>branch_map</code><a class="headerlink" href="#branch_map" title="Permanent link">&para;</a></h2>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>Branch → environment, e.g. {main: &quot;production&quot;, develop: &quot;staging&quot;}.
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>A push to a branch that is not listed, and that no file_path_map,
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>branch_as_env, pr_as_env or tag_as_env places, feeds no environment of
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>the rule: it is skipped, not written anywhere. There is no &quot;default&quot;
-</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>environment; a rule has to name where its environments come from (this,
-</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>file_path_map, branch_as_env, pr_as_env or tag_as_env) in config.cue or the
-</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>tenant&#39;s bundle.json, or it is refused when it is loaded. To keep writing
-</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>to an environment called default, map a branch to it: {main: &quot;default&quot;}.
+<div class="language-text highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>Branch → environment, e.g. {main: &quot;production&quot;, develop: &quot;staging&quot;}.
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>A push to a branch that is not listed, and that no file_path_map,
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>branch_as_env, pr_as_env or tag_as_env places, feeds no environment of
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>the rule: it is skipped, not written anywhere. There is no &quot;default&quot;
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>environment; a rule has to name where its environments come from (this,
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>file_path_map, branch_as_env, pr_as_env or tag_as_env) in config.cue or the
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>tenant&#39;s bundle.json, or it is refused when it is loaded. To keep writing
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>to an environment called default, map a branch to it: {main: &quot;default&quot;}.
 </span></code></pre></div>
 <table>
 <thead>
@@ -4106,14 +4277,14 @@
 </table>
 <h2 id="destination_template"><code>destination_template</code><a class="headerlink" href="#destination_template" title="Permanent link">&para;</a></h2>
 <p>Universal storage path / key / name template for the sink. Supported placeholders: {tenant}, {env}</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>Sink        Interpretation               Example
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>zookeeper   znode root path              &quot;/{tenant}/{env}&quot;  → /acme/pr-42
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>s3          S3 key prefix                &quot;{tenant}/{env}&quot;   → acme/pr-42/config.json
-</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>redis       key prefix                   &quot;{tenant}:{env}&quot;   → acme:pr-42:vartrack
-</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>mongo       collection name              &quot;{env}-config&quot;     → pr-42-config
-</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>linux       full file path               &quot;/etc/app/{env}/config.env&quot;
-</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>helm        release name                 &quot;app-{env}&quot;        → app-pr-42
-</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>configmap   ConfigMap name               &quot;myapp-{env}&quot;      → myapp-pr-42
+<div class="language-text highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>Sink        Interpretation               Example
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>zookeeper   znode root path              &quot;/{tenant}/{env}&quot;  → /acme/pr-42
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>s3          S3 key prefix                &quot;{tenant}/{env}&quot;   → acme/pr-42/config.json
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>redis       key prefix                   &quot;{tenant}:{env}&quot;   → acme:pr-42:vartrack
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>mongo       collection name              &quot;{env}-config&quot;     → pr-42-config
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>linux       full file path               &quot;/etc/app/{env}/config.env&quot;
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>helm        release name                 &quot;app-{env}&quot;        → app-pr-42
+</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>configmap   ConfigMap name               &quot;myapp-{env}&quot;      → myapp-pr-42
 </span></code></pre></div>
 <p>When not set each sink falls back to its own sink-specific config key.</p>
 <table>

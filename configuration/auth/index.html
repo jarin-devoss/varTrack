@@ -2849,7 +2849,7 @@
 <p><code>vt</code> sends the caller's Git token for the rule's platform — a GitHub or Gitea personal access token — as <code>Authorization: Bearer &lt;token&gt;</code>:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>vt<span class="w"> </span>login<span class="w"> </span>--server<span class="w"> </span>https://gateway.example.com<span class="w"> </span>--token<span class="w"> </span>&lt;your<span class="w"> </span>Git<span class="w"> </span>token&gt;
 </span></code></pre></div>
-<p>For each request the gateway asks the platform of the rule that syncs to the datasource who the token belongs to (<code>GET /user</code>) and what they may do in the rule's repositories (<code>GET /repos/{owner}/{repo}</code>, and <code>GET /user/repos</code> for patterns such as <code>acme/*</code>):</p>
+<p>For each request the gateway asks the platform of the rule the request names who the token belongs to (<code>GET /user</code>) and what they may do in the rule's repositories (<code>GET /repos/{owner}/{repo}</code>, and <code>GET /user/repos</code> for patterns such as <code>acme/*</code>):</p>
 <table>
 <thead>
 <tr>
@@ -2888,12 +2888,12 @@
 </tr>
 <tr>
 <td><code>404</code></td>
-<td>no rule syncs to the datasource; a task of a rule the caller cannot read</td>
+<td>no rule has that name; a task of a rule the caller cannot read</td>
 </tr>
 </tbody>
 </table>
-<p><code>vt validate</code> without <code>--datasource</code>, and <code>vt validate-config</code>, need a token the platform it is for accepts. <code>vt task list</code> shows the tasks of the rules the caller can read: the orchestrator is told which those are before it reads a page, so <code>--limit 5</code> returns five tasks you may read whenever that many exist, and the <code>next_cursor</code> in the API's answer continues where the page ended.</p>
-<p>A token is shown to <strong>one platform only</strong>, never tried on every platform in turn. A request that names a datasource uses the platform of the rule that syncs to it. One that names none (<code>vt validate</code> without <code>--datasource</code>, <code>vt validate-config</code>, <code>vt task list</code>) uses the platform you name, or the bundle's only platform; with several platforms and none named it answers <code>400</code> and lists them. Name it once with <code>vt login --platform gitea</code> (stored in the context), or for one call with <code>--platform</code> (<code>vt sync</code>, <code>vt validate</code>), <code>VARTRACK_PLATFORM</code> or the <code>X-Git-Platform</code> header.</p>
+<p><code>vt validate</code> without <code>--rule</code>, and <code>vt validate-config</code>, need a token the platform it is for accepts. <code>vt task list</code> shows the tasks of the rules the caller can read: the orchestrator is told which those are before it reads a page, so <code>--limit 5</code> returns five tasks you may read whenever that many exist, and the <code>next_cursor</code> in the API's answer continues where the page ended.</p>
+<p>A token is shown to <strong>one platform only</strong>, never tried on every platform in turn. A request that names a rule uses the platform of that rule. One that names none (<code>vt validate</code> without <code>--rule</code>, <code>vt validate-config</code>, <code>vt task list</code>) uses the platform you name, or the bundle's only platform; with several platforms and none named it answers <code>400</code> and lists them. Name it once with <code>vt login --platform gitea</code> (stored in the context), or for one call with <code>--platform</code> (<code>vt sync</code>, <code>vt validate</code>), <code>VARTRACK_PLATFORM</code> or the <code>X-Git-Platform</code> header.</p>
 <p>The <code>platform:login</code> entries of <a href="#set-it-up"><code>ui.auth.admins</code></a> may do anything, on the CLI API as in the UI. Tasks record their caller as <code>login@platform</code>.</p>
 <p>The bundle's <code>auth.oidc</code> and <code>auth.rbac</code> blocks are no longer used; the gateway logs a warning when they are set.</p>
 <hr />
@@ -2973,7 +2973,7 @@
 </tr>
 <tr>
 <td><code>input.datasource</code></td>
-<td><code>"mongo"</code></td>
+<td><code>"mongo"</code>: the rule's name, which is its datasource unless the rule has a <code>name</code> of its own</td>
 </tr>
 <tr>
 <td><code>input.env</code></td>
@@ -3079,7 +3079,7 @@
 </tr>
 </tbody>
 </table>
-<p>When the viewer sees more than one tenant, the Rules, Environments, Events and Tasks pages show the tenant and offer a Tenant filter that lists only those tenants. The same <code>platform/datasource</code> can exist in two tenants, so a rule is identified by its tenant too: <code>/rules/{tenant}/{platform}/{datasource}</code>; a link without the tenant still opens the rule when only one visible tenant has it.</p>
+<p>When the viewer sees more than one tenant, the Rules, Environments, Events and Tasks pages show the tenant and offer a Tenant filter that lists only those tenants. The same <code>platform/name</code> can exist in two tenants, so a rule is identified by its tenant too: <code>/rules/{tenant}/{platform}/{name}</code>; a link without the tenant still opens the rule when only one visible tenant has it.</p>
 <p>A rule you cannot see because you have not connected its platform is counted, never named: the Rules page says "3 rules on gitea are hidden" with a <strong>Connect gitea</strong> button. Rules on a platform you are connected to, in repositories your account cannot read, are not counted — that would show that a private repository's rules exist.</p>
 <p>The UI API takes an optional <code>?tenant=</code> (or the <code>X-Tenant-ID</code> header) to narrow an answer to one tenant. It narrows only: it never shows a rule the viewer cannot read.</p>
 <h3 id="rules-on-several-platforms">Rules on several platforms<a class="headerlink" href="#rules-on-several-platforms" title="Permanent link">&para;</a></h3>

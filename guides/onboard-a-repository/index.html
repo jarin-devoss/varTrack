@@ -2783,7 +2783,7 @@ varTrack for a rule — or for the repository to be added to an existing one:</p
 </span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>  branch_map:   {main: &quot;production&quot;, develop: &quot;staging&quot;}
 </span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>}]
 </span></code></pre></div>
-<p>A rule is named by its platform and datasource; one rule can cover many repositories with
+<p>A rule is named by its platform and name (its datasource unless it sets <code>name</code>); one rule can cover many repositories with
 patterns, and <code>exclude_repositories</code> leaves some out. The gateway reads <code>config.cue</code> when it
 starts, so the change takes effect after the gateway restarts.</p>
 <div class="admonition tip">
@@ -2804,7 +2804,7 @@ is one nested document per file.</p>
 <tbody>
 <tr>
 <td>Payload URL</td>
-<td><code>https://&lt;gateway&gt;/webhooks/&lt;datasource&gt;</code> — e.g. <code>https://vartrack.example.com/webhooks/mongo</code></td>
+<td><code>https://&lt;gateway&gt;/webhooks/&lt;rule&gt;</code> — e.g. <code>https://vartrack.example.com/webhooks/mongo</code></td>
 </tr>
 <tr>
 <td>Content type</td>
@@ -2857,7 +2857,7 @@ The file is read at the commit each sync applies, so <code>main</code> and <code
 See <a href="../../configuration/per-repo-overrides/">Per-repo overrides</a>.</p>
 <h2 id="5-check-it-in-ci">5. Check it in CI<a class="headerlink" href="#5-check-it-in-ci" title="Permanent link">&para;</a></h2>
 <p><code>vt</code> checks what a sync would do, without writing anything:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>vt<span class="w"> </span>validate<span class="w"> </span>--file<span class="w"> </span>configs/app.yaml<span class="w"> </span>--datasource<span class="w"> </span>mongo<span class="w">   </span><span class="c1"># the file against its CUE schema</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>vt<span class="w"> </span>validate<span class="w"> </span>--file<span class="w"> </span>configs/app.yaml<span class="w"> </span>--rule<span class="w"> </span>mongo<span class="w">   </span><span class="c1"># the file against its CUE schema</span>
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>vt<span class="w"> </span>validate-config<span class="w">                                       </span><span class="c1"># vartrack.json, the way a sync reads it</span>
 </span></code></pre></div>
 <p><code>vt validate-config</code> exits 1 when the file has errors (a sync would reject it) or warnings (a

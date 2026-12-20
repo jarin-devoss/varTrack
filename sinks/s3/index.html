@@ -2814,13 +2814,15 @@
 </span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>}]
 </span></code></pre></div>
 <h2 id="write-strategies">Write strategies<a class="headerlink" href="#write-strategies" title="Permanent link">&para;</a></h2>
-<p>The datasource's <code>update_strategy</code> decides what is written under the prefix:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>datasources: [{
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>  s3: {
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>    bucket:          &quot;my-config-bucket&quot;
-</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>    update_strategy: &quot;STRATEGY_DOCUMENT&quot;   // or &quot;STRATEGY_KEY_VALUE&quot;, &quot;STRATEGY_FILE&quot;
-</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>  }
-</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>}]
+<p>The rule's <code>update_strategy</code> decides what is written under the prefix. The datasource is the bucket; two rules may write to it, each under its own <code>destination_template</code>, and each with its own strategy:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>datasources: [{s3: {bucket: &quot;my-config-bucket&quot;}}]
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>rules: [{
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>  platform:        &quot;github&quot;
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>  datasource:      &quot;s3&quot;
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>  repositories:    [&quot;acme/payments&quot;]
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>  update_strategy: &quot;STRATEGY_DOCUMENT&quot;   // or &quot;STRATEGY_KEY_VALUE&quot;, &quot;STRATEGY_FILE&quot;
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>}]
 </span></code></pre></div>
 <table>
 <thead>
@@ -2844,7 +2846,7 @@
 </tr>
 <tr>
 <td>unset</td>
-<td>One object per key with <code>one_file_per_key: true</code>; otherwise <code>config.json</code> with the keys flat: <code>{"database.host": "mongo.prod.internal", "max_connections": "50"}</code></td>
+<td><code>config.json</code> with the keys flat: <code>{"database.host": "mongo.prod.internal", "max_connections": "50"}</code></td>
 </tr>
 </tbody>
 </table>

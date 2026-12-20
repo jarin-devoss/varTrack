@@ -2804,6 +2804,7 @@
 </span><span id="__span-1-17"><a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a>  destination_template: &quot;checkout/{env}&quot;
 </span><span id="__span-1-18"><a id="__codelineno-1-18" name="__codelineno-1-18" href="#__codelineno-1-18"></a>}]
 </span></code></pre></div>
+<p>Two rules may write to one deploy repository, each its own folder. The config does not load when two rules on one Git datasource have the same <code>destination_template</code>.</p>
 <p>A push to <code>main</code> of <code>acme/checkout</code> commits <code>apps/checkout/production/values.yaml</code> to <code>acme/deploy</code>:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>varTrack: github/git-deploy production from acme/checkout@1a2b3c4
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>

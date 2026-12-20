@@ -2822,9 +2822,9 @@
 <tbody>
 <tr>
 <td><code>POST</code></td>
-<td><code>/webhooks/{datasource}</code></td>
+<td><code>/webhooks/{rule}</code></td>
 <td>webhook signature</td>
-<td>A push or pull request event for the rule of the sending platform and <code>{datasource}</code>. Answers <code>202</code> with <code>{"task_id": "…", "message": "…"}</code>; <code>413</code> for a body over <code>max_webhook_body_bytes</code>; <code>503</code> when the orchestrator or the replay store is unavailable</td>
+<td>A push or pull request event for the rule of the sending platform named <code>{rule}</code> (its <code>name</code>, or its datasource when it has none). Answers <code>202</code> with <code>{"task_id": "…", "message": "…"}</code>; <code>413</code> for a body over <code>max_webhook_body_bytes</code>; <code>503</code> when the orchestrator or the replay store is unavailable</td>
 </tr>
 <tr>
 <td><code>POST</code></td>
@@ -2917,13 +2917,13 @@
 </tr>
 <tr>
 <td><code>POST</code></td>
-<td><code>/v1/webhooks/{datasource}</code></td>
+<td><code>/v1/webhooks/{rule}</code></td>
 <td><code>sync</code> grant</td>
 <td>Queue a sync of a push, as the gateway does. Answers <code>{"task_id", "message", "received_at"}</code></td>
 </tr>
 <tr>
 <td><code>POST</code></td>
-<td><code>/v1/webhooks/{datasource}/dry-run</code></td>
+<td><code>/v1/webhooks/{rule}/dry-run</code></td>
 <td><code>sync</code> grant</td>
 <td>The same sync, writing nothing: what would be written and pruned, with <code>@secret</code> values masked. <code>?wait=true</code> (the default) answers with the report</td>
 </tr>
@@ -2965,31 +2965,31 @@
 </tr>
 <tr>
 <td><code>GET</code></td>
-<td><code>/v1/ui/rules</code>, <code>/v1/ui/rules/{platform}/{datasource}</code></td>
+<td><code>/v1/ui/rules</code>, <code>/v1/ui/rules/{platform}/{name}</code></td>
 <td>session</td>
 <td>The rules the viewer may see, and one rule's environments</td>
 </tr>
 <tr>
 <td><code>GET</code></td>
-<td><code>/v1/ui/rules/{platform}/{datasource}/targets/{env}/keys</code></td>
+<td><code>/v1/ui/rules/{platform}/{name}/targets/{env}/keys</code></td>
 <td>session</td>
 <td>The keys an environment holds in its sink</td>
 </tr>
 <tr>
 <td><code>GET</code></td>
-<td><code>/v1/ui/rules/{platform}/{datasource}/targets/{env}/compare?with_target={env}</code></td>
+<td><code>/v1/ui/rules/{platform}/{name}/targets/{env}/compare?with_target={env}</code></td>
 <td>session</td>
 <td>What the database of one environment holds that another's does not (SQL and MongoDB rules)</td>
 </tr>
 <tr>
 <td><code>POST</code></td>
-<td><code>/v1/ui/rules/{platform}/{datasource}/sync</code></td>
+<td><code>/v1/ui/rules/{platform}/{name}/sync</code></td>
 <td>session</td>
 <td>Sync or dry-run a rule from the UI</td>
 </tr>
 <tr>
 <td><code>DELETE</code></td>
-<td><code>/v1/ui/rules/{platform}/{datasource}/targets/{env}</code></td>
+<td><code>/v1/ui/rules/{platform}/{name}/targets/{env}</code></td>
 <td>session</td>
 <td>Forget an environment the rule no longer has</td>
 </tr>
@@ -3045,7 +3045,7 @@
 </tr>
 <tr>
 <td><code>Watcher</code></td>
-<td><code>ListWatchTargets</code>, <code>CheckDatasource</code>, <code>SyncDatasource</code>, <code>Ping</code></td>
+<td><code>ListWatchTargets</code>, <code>CheckRule</code>, <code>SyncRule</code>, <code>Ping</code></td>
 <td>the watcher</td>
 <td><code>watch</code> grant</td>
 </tr>

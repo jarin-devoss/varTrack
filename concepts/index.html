@@ -2687,7 +2687,7 @@
 <p>When a webhook arrives at the gateway-service, varTrack resolves:</p>
 <ul>
 <li>Which <strong>platform</strong> sent the event (GitHub or Gitea)</li>
-<li>Which <strong>rule</strong> applies: the one for the platform that sent the event and the datasource in the webhook URL (a rule is identified by that pair). Its <code>repositories</code> and <code>exclude_repositories</code> decide whether the pushed repository is synced, and <code>file_name</code> or <code>file_path_map</code> which files</li>
+<li>Which <strong>rule</strong> applies: the one for the platform that sent the event and the rule's name in the webhook URL (a rule is identified by that pair; its name is its datasource unless it sets one). Its <code>repositories</code> and <code>exclude_repositories</code> decide whether the pushed repository is synced, and <code>file_name</code> or <code>file_path_map</code> which files</li>
 <li>Which <strong>environment</strong> to target (from branch name, PR number, tag, or explicit <code>branch_map</code>)</li>
 </ul>
 <h3 id="stage-2-etl">Stage 2 — ETL<a class="headerlink" href="#stage-2-etl" title="Permanent link">&para;</a></h3>
@@ -2798,9 +2798,9 @@ secret, a changed datasource block).</p>
 </span><span id="__span-2-20"><a id="__codelineno-2-20" name="__codelineno-2-20" href="#__codelineno-2-20"></a>                    ┌──────────────────────────────────────┐
 </span><span id="__span-2-21"><a id="__codelineno-2-21" name="__codelineno-2-21" href="#__codelineno-2-21"></a>                    │          watcher-service              │
 </span><span id="__span-2-22"><a id="__codelineno-2-22" name="__codelineno-2-22" href="#__codelineno-2-22"></a>                    │  every 60 s, per self_heal rule:     │
-</span><span id="__span-2-23"><a id="__codelineno-2-23" name="__codelineno-2-23" href="#__codelineno-2-23"></a>                    │  CheckDatasource (gRPC) — the        │
+</span><span id="__span-2-23"><a id="__codelineno-2-23" name="__codelineno-2-23" href="#__codelineno-2-23"></a>                    │  CheckRule (gRPC) — the        │
 </span><span id="__span-2-24"><a id="__codelineno-2-24" name="__codelineno-2-24" href="#__codelineno-2-24"></a>                    │  orchestrator compares sink vs Git   │
-</span><span id="__span-2-25"><a id="__codelineno-2-25" name="__codelineno-2-25" href="#__codelineno-2-25"></a>                    │  drifted → SyncDatasource (gRPC)     │
+</span><span id="__span-2-25"><a id="__codelineno-2-25" name="__codelineno-2-25" href="#__codelineno-2-25"></a>                    │  drifted → SyncRule (gRPC)     │
 </span><span id="__span-2-26"><a id="__codelineno-2-26" name="__codelineno-2-26" href="#__codelineno-2-26"></a>                    └──────────────────────────────────────┘
 </span></code></pre></div>
 <hr />

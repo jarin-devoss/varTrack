@@ -2737,30 +2737,30 @@
 <hr />
 <h2 id="commands">Commands<a class="headerlink" href="#commands" title="Permanent link">&para;</a></h2>
 <h3 id="vt-sync"><code>vt sync</code><a class="headerlink" href="#vt-sync" title="Permanent link">&para;</a></h3>
-<p>Push a local file to a datasource. Runs the full ETL pipeline.</p>
+<p>Push a local file through a rule, to the datasource the rule writes to. Runs the full ETL pipeline.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="c1"># Basic sync</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>vt<span class="w"> </span>sync<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">  </span>--file<span class="w">       </span>configs/app.yaml<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">  </span>--datasource<span class="w"> </span>mongo<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">  </span>--rule<span class="w"> </span>mongo<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">  </span>--env<span class="w">        </span>production
 </span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>
 </span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="c1"># Dry-run — see what would be written without touching the datasource</span>
-</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>vt<span class="w"> </span>sync<span class="w"> </span>--file<span class="w"> </span>configs/app.yaml<span class="w"> </span>--datasource<span class="w"> </span>mongo<span class="w"> </span>--env<span class="w"> </span>staging<span class="w"> </span>--dry-run
+</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>vt<span class="w"> </span>sync<span class="w"> </span>--file<span class="w"> </span>configs/app.yaml<span class="w"> </span>--rule<span class="w"> </span>mongo<span class="w"> </span>--env<span class="w"> </span>staging<span class="w"> </span>--dry-run
 </span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>
 </span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="c1"># Wait for the task to complete</span>
-</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>vt<span class="w"> </span>sync<span class="w"> </span>--file<span class="w"> </span>configs/app.yaml<span class="w"> </span>--datasource<span class="w"> </span>mongo<span class="w"> </span>--env<span class="w"> </span>production<span class="w"> </span>--wait
+</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>vt<span class="w"> </span>sync<span class="w"> </span>--file<span class="w"> </span>configs/app.yaml<span class="w"> </span>--rule<span class="w"> </span>mongo<span class="w"> </span>--env<span class="w"> </span>production<span class="w"> </span>--wait
 </span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>
 </span><span id="__span-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="c1"># Custom timeout and label</span>
 </span><span id="__span-2-14"><a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a>vt<span class="w"> </span>sync<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-2-15"><a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a><span class="w">  </span>--file<span class="w">       </span>configs/app.yaml<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-2-16"><a id="__codelineno-2-16" name="__codelineno-2-16" href="#__codelineno-2-16"></a><span class="w">  </span>--datasource<span class="w"> </span>mongo<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-2-16"><a id="__codelineno-2-16" name="__codelineno-2-16" href="#__codelineno-2-16"></a><span class="w">  </span>--rule<span class="w"> </span>mongo<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-2-17"><a id="__codelineno-2-17" name="__codelineno-2-17" href="#__codelineno-2-17"></a><span class="w">  </span>--env<span class="w">        </span>production<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-2-18"><a id="__codelineno-2-18" name="__codelineno-2-18" href="#__codelineno-2-18"></a><span class="w">  </span>--wait<span class="w">       </span><span class="se">\</span>
 </span><span id="__span-2-19"><a id="__codelineno-2-19" name="__codelineno-2-19" href="#__codelineno-2-19"></a><span class="w">  </span>--timeout<span class="w">    </span>10m<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-2-20"><a id="__codelineno-2-20" name="__codelineno-2-20" href="#__codelineno-2-20"></a><span class="w">  </span>--label<span class="w">      </span><span class="s2">&quot;release/v2.3.1&quot;</span>
 </span><span id="__span-2-21"><a id="__codelineno-2-21" name="__codelineno-2-21" href="#__codelineno-2-21"></a>
 </span><span id="__span-2-22"><a id="__codelineno-2-22" name="__codelineno-2-22" href="#__codelineno-2-22"></a><span class="c1"># Output raw JSON</span>
-</span><span id="__span-2-23"><a id="__codelineno-2-23" name="__codelineno-2-23" href="#__codelineno-2-23"></a>vt<span class="w"> </span>sync<span class="w"> </span>--file<span class="w"> </span>configs/app.yaml<span class="w"> </span>--datasource<span class="w"> </span>mongo<span class="w"> </span>--env<span class="w"> </span>staging<span class="w"> </span>--json
+</span><span id="__span-2-23"><a id="__codelineno-2-23" name="__codelineno-2-23" href="#__codelineno-2-23"></a>vt<span class="w"> </span>sync<span class="w"> </span>--file<span class="w"> </span>configs/app.yaml<span class="w"> </span>--rule<span class="w"> </span>mongo<span class="w"> </span>--env<span class="w"> </span>staging<span class="w"> </span>--json
 </span></code></pre></div>
 <p><strong>Flags:</strong></p>
 <table>
@@ -2783,14 +2783,14 @@
 <td>Sync the rule's file as it is in Git at this branch or tag, instead of <code>--file</code></td>
 </tr>
 <tr>
-<td><code>--datasource</code></td>
+<td><code>--rule</code></td>
 <td>—</td>
-<td>Target datasource name (<strong>required</strong>)</td>
+<td>Name of the rule to sync with (<strong>required</strong>): its <code>name</code>, or its datasource when it has none</td>
 </tr>
 <tr>
 <td><code>--platform</code></td>
 <td>—</td>
-<td>Platform of the rule (for example <code>github</code>, <code>gitea-internal</code>); needed only when rules on several platforms write to the datasource</td>
+<td>Platform of the rule (for example <code>github</code>, <code>gitea-internal</code>); needed only when rules of one name are on several platforms</td>
 </tr>
 <tr>
 <td><code>--env</code></td>
@@ -2835,10 +2835,10 @@
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>vt<span class="w"> </span>validate<span class="w"> </span>--file<span class="w"> </span>configs/app.yaml
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
 </span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="c1"># Specify the datasource to select the right schema</span>
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>vt<span class="w"> </span>validate<span class="w"> </span>--file<span class="w"> </span>configs/app.yaml<span class="w"> </span>--datasource<span class="w"> </span>mongo
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>vt<span class="w"> </span>validate<span class="w"> </span>--file<span class="w"> </span>configs/app.yaml<span class="w"> </span>--rule<span class="w"> </span>mongo
 </span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>
 </span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="c1"># With tenant</span>
-</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>vt<span class="w"> </span>validate<span class="w"> </span>--file<span class="w"> </span>configs/app.yaml<span class="w"> </span>--datasource<span class="w"> </span>mongo<span class="w"> </span>--tenant<span class="w"> </span>myapp
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>vt<span class="w"> </span>validate<span class="w"> </span>--file<span class="w"> </span>configs/app.yaml<span class="w"> </span>--rule<span class="w"> </span>mongo<span class="w"> </span>--tenant<span class="w"> </span>myapp
 </span></code></pre></div>
 <p><strong>Flags:</strong></p>
 <table>
@@ -2856,14 +2856,14 @@
 <td>Path to the config file (<strong>required</strong>)</td>
 </tr>
 <tr>
-<td><code>--datasource</code></td>
+<td><code>--rule</code></td>
 <td>—</td>
-<td>Datasource name (selects the schema)</td>
+<td>Rule name (selects the schema)</td>
 </tr>
 <tr>
 <td><code>--platform</code></td>
 <td>—</td>
-<td>Platform of the rule; needed only when rules on several platforms write to the datasource</td>
+<td>Platform of the rule; needed only when rules of one name are on several platforms</td>
 </tr>
 <tr>
 <td><code>--tenant</code></td>
@@ -2903,7 +2903,7 @@
 <tbody>
 <tr>
 <td><strong>errors</strong></td>
-<td>what a sync rejects: invalid JSON, a value of the wrong type, a <code>sync_mode</code> that is not a mode, a second rule for one platform and datasource, a rule <code>config.cue</code> does not have or a tenant may not layer</td>
+<td>what a sync rejects: invalid JSON, a value of the wrong type, a <code>sync_mode</code> that is not a mode, a second rule with one platform and name, a rule <code>config.cue</code> does not have or a tenant may not layer</td>
 </tr>
 <tr>
 <td><strong>warnings</strong></td>

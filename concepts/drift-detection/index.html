@@ -2804,15 +2804,15 @@
 <p>Without drift detection, these changes go unnoticed until something breaks.</p>
 <hr />
 <h2 id="how-detection-works">How detection works<a class="headerlink" href="#how-detection-works" title="Permanent link">&para;</a></h2>
-<p>The orchestrator is the one component that reads and writes the sinks: it holds their credentials and their client code. So it also does the comparing. On every poll the watcher calls <code>CheckDatasource</code>; the orchestrator reads, in each synced environment, the keys varTrack wrote and compares them with what it last synced from Git (the sync ledger). The watcher itself reads no sink and holds no sink credentials.</p>
+<p>The orchestrator is the one component that reads and writes the sinks: it holds their credentials and their client code. So it also does the comparing. On every poll the watcher calls <code>CheckRule</code>; the orchestrator reads, in each synced environment, the keys varTrack wrote and compares them with what it last synced from Git (the sync ledger). The watcher itself reads no sink and holds no sink credentials.</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>Every POLL_INTERVAL (default: 60s), for each self_heal rule
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>  │
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>  └── CheckDatasource → the orchestrator reads the sink, key by key
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>  └── CheckRule → the orchestrator reads the sink, key by key
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>        ├── in sync  → nothing to do
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>        ├── syncing  → a sync is still writing: look again on the next poll
 </span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>        ├── unknown  → can&#39;t tell (never synced, sink unreadable): no heal
 </span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>        └── drifted  → vartrack_watcher_drift_detected_total + 1
-</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>              └── Heal: SyncDatasource → the orchestrator re-syncs this
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>              └── Heal: SyncRule → the orchestrator re-syncs this
 </span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>                  datasource from the head of every branch that feeds it
 </span></code></pre></div>
 <p>A few rules keep this from healing what it shouldn't, or waiting forever:</p>
@@ -2845,8 +2845,8 @@
 <p>Someone runs <code>db.variables.updateOne({key: "max_connections"}, {$set: {value: 5}})</code> directly in MongoDB.</p>
 <p>On the next poll cycle:</p>
 <ol>
-<li>The watcher asks the orchestrator (<code>CheckDatasource</code>): Git says <code>50</code>, MongoDB has <code>5</code> — drifted</li>
-<li><code>self_heal: true</code> → it calls <code>SyncDatasource</code> on the orchestrator</li>
+<li>The watcher asks the orchestrator (<code>CheckRule</code>): Git says <code>50</code>, MongoDB has <code>5</code> — drifted</li>
+<li><code>self_heal: true</code> → it calls <code>SyncRule</code> on the orchestrator</li>
 <li>The orchestrator fetches the file from Git, parses it, writes <code>max_connections = 50</code> back to MongoDB</li>
 <li>The next check answers <em>in sync</em> — state restored</li>
 </ol>

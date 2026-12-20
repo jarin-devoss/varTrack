@@ -2820,6 +2820,7 @@
 </tr>
 </tbody>
 </table>
+<p>Two rules may write to one cluster, each its own releases. The config does not load when two rules on one Helm datasource have the same <code>destination_template</code>: they would overwrite each other on every sync.</p>
 <hr />
 <h2 id="upgrade-strategies">Upgrade strategies<a class="headerlink" href="#upgrade-strategies" title="Permanent link">&para;</a></h2>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>datasources: [{

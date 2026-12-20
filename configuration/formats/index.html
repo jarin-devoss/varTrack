@@ -2798,7 +2798,7 @@
 
 
 <h1 id="supported-file-formats">Supported File Formats<a class="headerlink" href="#supported-file-formats" title="Permanent link">&para;</a></h1>
-<p>varTrack auto-detects the format of your config file from its extension. All formats are parsed into the same flat <code>{ "key": "value" }</code> map, which is what is validated and what most sinks write. Sinks that store a file as one document (MongoDB and S3 with <code>update_strategy: "STRATEGY_DOCUMENT"</code> or <code>"STRATEGY_FILE"</code>) also keep the shape the file parsed to: nested for YAML, JSON, TOML, INI, HCL and XML, flat for <code>.env</code>.</p>
+<p>varTrack auto-detects the format of your config file from its extension. All formats are parsed into the same flat <code>{ "key": "value" }</code> map, which is what is validated and what most sinks write. Sinks that store a file as one document (a MongoDB or S3 rule with <code>update_strategy: "STRATEGY_DOCUMENT"</code> or <code>"STRATEGY_FILE"</code>) also keep the shape the file parsed to: nested for YAML, JSON, TOML, INI, HCL and XML, flat for <code>.env</code>.</p>
 <hr />
 <h2 id="supported-formats">Supported formats<a class="headerlink" href="#supported-formats" title="Permanent link">&para;</a></h2>
 <table>
@@ -2865,7 +2865,7 @@
 </div>
 <hr />
 <h2 id="what-a-file-sink-writes">What a file sink writes<a class="headerlink" href="#what-a-file-sink-writes" title="Permanent link">&para;</a></h2>
-<p>A sink with <code>update_strategy: STRATEGY_FILE</code> (S3 and a Linux server) stores each file <strong>as a file</strong>, not as keys.</p>
+<p>A rule with <code>update_strategy: STRATEGY_FILE</code> (on S3, MongoDB, SQL and a Linux server; a Linux server stores only files) stores each file <strong>as a file</strong>, not as keys.</p>
 <ul>
 <li><strong>In its own format.</strong> A YAML file is a YAML file in the store, an XML file is XML, and so on for JSON, TOML, HCL, <code>.tfvars</code>, INI, <code>.env</code> and <code>.properties</code>.</li>
 <li><strong>As it is in Git when nothing changed it</strong>: byte for byte, with its comments, order, quoting and line endings. A sync changes a file when it takes an <a href="../../concepts/environment-resolution/">environment out of it</a>, extracts a <code>root_key</code>, resolves a secret or renames a key (<code>variables_map</code>).</li>
@@ -3042,7 +3042,7 @@
 <h2 id="dry-run-preview-what-would-be-written">Dry-run — preview what would be written<a class="headerlink" href="#dry-run-preview-what-would-be-written" title="Permanent link">&para;</a></h2>
 <p>Before any real sync, you can simulate the full parse → flatten → env-slice pipeline without writing anything to a sink:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="c1"># CLI</span>
-</span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>vt<span class="w"> </span>sync<span class="w"> </span>--file<span class="w"> </span>configs/app.yaml<span class="w"> </span>--datasource<span class="w"> </span>mongo<span class="w"> </span>--env<span class="w"> </span>staging<span class="w"> </span>--dry-run
+</span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>vt<span class="w"> </span>sync<span class="w"> </span>--file<span class="w"> </span>configs/app.yaml<span class="w"> </span>--rule<span class="w"> </span>mongo<span class="w"> </span>--env<span class="w"> </span>staging<span class="w"> </span>--dry-run
 </span><span id="__span-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a>
 </span><span id="__span-13-4"><a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="c1"># HTTP</span>
 </span><span id="__span-13-5"><a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a>POST<span class="w"> </span>/v1/webhooks/mongo/dry-run

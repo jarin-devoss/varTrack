@@ -2990,12 +2990,12 @@ three intervals (<code>no Git poll for 9 min</code>). It stays ready, since push
 <tbody>
 <tr>
 <td><code>POST</code></td>
-<td><code>/v1/webhooks/{datasource}</code></td>
+<td><code>/v1/webhooks/{rule}</code></td>
 <td>Ingest webhook, enqueue ETL task</td>
 </tr>
 <tr>
 <td><code>POST</code></td>
-<td><code>/v1/webhooks/{datasource}/dry-run</code></td>
+<td><code>/v1/webhooks/{rule}/dry-run</code></td>
 <td>Simulate without writing</td>
 </tr>
 <tr>
@@ -3038,22 +3038,22 @@ three intervals (<code>no Git poll for 9 min</code>). It stays ready, since push
 </tr>
 <tr>
 <td><code>GET</code></td>
-<td><code>/v1/ui/rules/{platform}/{datasource}</code></td>
+<td><code>/v1/ui/rules/{platform}/{name}</code></td>
 <td>One rule</td>
 </tr>
 <tr>
 <td><code>GET</code></td>
-<td><code>/v1/ui/rules/{platform}/{datasource}/targets/{env}/keys</code></td>
+<td><code>/v1/ui/rules/{platform}/{name}/targets/{env}/keys</code></td>
 <td>Desired value (Git) and current value (sink) of every key</td>
 </tr>
 <tr>
 <td><code>GET</code></td>
-<td><code>/v1/ui/rules/{platform}/{datasource}/targets/{env}/compare?with_target={env}</code></td>
+<td><code>/v1/ui/rules/{platform}/{name}/targets/{env}/compare?with_target={env}</code></td>
 <td>The objects one environment's database holds that another's does not</td>
 </tr>
 <tr>
 <td><code>POST</code></td>
-<td><code>/v1/ui/rules/{platform}/{datasource}/sync</code></td>
+<td><code>/v1/ui/rules/{platform}/{name}/sync</code></td>
 <td>Re-sync environments from the branch head in Git — body <code>{"envs": [], "dryRun": false, "prune": false}</code></td>
 </tr>
 <tr>
@@ -3130,14 +3130,14 @@ three intervals (<code>no Git poll for 9 min</code>). It stays ready, since push
 <td>Enqueue ETL pipeline</td>
 </tr>
 <tr>
-<td><code>CheckDatasource</code></td>
+<td><code>CheckRule</code></td>
 <td>watcher-service</td>
-<td>Does the datasource still match Git? <code>in_sync</code>, <code>drifted</code>, <code>syncing</code> or <code>unknown</code>, per environment</td>
+<td>Does the rule's datasource still match Git? <code>in_sync</code>, <code>drifted</code>, <code>syncing</code> or <code>unknown</code>, per environment</td>
 </tr>
 <tr>
-<td><code>SyncDatasource</code></td>
+<td><code>SyncRule</code></td>
 <td>watcher-service</td>
-<td>Re-sync one datasource from Git on drift (self-heal)</td>
+<td>Re-sync one rule from Git on drift (self-heal)</td>
 </tr>
 <tr>
 <td><code>CLIService.SyncFile</code></td>

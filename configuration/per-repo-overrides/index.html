@@ -2851,7 +2851,7 @@
 <h2 id="security-model">Security model<a class="headerlink" href="#security-model" title="Permanent link">&para;</a></h2>
 <p>Infrastructure and security-critical keys are <strong>always</strong> taken from the central bundle and cannot be changed by the repository:</p>
 <ul>
-<li><code>platform</code>, <code>datasource</code>, <code>repo_url</code></li>
+<li><code>platform</code>, <code>datasource</code>, <code>name</code>, <code>repo_url</code>, and the rule's <code>update_strategy</code> and <code>data_structure</code></li>
 <li><code>token</code>, <code>secret_manager</code>, <code>secret_managers</code></li>
 <li><code>repositories</code>, <code>exclude_repositories</code></li>
 <li><code>self_heal</code> and all Celery wiring keys</li>
@@ -2861,7 +2861,7 @@
 <p>A key the <code>config.cue</code> rule lists under <code>force</code> cannot be overridden either: <code>force</code> is applied after <code>vartrack.json</code>. For example, <code>force: {prune: {enabled: false}}</code> keeps a production rule from pruning whatever a repository asks for.</p>
 <hr />
 <h2 id="rules-that-change-a-database">Rules that change a database<a class="headerlink" href="#rules-that-change-a-database" title="Permanent link">&para;</a></h2>
-<p>On a rule that keeps a <a href="../../guides/database-schema/">database's structure</a> (a <code>sql</code> or MongoDB datasource with <code>STRATEGY_SCHEMA</code>), <code>vartrack.json</code> also cannot set <code>branch_map</code>, <code>file_path_map</code>, <code>branch_as_env</code>, <code>pr_as_env</code>, <code>tag_as_env</code>, <code>variables_map</code>, <code>schema_shape</code> or <code>strict_validation</code>. The file is read at the pushed commit, so with these a branch nobody reviewed could call itself production, or turn the check off. They are ignored, with a warning in the log. Only <code>config.cue</code> and <code>bundle.json</code> say which branch changes which database.</p>
+<p>On a rule that keeps a <a href="../../guides/database-schema/">database's structure</a> (a <code>sql</code> or MongoDB rule with <code>STRATEGY_SCHEMA</code>), <code>vartrack.json</code> also cannot set <code>branch_map</code>, <code>file_path_map</code>, <code>branch_as_env</code>, <code>pr_as_env</code>, <code>tag_as_env</code>, <code>variables_map</code>, <code>schema_shape</code> or <code>strict_validation</code>. The file is read at the pushed commit, so with these a branch nobody reviewed could call itself production, or turn the check off. They are ignored, with a warning in the log. Only <code>config.cue</code> and <code>bundle.json</code> say which branch changes which database.</p>
 <hr />
 <h2 id="interaction-with-the-schema-registry">Interaction with the schema registry<a class="headerlink" href="#interaction-with-the-schema-registry" title="Permanent link">&para;</a></h2>
 <p><code>vartrack.json</code> has <strong>no effect</strong> on CUE schema validation. The schema used to validate your config file is always sourced from the tenant's schema registry (configured in <code>config.cue</code> under <code>schema_registry</code>). Per-repo overrides cannot change which schema is applied or bypass validation.</p>

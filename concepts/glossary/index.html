@@ -2555,14 +2555,17 @@
 caller is and what they may do, for the CLI API and the web UI.</dd>
 <dt><strong>Datasource</strong></dt>
 <dd>A place varTrack writes configuration to: an entry of <code>datasources</code> in <code>config.cue</code>
-(<code>mongo</code>, <code>redis</code>, <code>s3-minio</code>, …). Its block holds the connection settings and
-credentials. Each datasource type is written by a <strong>sink</strong>.</dd>
+(<code>mongo</code>, <code>redis</code>, <code>s3-minio</code>, …). It is a server: its block holds the connection
+settings and credentials, and several <strong>rules</strong> may write to it. Each datasource type is
+written by a <strong>sink</strong>.</dd>
 <dt><strong>Sink</strong></dt>
 <dd>The code that writes one datasource type — MongoDB, Redis, ZooKeeper, S3, Kubernetes
 ConfigMap, Helm, Linux server. See <a href="../../sinks/">Sinks</a>.</dd>
 <dt><strong>Rule</strong></dt>
 <dd>What is synced, from where, to where and how: one entry of <code>rules</code> in <code>config.cue</code>,
-named by its <strong>platform</strong> and <strong>datasource</strong> (at most one rule per pair). A tenant's
+named by its <strong>platform</strong> and its <strong>name</strong>, which is its <strong>datasource</strong> unless it sets
+<code>name</code> (at most one rule per pair). It says what is stored on the datasource, where
+(<code>destination_template</code>) and in what shape (<code>update_strategy</code>, <code>data_structure</code>). A tenant's
 <code>bundle.json</code> and a repository's <code>vartrack.json</code> can adjust it. See
 <a href="../../configuration/#how-a-rule-is-built">How a rule is built</a>.</dd>
 <dt><strong>Layer</strong></dt>
@@ -2587,7 +2590,7 @@ A rule no tenant's <code>bundle.json</code> names belongs to tenant <code>defaul
 rule's <code>branch_map</code>, or the branch, PR number or tag. See
 <a href="../environment-resolution/">Environment resolution</a>.</dd>
 <dt><strong>Target</strong></dt>
-<dd>One environment of one datasource, for one tenant: the unit varTrack records state for,
+<dd>One environment of one rule, for one tenant: the unit varTrack records state for,
 locks while writing, prunes and checks for drift. The web UI's <strong>Environments</strong> page
 lists targets.</dd>
 <dt><strong>Desired state</strong></dt>
@@ -2628,7 +2631,7 @@ administrator can <strong>Forget</strong> it.</dd>
 mode, in <code>config.cue</code> or the tenant's <code>bundle.json</code>. It is not loaded: nothing runs it, and
 the Rules page lists it with why.</dd>
 <dt><strong>Shape</strong></dt>
-<dd>How a MongoDB datasource stores a file: one document per key (<code>STRATEGY_KEY_VALUE</code>) or one
+<dd>How a MongoDB rule stores a file: one document per key (<code>STRATEGY_KEY_VALUE</code>) or one
 document per file (<code>STRATEGY_DOCUMENT</code>, <code>STRATEGY_FILE</code>). Changing it replaces the other
 shape's documents and records a <strong>Shape changed</strong> event.</dd>
 </dl>

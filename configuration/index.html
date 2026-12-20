@@ -2727,11 +2727,11 @@ a repository. Nothing in them repeats <code>config.cue</code>, so nothing has to
 </div>
 <hr />
 <h2 id="how-a-rule-is-built">How a rule is built<a class="headerlink" href="#how-a-rule-is-built" title="Permanent link">&para;</a></h2>
-<p>A sync looks up the rule for the push's platform and datasource and builds it in layers.
+<p>A sync looks up the rule for the push's platform and the rule's name and builds it in layers.
 Each layer overrides the one before it, option by option:</p>
 <ol>
 <li><strong><code>config.cue</code></strong> — the rule as the team running varTrack wrote it.</li>
-<li><strong><code>bundle.json</code></strong> — the tenant's settings for the same platform and datasource.</li>
+<li><strong><code>bundle.json</code></strong> — the tenant's settings for the same platform and name.</li>
 <li><strong><code>vartrack.json</code></strong> — the pushed repository's settings, read at the newest commit of the pushed branch (the pushed commit with <code>apply_commit: PUSHED</code>, and for tags and pull requests).</li>
 <li><strong><code>force</code></strong> — the <code>config.cue</code> rule's <code>force</code> block, applied last: what no tenant or
    repository may change.</li>
@@ -2761,13 +2761,16 @@ in <code>vartrack.json</code> they are ignored and logged.</p>
 <ul>
 <li><a href="rule-options/#adopt"><code>adopt</code></a></li>
 <li><a href="rule-options/#after"><code>after</code></a></li>
+<li><a href="rule-options/#data_structure"><code>data_structure</code></a></li>
 <li><a href="rule-options/#exclude_repositories"><code>exclude_repositories</code></a></li>
 <li><a href="rule-options/#force"><code>force</code></a></li>
+<li><a href="rule-options/#name"><code>name</code></a></li>
 <li><a href="rule-options/#overrides"><code>overrides</code></a></li>
 <li><a href="rule-options/#repositories"><code>repositories</code></a></li>
 <li><a href="rule-options/#secret_manager"><code>secret_manager</code></a></li>
 <li><a href="rule-options/#self_heal"><code>self_heal</code></a></li>
 <li><a href="rule-options/#tenants"><code>tenants</code></a></li>
+<li><a href="rule-options/#update_strategy"><code>update_strategy</code></a></li>
 </ul>
 <!-- /rule-options:admin-only -->
 
@@ -2892,7 +2895,7 @@ come only from its <a href="bundle/#datasources">datasource block</a> in <code>c
 </tr>
 <tr>
 <td>A config file against its CUE schema</td>
-<td><code>vt validate --file configs/app.yaml --datasource mongo</code></td>
+<td><code>vt validate --file configs/app.yaml --rule mongo</code></td>
 <td>CI, before merging</td>
 </tr>
 </tbody>

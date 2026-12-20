@@ -3237,7 +3237,8 @@
 <ol>
 <li><strong>Names.</strong> A field the protos do not have, a typo, is refused, and so is a value an enum does not have (<code>sync_mode: "FAST"</code>), with the values it does.</li>
 <li><strong>Shorthands.</strong> <code>"30s"</code>, <code>prune: true</code> and a secret written as a plain string are read as what they stand for.</li>
-<li><strong>The rules the protos declare.</strong> Ranges (<code>redis.database</code> is 0 to 15), lengths, allowed values, and the rules that tie fields together: a Mongo <code>username</code> needs its <code>password</code>; a Mongo needs a <code>collection</code> unless <code>env_as_collection</code> is on; <code>host_key_verification: "accept-new"</code> needs <code>known_hosts_file</code>; a ZooKeeper datasource is <code>STRATEGY_KEY_VALUE</code> or unset.</li>
+<li><strong>The rules the protos declare.</strong> Ranges (<code>redis.database</code> is 0 to 15), lengths, allowed values, and the rules that tie fields together: a Mongo <code>username</code> needs its <code>password</code>; <code>host_key_verification: "accept-new"</code> needs <code>known_hosts_file</code>.</li>
+<li><strong>What each rule asks of its datasource.</strong> A rule's <code>update_strategy</code> and <code>data_structure</code> are checked against the kind of datasource it writes to (a ZooKeeper rule is <code>STRATEGY_KEY_VALUE</code> or unset, a Linux server rule <code>STRATEGY_FILE</code> or unset), a rule that stores values in Mongo has a collection to write to (the datasource's <code>collection</code> or <code>env_as_collection</code>, or the rule's <code>destination_template</code>), and two rules on one ConfigMap, Helm, Linux server or Git datasource may not write the same place. <a href="../rule-options/">Rule options</a> has the table.</li>
 </ol>
 <p>A rule on a field applies when the config <strong>sets</strong> the field, or when the field is required: at least one platform, datasource and rule, a rule's <code>repositories</code>, a datasource's <code>hosts</code>. A field you leave out is its default, and is not held to a rule. Every broken rule is listed at once, each with the path of the field:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>the config breaks 2 rules its protos declare:
@@ -3278,9 +3279,8 @@
 </span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>    endpoint:        &quot;mongodb://mongo:27017&quot;
 </span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>    database:        &quot;vartrack&quot;
 </span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>    collection:      &quot;variables&quot;
-</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>    update_strategy: &quot;STRATEGY_DOCUMENT&quot;       // the default; or &quot;STRATEGY_KEY_VALUE&quot;, &quot;STRATEGY_FILE&quot;: see the MongoDB sink
-</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>  }
-</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>}]
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>  }
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>}]
 </span></code></pre></div>
 <h3 id="redis">Redis<a class="headerlink" href="#redis" title="Permanent link">&para;</a></h3>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>datasources: [{
@@ -3313,70 +3313,72 @@
 <hr />
 <h2 id="rules"><code>rules</code><a class="headerlink" href="#rules" title="Permanent link">&para;</a></h2>
 <p>Rules map a platform + file combination to a datasource and define how data is written. They are the first of the <a href="../schema-registry/#how-a-rule-is-built">layers a rule is built from</a>: a tenant's <code>bundle.json</code> and a repository's <code>vartrack.json</code> can change some of their settings, and <code>force</code> pins the ones they may not.</p>
-<p>A rule is identified by its <code>platform</code> and <code>datasource</code>. Each pair has at most one rule, and varTrack refuses to start when two share it; to write a second destination in the same database, declare a tagged datasource for it and give it its own rule. Rules on <strong>different</strong> platforms may write to the same datasource: a webhook is then told apart by the event header of the platform that sent it (<code>X-Gitea-Event</code>, <code>X-GitHub-Event</code>), and <code>vt sync</code> and <code>vt validate</code> need <code>--platform</code> to say which rule they mean.</p>
+<p>A datasource is a server, and a rule says what is stored there, where, and in what shape. A rule is identified by its <code>platform</code> and its <code>name</code>; the name is the rule's <code>datasource</code> unless the rule sets <code>name</code>, so a config with one rule for each datasource needs no names. varTrack refuses to start when two rules share a platform and a name. Several rules may write to one datasource when each has a name: two rules on one MongoDB, one storing a document for each key and the other a document for each file, each in a collection of its own. Webhook URLs, the web UI, events and <code>vt</code> name the rule (<code>/v1/webhooks/mongo-kv</code>); a tenant's <code>destinations</code>, the sync limits and a sink's connection settings are per datasource, the server. Rules on <strong>different</strong> platforms may share a name: a webhook is then told apart by the event header of the platform that sent it (<code>X-Gitea-Event</code>, <code>X-GitHub-Event</code>), and <code>vt sync</code> and <code>vt validate</code> need <code>--platform</code> to say which rule they mean.</p>
 <p>Two platforms of the <strong>same type</strong> (say two GitHub hosts) send the same headers, so the webhook secret tells them apart: the gateway checks the signature of the delivery against each candidate platform's <code>secret</code> and uses the one that signed it. Give each of them its own <code>secret</code>. A delivery signed by none of them is refused (<code>401</code>); when two share a secret, or none has one, or signatures are not checked (a non-production gateway), the webhook is refused as ambiguous (<code>400</code>).</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>rules: [{
 </span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>  platform:             &quot;github&quot;              // matches platform name (or &quot;github-{tag}&quot;)
 </span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>  datasource:           &quot;mongo&quot;               // matches datasource name (or &quot;mongo-{tag}&quot;)
-</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>  repositories:         [&quot;my-org/*&quot;]          // glob patterns — which repos trigger this
-</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>
-</span><span id="__span-8-6"><a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>  // Where data lands
-</span><span id="__span-8-7"><a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>  destination_template: &quot;{env}-config&quot;
-</span><span id="__span-8-8"><a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a>
-</span><span id="__span-8-9"><a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a>  // Source (pick one)
-</span><span id="__span-8-10"><a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a>  file_name:     &quot;configs/app.yaml&quot;           // single file tracked in all repos
-</span><span id="__span-8-11"><a id="__codelineno-8-11" name="__codelineno-8-11" href="#__codelineno-8-11"></a>  // file_path_map: { production: &quot;configs/prod.yaml&quot;, staging: &quot;configs/staging.yaml&quot; }
-</span><span id="__span-8-12"><a id="__codelineno-8-12" name="__codelineno-8-12" href="#__codelineno-8-12"></a>
-</span><span id="__span-8-13"><a id="__codelineno-8-13" name="__codelineno-8-13" href="#__codelineno-8-13"></a>  // Repository filtering
-</span><span id="__span-8-14"><a id="__codelineno-8-14" name="__codelineno-8-14" href="#__codelineno-8-14"></a>  exclude_repositories: [&quot;my-org/legacy-.*&quot;] // negative glob patterns
-</span><span id="__span-8-15"><a id="__codelineno-8-15" name="__codelineno-8-15" href="#__codelineno-8-15"></a>  // overrides: [{match_repositories: [&quot;other-org/*&quot;], enable: true}]
-</span><span id="__span-8-16"><a id="__codelineno-8-16" name="__codelineno-8-16" href="#__codelineno-8-16"></a>
-</span><span id="__span-8-17"><a id="__codelineno-8-17" name="__codelineno-8-17" href="#__codelineno-8-17"></a>  // Root key extraction (optional)
-</span><span id="__span-8-18"><a id="__codelineno-8-18" name="__codelineno-8-18" href="#__codelineno-8-18"></a>  root_key: &quot;vartrack&quot;                        // extract subtree before flattening
-</span><span id="__span-8-19"><a id="__codelineno-8-19" name="__codelineno-8-19" href="#__codelineno-8-19"></a>                                              // set to &quot;&quot; to process the whole file
-</span><span id="__span-8-20"><a id="__codelineno-8-20" name="__codelineno-8-20" href="#__codelineno-8-20"></a>
-</span><span id="__span-8-21"><a id="__codelineno-8-21" name="__codelineno-8-21" href="#__codelineno-8-21"></a>  // Key renames (optional): NEW_NAME ← the flat key in the file
-</span><span id="__span-8-22"><a id="__codelineno-8-22" name="__codelineno-8-22" href="#__codelineno-8-22"></a>  variables_map: {
-</span><span id="__span-8-23"><a id="__codelineno-8-23" name="__codelineno-8-23" href="#__codelineno-8-23"></a>    DB_HOST: &quot;database.host&quot;                  // writes database.host&#39;s value as DB_HOST
-</span><span id="__span-8-24"><a id="__codelineno-8-24" name="__codelineno-8-24" href="#__codelineno-8-24"></a>  }
-</span><span id="__span-8-25"><a id="__codelineno-8-25" name="__codelineno-8-25" href="#__codelineno-8-25"></a>
-</span><span id="__span-8-26"><a id="__codelineno-8-26" name="__codelineno-8-26" href="#__codelineno-8-26"></a>  // Environment resolution
-</span><span id="__span-8-27"><a id="__codelineno-8-27" name="__codelineno-8-27" href="#__codelineno-8-27"></a>  branch_map: {
-</span><span id="__span-8-28"><a id="__codelineno-8-28" name="__codelineno-8-28" href="#__codelineno-8-28"></a>    main:    &quot;production&quot;
-</span><span id="__span-8-29"><a id="__codelineno-8-29" name="__codelineno-8-29" href="#__codelineno-8-29"></a>    develop: &quot;staging&quot;
-</span><span id="__span-8-30"><a id="__codelineno-8-30" name="__codelineno-8-30" href="#__codelineno-8-30"></a>  }
-</span><span id="__span-8-31"><a id="__codelineno-8-31" name="__codelineno-8-31" href="#__codelineno-8-31"></a>  pr_as_env:     false
-</span><span id="__span-8-32"><a id="__codelineno-8-32" name="__codelineno-8-32" href="#__codelineno-8-32"></a>  branch_as_env: false
-</span><span id="__span-8-33"><a id="__codelineno-8-33" name="__codelineno-8-33" href="#__codelineno-8-33"></a>  tag_as_env:    false
-</span><span id="__span-8-34"><a id="__codelineno-8-34" name="__codelineno-8-34" href="#__codelineno-8-34"></a>
-</span><span id="__span-8-35"><a id="__codelineno-8-35" name="__codelineno-8-35" href="#__codelineno-8-35"></a>  // Sync behavior
-</span><span id="__span-8-36"><a id="__codelineno-8-36" name="__codelineno-8-36" href="#__codelineno-8-36"></a>  sync_mode:     &quot;AUTO&quot;                       // AUTO, GIT_UPSERT_ALL, GIT_SMART_REPAIR
-</span><span id="__span-8-37"><a id="__codelineno-8-37" name="__codelineno-8-37" href="#__codelineno-8-37"></a>                                              // (SYNC_MODE_AUTO etc. work too)
-</span><span id="__span-8-38"><a id="__codelineno-8-38" name="__codelineno-8-38" href="#__codelineno-8-38"></a>  apply_commit:  &quot;NEWEST&quot;                     // NEWEST: a push applies the branch&#39;s newest commit; PUSHED: the one it names
-</span><span id="__span-8-39"><a id="__codelineno-8-39" name="__codelineno-8-39" href="#__codelineno-8-39"></a>  prune: {
-</span><span id="__span-8-40"><a id="__codelineno-8-40" name="__codelineno-8-40" href="#__codelineno-8-40"></a>    enabled:    false                         // delete keys no longer in Git
-</span><span id="__span-8-41"><a id="__codelineno-8-41" name="__codelineno-8-41" href="#__codelineno-8-41"></a>    protection: [&quot;SYSTEM_*&quot;, &quot;_vt_*&quot;]         // glob patterns for keys that must never be deleted
-</span><span id="__span-8-42"><a id="__codelineno-8-42" name="__codelineno-8-42" href="#__codelineno-8-42"></a>  }
-</span><span id="__span-8-43"><a id="__codelineno-8-43" name="__codelineno-8-43" href="#__codelineno-8-43"></a>
-</span><span id="__span-8-44"><a id="__codelineno-8-44" name="__codelineno-8-44" href="#__codelineno-8-44"></a>  // Validation
-</span><span id="__span-8-45"><a id="__codelineno-8-45" name="__codelineno-8-45" href="#__codelineno-8-45"></a>  strict_validation: false                    // true: a file the CUE schema rejects, or no schema checks, fails the sync
-</span><span id="__span-8-46"><a id="__codelineno-8-46" name="__codelineno-8-46" href="#__codelineno-8-46"></a>                                              // (default: the failure is logged and the file is synced)
-</span><span id="__span-8-47"><a id="__codelineno-8-47" name="__codelineno-8-47" href="#__codelineno-8-47"></a>  schema_map: [                               // which schema checks which path; the first match wins
-</span><span id="__span-8-48"><a id="__codelineno-8-48" name="__codelineno-8-48" href="#__codelineno-8-48"></a>    {match: &quot;services/api/**/*.yaml&quot;, schema: &quot;api/settings.cue&quot;},
-</span><span id="__span-8-49"><a id="__codelineno-8-49" name="__codelineno-8-49" href="#__codelineno-8-49"></a>    {match: &quot;legacy/**&quot;,              schema: &quot;none&quot;},        // on purpose not checked
-</span><span id="__span-8-50"><a id="__codelineno-8-50" name="__codelineno-8-50" href="#__codelineno-8-50"></a>  ]
-</span><span id="__span-8-51"><a id="__codelineno-8-51" name="__codelineno-8-51" href="#__codelineno-8-51"></a>  schema_from_file: false                     // true: a file&#39;s top-level $schema may name its schema (never over schema_map)
-</span><span id="__span-8-52"><a id="__codelineno-8-52" name="__codelineno-8-52" href="#__codelineno-8-52"></a>
-</span><span id="__span-8-53"><a id="__codelineno-8-53" name="__codelineno-8-53" href="#__codelineno-8-53"></a>  // Drift detection
-</span><span id="__span-8-54"><a id="__codelineno-8-54" name="__codelineno-8-54" href="#__codelineno-8-54"></a>  self_heal:     true                         // auto-repair on drift
-</span><span id="__span-8-55"><a id="__codelineno-8-55" name="__codelineno-8-55" href="#__codelineno-8-55"></a>  drift_ignore:  [&quot;feature_flags.*&quot;]          // keys the application changes itself: shown, never drift
-</span><span id="__span-8-56"><a id="__codelineno-8-56" name="__codelineno-8-56" href="#__codelineno-8-56"></a>
-</span><span id="__span-8-57"><a id="__codelineno-8-57" name="__codelineno-8-57" href="#__codelineno-8-57"></a>  // Pausing
-</span><span id="__span-8-58"><a id="__codelineno-8-58" name="__codelineno-8-58" href="#__codelineno-8-58"></a>  suspend:       false                        // true: pushes and self-heal skip the rule
-</span><span id="__span-8-59"><a id="__codelineno-8-59" name="__codelineno-8-59" href="#__codelineno-8-59"></a>
-</span><span id="__span-8-60"><a id="__codelineno-8-60" name="__codelineno-8-60" href="#__codelineno-8-60"></a>  // Keys no tenant bundle.json or repo vartrack.json can change: applied last
-</span><span id="__span-8-61"><a id="__codelineno-8-61" name="__codelineno-8-61" href="#__codelineno-8-61"></a>  force: {prune: {enabled: false}}
-</span><span id="__span-8-62"><a id="__codelineno-8-62" name="__codelineno-8-62" href="#__codelineno-8-62"></a>}]
+</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>  name:                 &quot;mongo-kv&quot;            // optional: the rule&#39;s name, its datasource when unset
+</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>  repositories:         [&quot;my-org/*&quot;]          // glob patterns — which repos trigger this
+</span><span id="__span-8-6"><a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>
+</span><span id="__span-8-7"><a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>  // Where data lands, and in what shape
+</span><span id="__span-8-8"><a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a>  destination_template: &quot;{env}-config&quot;
+</span><span id="__span-8-9"><a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a>  update_strategy:      &quot;STRATEGY_KEY_VALUE&quot;  // a document for each key; what a sink takes: Rule options
+</span><span id="__span-8-10"><a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a>
+</span><span id="__span-8-11"><a id="__codelineno-8-11" name="__codelineno-8-11" href="#__codelineno-8-11"></a>  // Source (pick one)
+</span><span id="__span-8-12"><a id="__codelineno-8-12" name="__codelineno-8-12" href="#__codelineno-8-12"></a>  file_name:     &quot;configs/app.yaml&quot;           // single file tracked in all repos
+</span><span id="__span-8-13"><a id="__codelineno-8-13" name="__codelineno-8-13" href="#__codelineno-8-13"></a>  // file_path_map: { production: &quot;configs/prod.yaml&quot;, staging: &quot;configs/staging.yaml&quot; }
+</span><span id="__span-8-14"><a id="__codelineno-8-14" name="__codelineno-8-14" href="#__codelineno-8-14"></a>
+</span><span id="__span-8-15"><a id="__codelineno-8-15" name="__codelineno-8-15" href="#__codelineno-8-15"></a>  // Repository filtering
+</span><span id="__span-8-16"><a id="__codelineno-8-16" name="__codelineno-8-16" href="#__codelineno-8-16"></a>  exclude_repositories: [&quot;my-org/legacy-.*&quot;] // negative glob patterns
+</span><span id="__span-8-17"><a id="__codelineno-8-17" name="__codelineno-8-17" href="#__codelineno-8-17"></a>  // overrides: [{match_repositories: [&quot;other-org/*&quot;], enable: true}]
+</span><span id="__span-8-18"><a id="__codelineno-8-18" name="__codelineno-8-18" href="#__codelineno-8-18"></a>
+</span><span id="__span-8-19"><a id="__codelineno-8-19" name="__codelineno-8-19" href="#__codelineno-8-19"></a>  // Root key extraction (optional)
+</span><span id="__span-8-20"><a id="__codelineno-8-20" name="__codelineno-8-20" href="#__codelineno-8-20"></a>  root_key: &quot;vartrack&quot;                        // extract subtree before flattening
+</span><span id="__span-8-21"><a id="__codelineno-8-21" name="__codelineno-8-21" href="#__codelineno-8-21"></a>                                              // set to &quot;&quot; to process the whole file
+</span><span id="__span-8-22"><a id="__codelineno-8-22" name="__codelineno-8-22" href="#__codelineno-8-22"></a>
+</span><span id="__span-8-23"><a id="__codelineno-8-23" name="__codelineno-8-23" href="#__codelineno-8-23"></a>  // Key renames (optional): NEW_NAME ← the flat key in the file
+</span><span id="__span-8-24"><a id="__codelineno-8-24" name="__codelineno-8-24" href="#__codelineno-8-24"></a>  variables_map: {
+</span><span id="__span-8-25"><a id="__codelineno-8-25" name="__codelineno-8-25" href="#__codelineno-8-25"></a>    DB_HOST: &quot;database.host&quot;                  // writes database.host&#39;s value as DB_HOST
+</span><span id="__span-8-26"><a id="__codelineno-8-26" name="__codelineno-8-26" href="#__codelineno-8-26"></a>  }
+</span><span id="__span-8-27"><a id="__codelineno-8-27" name="__codelineno-8-27" href="#__codelineno-8-27"></a>
+</span><span id="__span-8-28"><a id="__codelineno-8-28" name="__codelineno-8-28" href="#__codelineno-8-28"></a>  // Environment resolution
+</span><span id="__span-8-29"><a id="__codelineno-8-29" name="__codelineno-8-29" href="#__codelineno-8-29"></a>  branch_map: {
+</span><span id="__span-8-30"><a id="__codelineno-8-30" name="__codelineno-8-30" href="#__codelineno-8-30"></a>    main:    &quot;production&quot;
+</span><span id="__span-8-31"><a id="__codelineno-8-31" name="__codelineno-8-31" href="#__codelineno-8-31"></a>    develop: &quot;staging&quot;
+</span><span id="__span-8-32"><a id="__codelineno-8-32" name="__codelineno-8-32" href="#__codelineno-8-32"></a>  }
+</span><span id="__span-8-33"><a id="__codelineno-8-33" name="__codelineno-8-33" href="#__codelineno-8-33"></a>  pr_as_env:     false
+</span><span id="__span-8-34"><a id="__codelineno-8-34" name="__codelineno-8-34" href="#__codelineno-8-34"></a>  branch_as_env: false
+</span><span id="__span-8-35"><a id="__codelineno-8-35" name="__codelineno-8-35" href="#__codelineno-8-35"></a>  tag_as_env:    false
+</span><span id="__span-8-36"><a id="__codelineno-8-36" name="__codelineno-8-36" href="#__codelineno-8-36"></a>
+</span><span id="__span-8-37"><a id="__codelineno-8-37" name="__codelineno-8-37" href="#__codelineno-8-37"></a>  // Sync behavior
+</span><span id="__span-8-38"><a id="__codelineno-8-38" name="__codelineno-8-38" href="#__codelineno-8-38"></a>  sync_mode:     &quot;AUTO&quot;                       // AUTO, GIT_UPSERT_ALL, GIT_SMART_REPAIR
+</span><span id="__span-8-39"><a id="__codelineno-8-39" name="__codelineno-8-39" href="#__codelineno-8-39"></a>                                              // (SYNC_MODE_AUTO etc. work too)
+</span><span id="__span-8-40"><a id="__codelineno-8-40" name="__codelineno-8-40" href="#__codelineno-8-40"></a>  apply_commit:  &quot;NEWEST&quot;                     // NEWEST: a push applies the branch&#39;s newest commit; PUSHED: the one it names
+</span><span id="__span-8-41"><a id="__codelineno-8-41" name="__codelineno-8-41" href="#__codelineno-8-41"></a>  prune: {
+</span><span id="__span-8-42"><a id="__codelineno-8-42" name="__codelineno-8-42" href="#__codelineno-8-42"></a>    enabled:    false                         // delete keys no longer in Git
+</span><span id="__span-8-43"><a id="__codelineno-8-43" name="__codelineno-8-43" href="#__codelineno-8-43"></a>    protection: [&quot;SYSTEM_*&quot;, &quot;_vt_*&quot;]         // glob patterns for keys that must never be deleted
+</span><span id="__span-8-44"><a id="__codelineno-8-44" name="__codelineno-8-44" href="#__codelineno-8-44"></a>  }
+</span><span id="__span-8-45"><a id="__codelineno-8-45" name="__codelineno-8-45" href="#__codelineno-8-45"></a>
+</span><span id="__span-8-46"><a id="__codelineno-8-46" name="__codelineno-8-46" href="#__codelineno-8-46"></a>  // Validation
+</span><span id="__span-8-47"><a id="__codelineno-8-47" name="__codelineno-8-47" href="#__codelineno-8-47"></a>  strict_validation: false                    // true: a file the CUE schema rejects, or no schema checks, fails the sync
+</span><span id="__span-8-48"><a id="__codelineno-8-48" name="__codelineno-8-48" href="#__codelineno-8-48"></a>                                              // (default: the failure is logged and the file is synced)
+</span><span id="__span-8-49"><a id="__codelineno-8-49" name="__codelineno-8-49" href="#__codelineno-8-49"></a>  schema_map: [                               // which schema checks which path; the first match wins
+</span><span id="__span-8-50"><a id="__codelineno-8-50" name="__codelineno-8-50" href="#__codelineno-8-50"></a>    {match: &quot;services/api/**/*.yaml&quot;, schema: &quot;api/settings.cue&quot;},
+</span><span id="__span-8-51"><a id="__codelineno-8-51" name="__codelineno-8-51" href="#__codelineno-8-51"></a>    {match: &quot;legacy/**&quot;,              schema: &quot;none&quot;},        // on purpose not checked
+</span><span id="__span-8-52"><a id="__codelineno-8-52" name="__codelineno-8-52" href="#__codelineno-8-52"></a>  ]
+</span><span id="__span-8-53"><a id="__codelineno-8-53" name="__codelineno-8-53" href="#__codelineno-8-53"></a>  schema_from_file: false                     // true: a file&#39;s top-level $schema may name its schema (never over schema_map)
+</span><span id="__span-8-54"><a id="__codelineno-8-54" name="__codelineno-8-54" href="#__codelineno-8-54"></a>
+</span><span id="__span-8-55"><a id="__codelineno-8-55" name="__codelineno-8-55" href="#__codelineno-8-55"></a>  // Drift detection
+</span><span id="__span-8-56"><a id="__codelineno-8-56" name="__codelineno-8-56" href="#__codelineno-8-56"></a>  self_heal:     true                         // auto-repair on drift
+</span><span id="__span-8-57"><a id="__codelineno-8-57" name="__codelineno-8-57" href="#__codelineno-8-57"></a>  drift_ignore:  [&quot;feature_flags.*&quot;]          // keys the application changes itself: shown, never drift
+</span><span id="__span-8-58"><a id="__codelineno-8-58" name="__codelineno-8-58" href="#__codelineno-8-58"></a>
+</span><span id="__span-8-59"><a id="__codelineno-8-59" name="__codelineno-8-59" href="#__codelineno-8-59"></a>  // Pausing
+</span><span id="__span-8-60"><a id="__codelineno-8-60" name="__codelineno-8-60" href="#__codelineno-8-60"></a>  suspend:       false                        // true: pushes and self-heal skip the rule
+</span><span id="__span-8-61"><a id="__codelineno-8-61" name="__codelineno-8-61" href="#__codelineno-8-61"></a>
+</span><span id="__span-8-62"><a id="__codelineno-8-62" name="__codelineno-8-62" href="#__codelineno-8-62"></a>  // Keys no tenant bundle.json or repo vartrack.json can change: applied last
+</span><span id="__span-8-63"><a id="__codelineno-8-63" name="__codelineno-8-63" href="#__codelineno-8-63"></a>  force: {prune: {enabled: false}}
+</span><span id="__span-8-64"><a id="__codelineno-8-64" name="__codelineno-8-64" href="#__codelineno-8-64"></a>}]
 </span></code></pre></div>
 <p><code>repositories</code>, <code>exclude_repositories</code>, <code>overrides</code>, <code>self_heal</code> and <code>secret_manager</code> are set here only, as are the datasources' connection settings: a tenant's <code>bundle.json</code> cannot change them. <code>force</code> holds the other keys this rule pins.</p>
 <p><strong><code>suspend</code></strong> pauses the rule without removing it, for an incident or a migration. A push and the watcher's self-heal skip a suspended rule, and the drift check does not compare it. A sync started by hand, from the web UI or <code>vt</code>, still runs, so an incident or a migration does not block a deliberate sync. The web UI shows the rule as suspended.</p>

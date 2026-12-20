@@ -2732,6 +2732,7 @@
 </tr>
 </tbody>
 </table>
+<p>Two rules may write to one cluster, each its own ConfigMaps. The config does not load when two rules on one ConfigMap datasource have the same <code>destination_template</code>: they would overwrite each other on every sync.</p>
 <p>Config keys are stored as ConfigMap data entries. By default (<code>key_format: "flat"</code>) a nested key is joined with <code>_</code>;
 <code>key_format: "dot"</code> keeps the dots:</p>
 <div class="language-yaml highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nt">apiVersion</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">v1</span>

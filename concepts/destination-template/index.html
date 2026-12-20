@@ -2897,6 +2897,7 @@
 </tr>
 </tbody>
 </table>
+<p>A datasource is a server, and the template is how a rule says where on it. When two rules write to one datasource, give each its own template: for a ConfigMap, Helm, Linux server or Git datasource the config does not load when two rules have the same one, and for the others two rules in one place are kept apart only when they store different keys.</p>
 <hr />
 <h2 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">&para;</a></h2>
 <h3 id="one-template-three-environments">One template, three environments<a class="headerlink" href="#one-template-three-environments" title="Permanent link">&para;</a></h3>

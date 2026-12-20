@@ -2566,6 +2566,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#several-rules-on-one-datasource" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Several rules on one datasource
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#destination-template" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2675,6 +2686,15 @@
 </span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>]
 </span></code></pre></div>
 <p>The resolved datasource name is <code>mongo-{tag}</code> when a tag is set, or <code>mongo</code> when the tag is empty.</p>
+<hr />
+<h2 id="several-rules-on-one-datasource">Several rules on one datasource<a class="headerlink" href="#several-rules-on-one-datasource" title="Permanent link">&para;</a></h2>
+<p>A datasource is a server, not a place or a shape. Tag a second instance when it is a second server; when it is the same server holding something else, add a rule with its own <code>name</code>:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>rules: [
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>  { platform: &quot;github&quot;, datasource: &quot;mongo&quot;, name: &quot;mongo-kv&quot;,   update_strategy: &quot;STRATEGY_KEY_VALUE&quot;, destination_template: &quot;settings_{env}&quot;, ... },
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>  { platform: &quot;github&quot;, datasource: &quot;mongo&quot;, name: &quot;mongo-docs&quot;, update_strategy: &quot;STRATEGY_DOCUMENT&quot;,  destination_template: &quot;documents&quot;, ... },
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>]
+</span></code></pre></div>
+<p>The rule's <code>update_strategy</code> and <code>data_structure</code> say how it stores; the sink says which it can hold, and the config does not load with one it cannot (<a href="../configuration/rule-options/#update_strategy">rule options</a>). The webhook URL, the web UI, <code>vt</code> and the events name the rule; sync limits, tenant destinations and connection settings stay with the datasource.</p>
 <hr />
 <h2 id="destination-template">Destination template<a class="headerlink" href="#destination-template" title="Permanent link">&para;</a></h2>
 <p>Every sink supports <code>destination_template</code> to control where data lands using <code>{env}</code> and <code>{tenant}</code> placeholders. See the <a href="../concepts/destination-template/">Destination Template</a> page for the full reference.</p>
