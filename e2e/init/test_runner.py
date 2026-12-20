@@ -202,7 +202,7 @@ class GiteaClient:
 
     def push_bundle(self, rules: list[dict]) -> str:
         """Put *rules* in the tenant's schema repository as bundle.json; returns the commit they are at."""
-        content = json.dumps(rules, indent=2).encode()
+        content = json.dumps([_as_bundle_rule(r) for r in rules], indent=2).encode()
         return self.push_file(SCHEMA_REPO, "bundle.json", content, "Update bundle.json for test suite")
 
     def push_schema_file(self, filepath: str, content: bytes, message: str) -> str:
@@ -354,9 +354,9 @@ def verify_mongo(rule: dict, result: SuiteResult) -> None:
 def verify_mongo_per_file(rule: dict, result: SuiteResult) -> None:
     """A Mongo datasource on STRATEGY_DOCUMENT or STRATEGY_FILE: one document per
     synced file, the file under "data" - and no document per key, which is what
-    STRATEGY_KEY_VALUE writes. (A datasource's update_strategy is set in
-    config.cue only: a rule asking for another one is ignored, so these suites
-    name datasources of their own.)"""
+    STRATEGY_KEY_VALUE writes. (A rule's update_strategy is set in
+    config.cue only: a tenant's bundle.json asking for another one is ignored, so these suites
+    name rules of their own.)"""
     if not HAS_MONGO:
         result.add_check("pymongo available", False, "not installed")
         return
@@ -3172,12 +3172,28 @@ def suite_28_git_sink(orchestrator, gitea, gitea_url, git_rules):
 
 
 def load_settings(settings_dir: str) -> dict[str, list[dict]]:
+    """The settings files, each a bundle.json's rules. The suites call a rule by its name (the webhook URL, the ledger
+    and every event carry it), so a rule's name is read as its "datasource": _as_bundle_rule puts the two back when the
+    rules are pushed as a tenant's bundle.json."""
     p = Path(settings_dir)
     result = {}
     for f in sorted(p.glob("*.json")):
         with open(f) as fh:
-            result[f.name] = json.load(fh)
+            rules = json.load(fh)
+        for rule in rules:
+            if rule.get("name"):
+                rule["_server"], rule["datasource"] = rule["datasource"], rule.pop("name")
+        result[f.name] = rules
     return result
+
+
+def _as_bundle_rule(rule: dict) -> dict:
+    """*rule* as bundle.json holds it: the datasource it writes to, and its name when it has one of its own."""
+    if "_server" not in rule:
+        return rule
+    out = {k: v for k, v in rule.items() if k != "_server"}
+    out["datasource"], out["name"] = rule["_server"], rule["datasource"]
+    return out
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -3739,7 +3755,7 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
                               json={"name": f"e2e-schema-{uuid.uuid4().hex[:6]}", "scopes": ["all"]}).json()["sha1"]
         resp = requests.post(f"{os.environ.get('GATEWAY_URL', 'http://gateway:5657')}/v1/cli/sync", timeout=30,
                              headers={"Authorization": f"Bearer {token}", "X-Git-Platform": "gitea"},
-                             json={"datasource": "sql-pg", "env": SCHEMA_ENV, "file_path": SCHEMA_FILES["sql-pg"],
+                             json={"rule": "sql-pg", "env": SCHEMA_ENV, "file_path": SCHEMA_FILES["sql-pg"],
                                    "content": PG_PHONE, "tenant_id": DEMO_TENANT})
         result.add_check("vt sync of a local file: accepted as a task", resp.status_code == 202,
                          f"{resp.status_code} {resp.text[:160]}")
@@ -4285,6 +4301,133 @@ def suite_33_sql_config_values(orchestrator, gitea, gitea_url, key_rules, file_r
     return result
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Suite 34 — two rules on one datasource
+# ─────────────────────────────────────────────────────────────────────────────
+
+SHARED_BRANCH = "e2e-shared"            # the branch of both rules (config.cue): the environment "live"
+SHARED_PATH = "e2e-shared/settings.yaml"
+SHARED_KV, SHARED_DOC = "mongo-shared-kv", "mongo-shared-doc"      # the two rules; their datasource is "mongo"
+SHARED_COLLECTIONS = {SHARED_KV: "shared_kv", SHARED_DOC: "shared_docs"}
+SHARED_V1 = "app:\n  name: checkout\n  replicas: 3\ndatabase:\n  host: db.internal\n  port: 5432\n"
+SHARED_V2 = "app:\n  name: checkout\n  replicas: 3\ndatabase:\n  host: db.internal\n"          # database.port left
+
+
+def suite_34_two_rules_one_datasource(orchestrator, gitea, gitea_url, rules):
+    """A datasource is a server and a rule says what is stored there: two rules on the one MongoDB read the one file, and
+    each writes its own shape to its own collection, stamped with its own name. A key that leaves Git is pruned by the
+    rule that synced, and the other rule's collection waits for its own sync."""
+    result = SuiteResult(34, "Two rules on one datasource: each writes its own shape to its own place",
+                         "19_two_rules_one_datasource.json", rules[0]["datasource"])
+    banner("Suite 34: two rules on one datasource")
+    if not HAS_MONGO:
+        result.add_check("pymongo is available", False, "not installed")
+        result.finish("fail")
+        return result
+    tenant = rules[0].get("tenant_id", DEMO_TENANT)
+    uri, database = rules[0].get("mongo_uri", "mongodb://mongo:27017"), rules[0].get("database", "vartrack")
+
+    def stored(rule: str) -> list[dict]:
+        client = MongoClient(uri, serverSelectionTimeoutMS=5000)
+        try:
+            return list(client[database][SHARED_COLLECTIONS[rule]].find({}, {"_id": 0}))
+        finally:
+            client.close()
+
+    def keys_held() -> dict[str, str]:
+        return {d["key"]: str(d["value"]) for d in stored(SHARED_KV)}
+
+    def sync(rule: str, sha: str, label: str) -> TaskOutcome | None:
+        task_id = trigger_push(orchestrator, rule, SHARED_BRANCH, sha, gitea_url, [SHARED_PATH])
+        result.add_check(f"{label}: push accepted", task_id is not None, str(task_id))
+        if not task_id:
+            return None
+        result.task_id = task_id
+        outcome = wait_for_task(orchestrator, task_id)
+        check_synced(result, outcome, f"{label}: ")
+        return outcome
+
+    try:
+        client = MongoClient(uri, serverSelectionTimeoutMS=5000)
+        for collection in SHARED_COLLECTIONS.values():
+            client[database].drop_collection(collection)
+        client.close()
+        gitea.delete_branch(CONFIG_REPO, SHARED_BRANCH)
+        gitea.ensure_branch(CONFIG_REPO, SHARED_BRANCH)
+        r = _broker()
+        try:
+            for rule in SHARED_COLLECTIONS:
+                forget_applied(r, rule)
+                _forget_let_go_target(rule, "live", tenant)
+        finally:
+            r.close()
+        result.schema_commit = gitea.push_bundle(rules)
+        warmed = warm_schema(orchestrator, tenant)
+        result.add_check("Schema registry warmed at the pushed commit",
+                         warmed["schema_commit"] == result.schema_commit and warmed["rules_loaded"] > 0,
+                         f"rules={warmed['rules_loaded']} holds={warmed['schema_commit'][:12] or '(none)'} "
+                         f"pushed={result.schema_commit[:12]}")
+
+        # ── The one commit, synced by each rule ──
+        first = gitea.push_file_on(CONFIG_REPO, SHARED_PATH, SHARED_V1.encode(), "e2e: shared, first", SHARED_BRANCH)
+        sync(SHARED_KV, first, "key-value rule, first")
+        result.add_check("key-value rule, first: one document for each key, in its collection",
+                         keys_held() == {"app.name": "checkout", "app.replicas": "3",
+                                         "database.host": "db.internal", "database.port": "5432"}, str(keys_held()))
+        result.add_check("key-value rule, first: the other rule has written nothing yet", stored(SHARED_DOC) == [],
+                         str(stored(SHARED_DOC))[:200])
+        sync(SHARED_DOC, first, "document rule, first")
+        docs = stored(SHARED_DOC)
+        result.add_check("document rule, first: one document for the file, nested, in its collection",
+                         len(docs) == 1 and docs[0].get("data") == {"app": {"name": "checkout", "replicas": 3},
+                                                                    "database": {"host": "db.internal", "port": 5432}},
+                         str(docs)[:300])
+
+        # ── Each document says which rule wrote it, not which server it went to ──
+        kv_names = {d.get("_vt_datasource") for d in stored(SHARED_KV)}
+        doc_names = {d.get("_vt_datasource") for d in docs}
+        result.add_check("each document is stamped with the name of the rule that wrote it",
+                         kv_names == {SHARED_KV} and doc_names == {SHARED_DOC}, f"{kv_names} {doc_names}")
+        result.add_check("both stamp the same tenant and environment",
+                         {(d.get("_vt_tenant"), d.get("_vt_env")) for d in (*stored(SHARED_KV), *docs)}
+                         == {(tenant, "live")}, "")
+
+        # ── A key leaves Git: the rule that syncs prunes, the other waits for its own sync ──
+        second = gitea.push_file_on(CONFIG_REPO, SHARED_PATH, SHARED_V2.encode(), "e2e: shared, a key leaves",
+                                    SHARED_BRANCH)
+        sync(SHARED_KV, second, "key-value rule, a key leaves")
+        result.add_check("key-value rule, a key leaves: its document is gone and the others stay",
+                         "database.port" not in keys_held() and len(keys_held()) == 3, str(keys_held()))
+        left = stored(SHARED_DOC)
+        result.add_check("key-value rule, a key leaves: the document rule's collection is as it was",
+                         len(left) == 1 and left[0]["data"]["database"].get("port") == 5432, str(left)[:300])
+        sync(SHARED_DOC, second, "document rule, a key leaves")
+        left = stored(SHARED_DOC)
+        result.add_check("document rule, a key leaves: its document holds the new file, and there is still one",
+                         len(left) == 1 and "port" not in left[0]["data"]["database"], str(left)[:300])
+        result.add_check("document rule, a key leaves: the key-value rule's documents are untouched",
+                         len(keys_held()) == 3, str(keys_held()))
+
+        result.finish("pass" if all(c["passed"] for c in result.checks) else "fail")
+    except Exception as exc:
+        result.error = traceback.format_exc()
+        err(f"Suite 34 raised exception: {exc}")
+        result.finish("fail")
+    finally:
+        try:
+            gitea.delete_branch(CONFIG_REPO, SHARED_BRANCH)
+            gitea.push_bundle([])
+            warm_schema(orchestrator, tenant)
+        except Exception:
+            pass
+        # Held, as suites 30 to 33 leave it: the browser tests push commits a poll pass would sync behind their backs.
+        hold_git_poll()
+
+    colour_code = colour.GREEN if result.status == "pass" else colour.RED
+    print(f"\n  {colour_code}→ Suite 34 {result.status.upper()} ({result.duration_ms:.0f} ms){colour.NC}")
+    return result
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="VarTrack E2E test runner")
     parser.add_argument("--settings-dir", default="/e2e/schemas/settings")
@@ -4307,7 +4450,7 @@ def main() -> None:
     gitea = GiteaClient(args.gitea, args.gitea_user, args.gitea_pass)
 
     hold_git_poll()          # until suite 30
-    banner("VarTrack E2E Test Runner — 33 Suites / 12 Sinks + CUE + Vault")
+    banner("VarTrack E2E Test Runner — 34 Suites / 12 Sinks + CUE + Vault")
     run_started = datetime.now(timezone.utc).isoformat()
     global_t0 = time.monotonic()
 
@@ -4316,6 +4459,7 @@ def main() -> None:
 
     s = settings
     mongo_doc   = s.get("01_mongo_document.json",  [{}])
+    shared_rules = s.get("19_two_rules_one_datasource.json", [{}, {}])
     mongo_file  = s.get("02_mongo_file.json",       [{}])
     mongo_docs  = s.get("12_mongo_document_strategy.json", [{}])
     zk_slash    = s.get("03_zk_slash.json",         [{}])
@@ -4430,6 +4574,9 @@ def main() -> None:
 
     # ── Config values in SQL tables (33) ──────────────────────────────────────
     results.append(suite_33_sql_config_values(args.orchestrator, gitea, args.gitea, sql_keys, sql_files))
+
+    # ── Two rules on one datasource (34) ──────────────────────────────────────
+    results.append(suite_34_two_rules_one_datasource(args.orchestrator, gitea, args.gitea, shared_rules))
 
     # ── Summary ───────────────────────────────────────────────────────────────
     total_ms   = (time.monotonic() - global_t0) * 1000

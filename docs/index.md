@@ -153,8 +153,8 @@ flowchart LR
     ORCH -->|write| S3["S3 / MinIO"]
     ORCH -->|write| OTHER["ConfigMap · Helm\nLinux"]
 
-    WATCH -->|"CheckDatasource\n(drift check)"| ORCH
-    WATCH -->|"SyncDatasource\n(self-heal)"| ORCH
+    WATCH -->|"CheckRule\n(drift check)"| ORCH
+    WATCH -->|"SyncRule\n(self-heal)"| ORCH
 ```
 
 1. You push a config file.

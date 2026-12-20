@@ -366,6 +366,12 @@ function RuleOverview({ rule: r }: { rule: RuleView }) {
             <span className="mono">{r.datasource}</span> <span className="muted">({SINK_LABEL[r.sinkType]})</span>
           </dd>
         </div>
+        {(r.updateStrategy || r.dataStructure) && (
+          <div>
+            <dt>Stores</dt>
+            <dd className="mono">{[r.updateStrategy?.replace('STRATEGY_', ''), r.dataStructure].filter(Boolean).join(' · ')}</dd>
+          </div>
+        )}
         <div>
           <dt>Repositories</dt>
           <dd>{repoSummary(r)}</dd>

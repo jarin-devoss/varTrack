@@ -58,6 +58,21 @@ The resolved datasource name is `mongo-{tag}` when a tag is set, or `mongo` when
 
 ---
 
+## Several rules on one datasource
+
+A datasource is a server, not a place or a shape. Tag a second instance when it is a second server; when it is the same server holding something else, add a rule with its own `name`:
+
+```cue
+rules: [
+  { platform: "github", datasource: "mongo", name: "mongo-kv",   update_strategy: "STRATEGY_KEY_VALUE", destination_template: "settings_{env}", ... },
+  { platform: "github", datasource: "mongo", name: "mongo-docs", update_strategy: "STRATEGY_DOCUMENT",  destination_template: "documents", ... },
+]
+```
+
+The rule's `update_strategy` and `data_structure` say how it stores; the sink says which it can hold, and the config does not load with one it cannot ([rule options](../configuration/rule-options.md#update_strategy)). The webhook URL, the web UI, `vt` and the events name the rule; sync limits, tenant destinations and connection settings stay with the datasource.
+
+---
+
 ## Destination template
 
 Every sink supports `destination_template` to control where data lands using `{env}` and `{tenant}` placeholders. See the [Destination Template](../concepts/destination-template.md) page for the full reference.

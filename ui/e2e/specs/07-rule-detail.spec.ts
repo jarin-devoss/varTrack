@@ -149,9 +149,9 @@ test.describe('an environment no branch feeds any more', () => {
 
   test('is shown as no longer synced, does not count against the rule, and an administrator can forget it', async ({ page, browser, baseURL, adminApi, gitea, stack }) => {
     const world = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'world', 'bundle.json'), 'utf8');
-    const rules = JSON.parse(world) as Array<{ datasource: string; branch_map?: Record<string, string> }>;
+    const rules = JSON.parse(world) as Array<{ datasource: string; name?: string; branch_map?: Record<string, string> }>;
     const changed = JSON.parse(world) as typeof rules;
-    delete changed.find(r => r.datasource === 'redis-hash')!.branch_map!.develop;   // develop no longer feeds staging
+    delete changed.find(r => (r.name ?? r.datasource) === 'redis-hash')!.branch_map!.develop;   // develop no longer feeds staging
 
     const rule = new RulePage(page);
     try {

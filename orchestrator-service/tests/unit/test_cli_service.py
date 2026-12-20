@@ -171,7 +171,7 @@ def test_sync_file_queues_the_task_as_the_caller(monkeypatch):
 
     monkeypatch.setattr(cli_ops, "enqueue_sync", fake_enqueue)
     resp = CLIServicer().SyncFile(
-        cli_pb2.SyncFileRequest(datasource="mongo", env="staging", file_path="configs/app.yml",
+        cli_pb2.SyncFileRequest(rule="mongo", env="staging", file_path="configs/app.yml",
                                 content="a: 1", dry_run=True, label="v1"),
         FakeContext(**{"x-cli-user": "bob@example.com", "x-tenant-id": "acme"}),
     )
@@ -185,7 +185,7 @@ def test_sync_file_names_missing_fields():
     from vartrack.v1.services import cli_pb2
     ctx = FakeContext()
     with pytest.raises(_Aborted, match="env, content"):
-        CLIServicer().SyncFile(cli_pb2.SyncFileRequest(datasource="mongo", file_path="a.yaml"), ctx)
+        CLIServicer().SyncFile(cli_pb2.SyncFileRequest(rule="mongo", file_path="a.yaml"), ctx)
     assert ctx.code.name == "INVALID_ARGUMENT"
 
 
@@ -309,13 +309,13 @@ def test_sync_file_with_a_revision_sends_no_file(monkeypatch):
     from vartrack.v1.services import cli_pb2
     got = {}
     monkeypatch.setattr(cli_ops, "enqueue_sync", lambda **kw: got.update(kw) or "task-1")
-    CLIServicer().SyncFile(cli_pb2.SyncFileRequest(datasource="redis", env="production", revision="v1.4.0"),
+    CLIServicer().SyncFile(cli_pb2.SyncFileRequest(rule="redis", env="production", revision="v1.4.0"),
                            FakeContext())
     assert got["revision"] == "v1.4.0"
 
     for request, match in [
-        (cli_pb2.SyncFileRequest(datasource="redis", env="production", revision="v1", content="a: 1"), "send no file"),
-        (cli_pb2.SyncFileRequest(datasource="redis", env="production", revision="-x"), "not a branch or tag"),
+        (cli_pb2.SyncFileRequest(rule="redis", env="production", revision="v1", content="a: 1"), "send no file"),
+        (cli_pb2.SyncFileRequest(rule="redis", env="production", revision="-x"), "not a branch or tag"),
     ]:
         with pytest.raises(_Aborted, match=match):
             CLIServicer().SyncFile(request, FakeContext())
@@ -326,7 +326,7 @@ def test_sync_file_passes_the_rules_platform_on(monkeypatch):
     got = {}
     monkeypatch.setattr(cli_ops, "enqueue_sync", lambda **kw: got.update(kw) or "task-1")
     CLIServicer().SyncFile(
-        cli_pb2.SyncFileRequest(datasource="mongo-primary", env="staging", file_path="a.yaml", content="a: 1",
+        cli_pb2.SyncFileRequest(rule="mongo-primary", env="staging", file_path="a.yaml", content="a: 1",
                                 platform="gitea-internal"),
         FakeContext())
     assert got["platform"] == "gitea-internal"
@@ -337,7 +337,7 @@ def test_validate_file_passes_the_rules_platform_on(monkeypatch):
     got = {}
     monkeypatch.setattr(cli_ops, "validate_content", lambda **kw: got.update(kw) or ("ok", [], 1))
     CLIServicer().ValidateFile(
-        cli_pb2.ValidateFileRequest(file_path="a.yaml", content="a: 1", datasource="mongo-primary", platform="github"),
+        cli_pb2.ValidateFileRequest(file_path="a.yaml", content="a: 1", rule="mongo-primary", platform="github"),
         FakeContext())
     assert got["platform"] == "github"
 

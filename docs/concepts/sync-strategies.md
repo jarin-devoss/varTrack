@@ -125,12 +125,12 @@ A key is stale when varTrack wrote it before and no file of the environment hold
 - A key somebody else put in the datasource is never deleted, with or without `protection`.
 - A stale key that was **changed outside varTrack** since varTrack wrote it is kept, and reported with a `PruneSkipped` event.
 - Environments that write to the same place keep each other's keys: a Redis `key_prefix` or a ZooKeeper path without `{env}` is shared by every environment.
-- **So do datasources and tenants.** A datasource's name says nothing about where it writes. Two datasources on the same Redis database (same servers and `db`) with the same `key_prefix` and hash, the same ZooKeeper servers and root path write the same keys, and one never prunes a key the other still holds. A datasource on another server, or with another prefix, is not compared. MongoDB and SQL filter their documents and rows by tenant, datasource and environment, so their datasources never share keys.
+- **So do datasources and tenants.** A datasource's name says nothing about where it writes. Two datasources on the same Redis database (same servers and `db`) with the same `key_prefix` and hash, the same ZooKeeper servers and root path write the same keys, and one never prunes a key the other still holds. A datasource on another server, or with another prefix, is not compared. The same holds for two rules on one Redis or ZooKeeper datasource: give each its own `destination_template`. MongoDB and SQL filter their documents and rows by tenant, rule and environment, so their rules never share keys, even in one collection or table.
   Who holds a key is recorded with each sync, as the key space the sync wrote to, so another tenant counts even when its schema repository cannot be read right now. A target last written by an older version has no such record and is placed by the rules until it is written again. When a prune finds another target holding keys in the same key space, the UI shows one **Shared key space** warning event for the environment (again after the sharing has ended and begun anew).
 - If the rules of the tenants cannot be listed when prune runs, nothing is pruned, as when the ledger cannot be read.
 - If the delete fails, the sync still succeeds. The keys stay on the list and the next sync retries them (a `PruneFailed` event).
 
-Prune applies to sinks that keep each key separately: Redis (hash or strings), ZooKeeper, and MongoDB and SQL with `update_strategy: "STRATEGY_KEY_VALUE"`. A sink that replaces a whole object on every write — ConfigMap, S3, Linux server, Helm, MongoDB with its default `STRATEGY_DOCUMENT` (or `STRATEGY_FILE`), Redis with the JSON structure — has no stale key to delete. Setting `prune` on one deletes no key; the one thing it does there is described next, for MongoDB's two document strategies.
+Prune applies to sinks that keep each key separately: Redis (hash or strings), ZooKeeper, and MongoDB and SQL rules with `update_strategy: "STRATEGY_KEY_VALUE"`. A sink that replaces a whole object on every write — ConfigMap, S3, Linux server, Helm, a MongoDB rule with its default `STRATEGY_DOCUMENT` (or `STRATEGY_FILE`), Redis with the JSON structure — has no stale key to delete. Setting `prune` on one deletes no key; the one thing it does there is described next, for MongoDB's two document strategies.
 
 ### A file the rule stops reading
 
@@ -170,7 +170,7 @@ No writes, no deletes. Returns a full report of what would be written, changed, 
 
 ```bash
 # Via CLI
-vt sync --file configs/app.yaml --datasource mongo --env staging --dry-run
+vt sync --file configs/app.yaml --rule mongo --env staging --dry-run
 
 # Via HTTP
 POST /v1/webhooks/mongo/dry-run

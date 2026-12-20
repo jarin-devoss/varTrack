@@ -2,7 +2,6 @@ syntax = "proto3";
 
 package vartrack.v1;
 
-import "vartrack/v1/enums/strategy.proto";
 import "vartrack/v1/utils/secret_ref.proto";
 import "vartrack/v1/options.proto";
 import "buf/validate/validate.proto";
@@ -10,13 +9,6 @@ import "google/api/field_behavior.proto";
 import "google/protobuf/duration.proto";
 
 message ZooKeeperConfig {
-  // The sink writes one znode per key: a document or a whole file has no znode to be.
-  option (buf.validate.message).cel = {
-    id: "zookeeper.key_value_only",
-    message: "a ZooKeeper datasource stores one znode per key: update_strategy is STRATEGY_KEY_VALUE or unset",
-    expression: "this.update_strategy == 0 || this.update_strategy == 1"
-  };
-
   optional string tag = 1 [(google.api.field_behavior) = OPTIONAL];
   repeated string hosts = 2 [
     (buf.validate.field).repeated.min_items = 1,
@@ -40,8 +32,8 @@ message ZooKeeperConfig {
     (buf.validate.field).duration.gte = {seconds: 1},
     (google.api.field_behavior) = OPTIONAL, (vartrack.v1.config) = {unused_reason: "the zookeeper sink does not read it yet, so set in config.cue it has no effect"}
   ];
-  // One znode per key: STRATEGY_KEY_VALUE (or unset) only.
-  Strategy update_strategy = 10 [(buf.validate.field).enum.defined_only = true];
+  reserved 10;
+  reserved "update_strategy";
   int32 max_retries = 11 [
     (buf.validate.field).int32.gte = 0,
     (google.api.field_behavior) = OPTIONAL, (vartrack.v1.config) = {unused_reason: "the zookeeper sink does not read it yet, so set in config.cue it has no effect"}

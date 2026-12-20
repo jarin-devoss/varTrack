@@ -90,12 +90,13 @@ def rule_facts(rule: dict, envs: Iterable[str] = ()) -> Any:
     ones the pipeline checks every pushed payload against (app/pipeline/repo_scope.py),
     so the two cannot disagree about which repositories a rule covers."""
     from app.pipeline import repo_scope
+    from app.pipeline.rule_layers import rule_name
     from vartrack.v1.services import authz_pb2  # type: ignore
 
     include, exclude = repo_scope.patterns(rule)
     return authz_pb2.RuleFacts(
         platform=rule.get("platform", ""),
-        datasource=rule.get("datasource", ""),
+        name=rule_name(rule),
         repositories=include,
         exclude_repositories=exclude,
         branch_map={str(k): str(v) for k, v in (rule.get("branch_map") or {}).items()},

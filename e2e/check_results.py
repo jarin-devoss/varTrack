@@ -19,7 +19,7 @@ import os
 import sys
 from pathlib import Path
 
-EXPECTED_SUITES = 33   # change together with the suites in init/test_runner.py
+EXPECTED_SUITES = 34   # change together with the suites in init/test_runner.py
 
 
 def num(suite: dict) -> str:

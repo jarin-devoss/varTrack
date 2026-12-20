@@ -177,14 +177,14 @@ def _bundle(monkeypatch, **fields):
     ("", True, False), ("STRATEGY_KEY_VALUE", True, False), ("STRATEGY_FILE", False, True),
 ])
 def test_a_rule_prunes_keys_or_files_by_its_strategy(strategy, keys, files):
-    settings = _settings(**({"update_strategy": strategy} if strategy else {}))
-    assert SqlSink.prunes_keys(settings, {}) is keys
-    assert SqlSink.prunes_files(settings, {}) is files
-    assert SqlSink.compares_first(settings, {}) is True
+    rule = {"update_strategy": strategy} if strategy else {}
+    assert SqlSink.prunes_keys(_settings(), rule) is keys
+    assert SqlSink.prunes_files(_settings(), rule) is files
+    assert SqlSink.compares_first(_settings(), rule) is True
 
 
 def test_a_rules_key_space_is_tenant_datasource_and_environment():
-    assert SqlSink.key_space(_settings(), {"datasource": "sql-config"}, "acme", "staging") == "acme/sql-config/staging"
+    assert SqlSink.key_space(_settings(), {"datasource": "sql-config"}, "acme", "staging") == "acme/sql-config/sql-config/staging"
 
 
 def test_two_datasources_on_one_table_are_one_store_and_a_template_is_another():
@@ -197,11 +197,10 @@ def test_two_datasources_on_one_table_are_one_store_and_a_template_is_another():
 def test_the_sink_is_chosen_by_the_strategy(monkeypatch):
     import app.pipeline.sinks as sinks
     assert sink_class("sql-config") is SqlSink
-    monkeypatch.setattr("app.pipeline.sinks.settings.for_rule",
-                        lambda rule, datasource: _settings(update_strategy="STRATEGY_SCHEMA"))
-    assert isinstance(sinks.create_sink(datasource="sql-config", rule_config={"datasource": "sql-config"},
-                                        tenant_id="acme"), SqlSchemaSink)
     monkeypatch.setattr("app.pipeline.sinks.settings.for_rule", lambda rule, datasource: _settings())
+    assert isinstance(sinks.create_sink(datasource="sql-config",
+                                        rule_config={"datasource": "sql-config", "update_strategy": "STRATEGY_SCHEMA"},
+                                        tenant_id="acme"), SqlSchemaSink)
     assert isinstance(sinks.create_sink(datasource="sql-config", rule_config={"datasource": "sql-config"},
                                         tenant_id="acme"), SqlSink)
 
@@ -218,8 +217,9 @@ def test_the_sink_is_chosen_by_the_strategy(monkeypatch):
 ])
 def test_a_datasource_this_sink_cannot_serve_is_refused(more, says):
     engine = more.pop("engine", "postgres")
+    rule = {k: more.pop(k) for k in ("update_strategy",) if k in more}      # how it stores is the rule's to say
     with pytest.raises(ValueError, match=says):
-        _sink(engine, **more)
+        _sink(engine, rule=rule, **more)
 
 
 @pytest.mark.parametrize("fmt", ["slash", "slash_dot"])
@@ -477,7 +477,7 @@ def test_a_failed_read_is_empty_unless_the_reader_wants_to_know(driver):
 
 
 def test_a_file_is_one_row_holding_its_shape_its_text_and_its_format(driver):
-    sink = _sink(update_strategy="STRATEGY_FILE")
+    sink = _sink(rule={"update_strategy": "STRATEGY_FILE"})
     text = "a:\n  b: 1  # kept\n"
     out = _write(sink, {"a": {"b": 1}}, source_text=text)
     assert out["strategy"] == "STRATEGY_FILE" and out["written"] == 1
@@ -490,7 +490,7 @@ def test_a_file_is_one_row_holding_its_shape_its_text_and_its_format(driver):
 
 
 def test_a_file_the_table_holds_unchanged_is_not_staged(driver):
-    sink = _sink(update_strategy="STRATEGY_FILE")
+    sink = _sink(rule={"update_strategy": "STRATEGY_FILE"})
     text = "a:\n  b: 1\n"
     driver.answer("WHERE \"_vt_id\" = %s", [(json.dumps({"a": {"b": 1}}), text, "yaml")])
     out = _write(sink, {"a": {"b": 1}}, source_text=text)
@@ -499,7 +499,7 @@ def test_a_file_the_table_holds_unchanged_is_not_staged(driver):
 
 
 def test_a_file_that_changes_shape_takes_the_other_shapes_rows_with_it(driver):
-    sink = _sink(update_strategy="STRATEGY_FILE")
+    sink = _sink(rule={"update_strategy": "STRATEGY_FILE"})
     driver.answer("IS NOT NULL", [("old-1",), ("old-2",)])
     out = _write(sink, {"a": "1"}, source_text="a: 1\n")
     assert out["replaced"] == 2
@@ -508,7 +508,7 @@ def test_a_file_that_changes_shape_takes_the_other_shapes_rows_with_it(driver):
 
 
 def test_a_file_let_go_is_deleted_by_the_ids_of_its_rows(driver):
-    sink = _sink(update_strategy="STRATEGY_FILE")
+    sink = _sink(rule={"update_strategy": "STRATEGY_FILE"})
     driver.answer("_vt_file", [("f-1",)])
     assert sink.delete_file_data("sql-config", ENV, FILE) == 1
     sink.commit(ENV)

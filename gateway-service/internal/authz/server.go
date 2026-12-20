@@ -74,7 +74,7 @@ func factsOf(f *pb.RuleFacts) *Rule {
 	}
 	return &Rule{
 		Platform:     f.GetPlatform(),
-		Datasource:   f.GetDatasource(),
+		Datasource:   f.GetName(),
 		Include:      f.GetRepositories(),
 		Exclude:      f.GetExcludeRepositories(),
 		BranchMap:    f.GetBranchMap(),
@@ -122,17 +122,17 @@ func (s *Server) Identify(ctx context.Context, in *pb.IdentifyRequest) (*pb.Who,
 // Decide implements pb.AuthzServer.
 func (s *Server) Decide(ctx context.Context, in *pb.DecideRequest) (*pb.Decision, error) {
 	d, err := s.engine.Decide(ctx, Request{
-		Identities:     identitiesOf(in.GetIdentities()),
-		Action:         Action(in.GetAction()),
-		Rule:           factsOf(in.GetRule()),
-		RulePlatform:   in.GetRulePlatform(),
-		RuleDatasource: in.GetRuleDatasource(),
-		Env:            in.GetEnv(),
-		SourceRepo:     in.GetSourceRepo(),
-		TenantID:       in.GetTenantId(),
-		FilePath:       in.GetFilePath(),
-		Via:            in.GetVia(),
-		Resource:       in.GetResource(),
+		Identities:   identitiesOf(in.GetIdentities()),
+		Action:       Action(in.GetAction()),
+		Rule:         factsOf(in.GetRule()),
+		RulePlatform: in.GetRulePlatform(),
+		RuleName:     in.GetRuleName(),
+		Env:          in.GetEnv(),
+		SourceRepo:   in.GetSourceRepo(),
+		TenantID:     in.GetTenantId(),
+		FilePath:     in.GetFilePath(),
+		Via:          in.GetVia(),
+		Resource:     in.GetResource(),
 	})
 	if err != nil {
 		return nil, statusOf(err)

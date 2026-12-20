@@ -142,10 +142,17 @@ def kind_of(datasource: str) -> str:
     return next((k for k in sorted(SINK_REGISTRY, key=len, reverse=True) if key == k or key.startswith(k + "_")), "")
 
 
+def server_of(rule_config: Optional[dict], datasource: Optional[str] = None) -> str:
+    """The datasource (the server) a rule writes to. The pipeline names a rule by its name, which is its
+    datasource's unless the rule has one of its own, so *datasource* may be a rule's name: the rule's own
+    datasource field is what says where it writes."""
+    return str((rule_config or {}).get("datasource") or datasource or "")
+
+
 def for_rule(rule_config: dict, datasource: Optional[str] = None) -> Settings:
     """The settings of the rule's datasource as config.cue declares them; empty settings (every field its
     default) for a datasource config.cue does not declare, which is what a sink without a block reads."""
-    name = str(datasource or rule_config.get("datasource") or "")
+    name = server_of(rule_config, datasource)
     found = load(name, rule_config)
     if found is not None:
         return found

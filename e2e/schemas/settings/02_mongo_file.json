@@ -1,7 +1,8 @@
 [
   {
     "platform": "gitea",
-    "datasource": "mongo-file",
+    "datasource": "mongo",
+    "name": "mongo-file",
     "repo_url": "http://gitea:3000/vartrack-demo/demo-configs.git",
     "file_name": "app-settings.yaml",
     "repositories": [

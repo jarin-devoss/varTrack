@@ -55,17 +55,17 @@ func New(baseURL, token, tenantID string, insecure bool) *Client {
 
 // SyncRequest is sent to POST /v1/cli/sync.
 type SyncRequest struct {
-	Datasource string `json:"datasource"`
-	Env        string `json:"env"`
-	FilePath   string `json:"file_path"`
-	Content    string `json:"content"`
-	Format     string `json:"format,omitempty"`
-	TenantID   string `json:"tenant_id,omitempty"`
-	DryRun     bool   `json:"dry_run,omitempty"`
-	Label      string `json:"label,omitempty"`
-	Revision   string `json:"revision,omitempty"`
+	Rule     string `json:"rule"`
+	Env      string `json:"env"`
+	FilePath string `json:"file_path"`
+	Content  string `json:"content"`
+	Format   string `json:"format,omitempty"`
+	TenantID string `json:"tenant_id,omitempty"`
+	DryRun   bool   `json:"dry_run,omitempty"`
+	Label    string `json:"label,omitempty"`
+	Revision string `json:"revision,omitempty"`
 	// Platform names the rule's platform; needed only when rules on several
-	// platforms write to the datasource.
+	// platforms have the rule's name.
 	Platform string `json:"platform,omitempty"`
 }
 
@@ -78,12 +78,12 @@ type SyncResponse struct {
 
 // ValidateRequest is sent to POST /v1/cli/validate.
 type ValidateRequest struct {
-	FilePath   string `json:"file_path"`
-	Content    string `json:"content"`
-	Format     string `json:"format,omitempty"`
-	Datasource string `json:"datasource,omitempty"`
-	TenantID   string `json:"tenant_id,omitempty"`
-	Platform   string `json:"platform,omitempty"`
+	FilePath string `json:"file_path"`
+	Content  string `json:"content"`
+	Format   string `json:"format,omitempty"`
+	Rule     string `json:"rule,omitempty"`
+	TenantID string `json:"tenant_id,omitempty"`
+	Platform string `json:"platform,omitempty"`
 }
 
 // ValidateResponse is returned by POST /v1/cli/validate.
@@ -112,7 +112,7 @@ type TaskResponse struct {
 	TaskID     string `json:"task_id"`
 	State      string `json:"state"`
 	Message    string `json:"message"`
-	Datasource string `json:"datasource"`
+	Rule       string `json:"rule"`
 	Env        string `json:"env"`
 	FilePath   string `json:"file_path"`
 	TenantID   string `json:"tenant_id"`

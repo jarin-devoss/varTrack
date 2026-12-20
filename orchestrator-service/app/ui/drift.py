@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 
 from app.pipeline import repo_scope
+from app.pipeline.rule_layers import rule_name
 from app.ui import ledger, views
 
 logger = logging.getLogger(__name__)
@@ -58,7 +59,7 @@ def check_datasource(datasource: str, platform: str = "", tenant: str = "") -> t
     for tid, all_rules in tenant_rules(tenant):
         rules = [
             r for r in all_rules
-            if r.get("datasource") == datasource and (not platform or r.get("platform") == platform)
+            if rule_name(r) == datasource and (not platform or r.get("platform") == platform)
         ]
         # A suspended rule is not healed, so it is not compared either.
         suspended.extend(views.rule_name(r) for r in rules if r.get("suspend"))

@@ -43,7 +43,7 @@ import logging
 import threading
 from typing import Any, Iterable, Optional
 
-from app.pipeline import schema_rules
+from app.pipeline import rule_strategies, schema_rules
 from app.pipeline.nested_schema import shape_problem
 from app.pipeline.renamed_options import with_current_names
 from app.pipeline.rule_options import ADMIN_ONLY, MERGEABLE, TENANT_SETTABLE  # noqa: F401 — read from rule.proto's annotations
@@ -54,7 +54,13 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_TENANT = "default"
 
-_IDENTITY = frozenset({"platform", "datasource"})
+_IDENTITY = frozenset({"platform", "datasource", "name"})
+
+
+def rule_name(rule: dict) -> str:
+    """The name a rule goes by: its own, else its datasource. A webhook URL, a page of the web UI, an event and the
+    ledger carry it; with the platform it identifies the rule (two rules may write to one datasource)."""
+    return str(rule.get("name") or rule.get("datasource") or "")
 
 _warned: set[str] = set()
 
@@ -144,7 +150,7 @@ def apply_force(rule: dict) -> dict:
     ignored = sorted(k for k in force if k in blocked)
     if ignored:
         _warn_once("config.cue: the %s/%s rule forces %s, which only config.cue sets — set it on the rule itself",
-                   rule.get("platform"), rule.get("datasource"), ", ".join(ignored))
+                   rule.get("platform"), rule_name(rule), ", ".join(ignored))
     return {**rule, **{k: v for k, v in force.items() if k not in blocked}}
 
 
@@ -160,7 +166,7 @@ def cue_rules(bundle: Optional[dict] = None) -> list[dict]:
     rules = [r for r in (bundle or {}).get("rules") or [] if isinstance(r, dict)]
     seen: set[tuple] = set()
     for rule in rules:
-        key = (rule.get("platform"), rule.get("datasource"))
+        key = (rule.get("platform"), rule_name(rule))
         if key in seen:
             # The gateway refuses to start on this; every lookup here takes the first.
             _warn_once("config.cue has more than one rule for %s/%s — only the first is used", *key)
@@ -168,8 +174,8 @@ def cue_rules(bundle: Optional[dict] = None) -> list[dict]:
     return rules
 
 
-def _find(rules: Iterable[dict], platform: Any, datasource: Any) -> Optional[dict]:
-    return next((r for r in rules if r.get("platform") == platform and r.get("datasource") == datasource), None)
+def _find(rules: Iterable[dict], platform: Any, name: Any) -> Optional[dict]:
+    return next((r for r in rules if r.get("platform") == platform and rule_name(r) == name), None)
 
 
 def _repo_url(bundle: dict, platform: str, repositories: Any) -> str:
@@ -203,16 +209,16 @@ def _base(cue_rule: dict, bundle: dict) -> dict:
 def _settable_by_tenant(rule: dict, base: dict, source: str, tenant_id: str = "") -> dict:
     """The part of a tenant's *rule* that may be laid over config.cue's *base*."""
     kept, reserved, unknown = tenant_settable(rule)
-    warn_tenant_claim(rule, f"{source}: the {rule.get('platform')}/{rule.get('datasource')} rule",
+    warn_tenant_claim(rule, f"{source}: the {rule.get('platform')}/{rule_name(rule)} rule",
                       f"the one whose schema repository holds this file ({tenant_id})", tenant_id)
     unknown = [k for k in unknown if k != "tenant_id"]
     dropped = [k for k in reserved if rule[k] != base.get(k)]
     if dropped:
         _warn_once("%s: the %s/%s rule sets %s, which only config.cue sets — ignored",
-                   source, rule.get("platform"), rule.get("datasource"), ", ".join(dropped))
+                   source, rule.get("platform"), rule_name(rule), ", ".join(dropped))
     if unknown:
         _warn_once("%s: the %s/%s rule sets %s, which %s not %s a tenant may set — ignored",
-                   source, rule.get("platform"), rule.get("datasource"), ", ".join(unknown),
+                   source, rule.get("platform"), rule_name(rule), ", ".join(unknown),
                    "is" if len(unknown) == 1 else "are", "an option" if len(unknown) == 1 else "options")
     return kept
 
@@ -232,7 +238,7 @@ def refusal(rule: dict, siblings: Iterable[dict] = ()) -> str:
     not read here, and a rule that waited on it would be loaded by nobody who could say what it reads or writes. Its
     sync_mode and apply_commit, when it sets them, must be values they have. When several reasons apply they are said
     together."""
-    name = f"{rule.get('platform')}/{rule.get('datasource')}"
+    name = f"{rule.get('platform')}/{rule_name(rule)}"
     placement = _placement_refusal(rule, name)
     mode = sync_mode_problem(rule["sync_mode"]) if "sync_mode" in rule else ""
     apply = apply_commit_problem(rule["apply_commit"]) if "apply_commit" in rule else ""
@@ -241,7 +247,8 @@ def refusal(rule: dict, siblings: Iterable[dict] = ()) -> str:
     values = _values_file_refusal(rule)
     git = _git_refusal(rule, siblings)
     oci = _oci_refusal(rule, siblings)
-    others = [f"{name}: {why}" for why in (mode, apply, shape, structure, values, git, oci) if why]
+    strategy = rule_strategies.problem(rule)
+    others = [f"{name}: {why}" for why in (mode, apply, shape, structure, values, git, oci, strategy) if why]
     return "; ".join(([placement] if placement else []) + others)
 
 
@@ -293,7 +300,7 @@ def _placement_refusal(rule: dict, name: str) -> str:
     return f"{name} names no file to read: {file_fix}"
 
 
-# What each tenant's refused rules are, as the last lookup found them: {tenant: {(platform, datasource): (rule, why)}}.
+# What each tenant's refused rules are, as the last lookup found them: {tenant: {(platform, name): (rule, why)}}.
 # A refused rule is not loaded, so nothing reaches it; the web UI lists it from here, with the reason.
 _refused: dict[str, dict[tuple, tuple[dict, str]]] = {}
 _refused_lock = threading.Lock()
@@ -306,16 +313,16 @@ def refused_rules(tenant_id: str) -> list[tuple[dict, str]]:
         return list(_refused.get(tenant_id, {}).values())
 
 
-def refusal_of(tenant_id: str, platform: str, datasource: str) -> str:
-    """Why the tenant's rule for *platform* and *datasource* is refused, or ""."""
+def refusal_of(tenant_id: str, platform: str, name: str) -> str:
+    """Why the tenant's rule *name* on *platform* is refused, or ""."""
     with _refused_lock:
-        found = _refused.get(tenant_id, {}).get((platform, datasource))
+        found = _refused.get(tenant_id, {}).get((platform, name))
     return found[1] if found else ""
 
 
 def _say_refused(tenant_id: str, rule: dict, why: str) -> None:
     """Once per rule and reason: an error in the log, and a warning event on the tenant, so it is not silent."""
-    key = (tenant_id, rule.get("platform"), rule.get("datasource"), why)
+    key = (tenant_id, rule.get("platform"), rule_name(rule), why)
     if key in _said:
         return
     _said.add(key)
@@ -323,7 +330,7 @@ def _say_refused(tenant_id: str, rule: dict, why: str) -> None:
     try:
         from app.ui import ledger
         ledger.record_event(tenant=tenant_id, reason="RuleRefused", warning=True,
-                            rule=f"{rule.get('platform')}/{rule.get('datasource')}", message=why)
+                            rule=f"{rule.get('platform')}/{rule_name(rule)}", message=why)
     except Exception:
         logger.debug("RuleRefused event not recorded", exc_info=True)
 
@@ -336,7 +343,7 @@ def _keep(tenant_id: str, rules: list[dict]) -> list[dict]:
     for rule in rules:
         why = refusal(rule, rules)
         if why:
-            refused[(rule.get("platform"), rule.get("datasource"))] = (rule, why)
+            refused[(rule.get("platform"), rule_name(rule))] = (rule, why)
             _say_refused(tenant_id, rule, why)
         else:
             kept.append(rule)
@@ -386,11 +393,11 @@ def owners() -> list[str]:
 def _usable(cue: Optional[dict], bundle_rule: dict, tenant_id: str) -> bool:
     if cue is None:
         _warn_once("bundle.json of tenant %s: no rule in config.cue for %s/%s — ignored",
-                   tenant_id, bundle_rule.get("platform"), bundle_rule.get("datasource"))
+                   tenant_id, bundle_rule.get("platform"), rule_name(bundle_rule))
         return False
     if not _allowed(cue, tenant_id):
         _warn_once("bundle.json of tenant %s: the %s/%s rule belongs to %s (its tenants in config.cue) — ignored",
-                   tenant_id, cue.get("platform"), cue.get("datasource"), ", ".join(cue["tenants"]))
+                   tenant_id, cue.get("platform"), rule_name(cue), ", ".join(cue["tenants"]))
         return False
     return True
 
@@ -404,12 +411,12 @@ def tenant_rules(bundle_rules: list[dict], tenant_id: str, claimed: set[tuple[An
     cues = cue_rules(bundle)
     if not cues:
         for r in bundle_rules:
-            warn_tenant_claim(r, f"bundle.json: the {r.get('platform')}/{r.get('datasource')} rule",
+            warn_tenant_claim(r, f"bundle.json: the {r.get('platform')}/{rule_name(r)} rule",
                               f"the one whose schema repository holds this file ({tenant_id})", tenant_id)
         return _keep(tenant_id, [{**r, "tenant_id": tenant_id} for r in bundle_rules])
     out: list[dict] = []
     for rule in bundle_rules:
-        cue = _find(cues, rule.get("platform"), rule.get("datasource"))
+        cue = _find(cues, rule.get("platform"), rule_name(rule))
         if cue is not None and _usable(cue, rule, tenant_id):
             out.append(layered_rule(cue, rule, tenant_id, bundle))
     out.extend(layered_rule(cue, None, tenant_id, bundle)
@@ -418,7 +425,7 @@ def tenant_rules(bundle_rules: list[dict], tenant_id: str, claimed: set[tuple[An
 
 
 def _claimed(cue: dict, claimed: set[tuple[Any, Any, Any]]) -> bool:
-    return any(p == cue.get("platform") and d == cue.get("datasource") and _allowed(cue, t)
+    return any(p == cue.get("platform") and d == rule_name(cue) and _allowed(cue, t)
                for t, p, d in claimed)
 
 
@@ -427,19 +434,19 @@ def unclaimed(cues: list[dict], claimed: set[tuple[Any, Any, Any]]) -> list[dict
     return [c for c in cues if not _claimed(c, claimed)]
 
 
-def rule_for(platform: str, datasource: str, bundle_rule: Optional[dict], tenant_id: str,
+def rule_for(platform: str, name: str, bundle_rule: Optional[dict], tenant_id: str,
              claimed: set[tuple[Any, Any, Any]]) -> Optional[dict]:
-    """The rule for *platform* and *datasource* in *tenant_id*, from its
+    """The rule *name* on *platform* in *tenant_id*, from its
     bundle.json rule (or None) and config.cue's."""
     bundle = _bundle()
     cues = cue_rules(bundle)
     if not cues:
         if bundle_rule is not None:
-            warn_tenant_claim(bundle_rule, f"bundle.json: the {platform}/{datasource} rule",
+            warn_tenant_claim(bundle_rule, f"bundle.json: the {platform}/{name} rule",
                               f"the one whose schema repository holds this file ({tenant_id})", tenant_id)
         found = {**bundle_rule, "tenant_id": tenant_id} if bundle_rule is not None else None
         return _single(tenant_id, found)
-    cue = _find(cues, platform, datasource)
+    cue = _find(cues, platform, name)
     if bundle_rule is not None and not _usable(cue, bundle_rule, tenant_id):
         return None
     if cue is None:
@@ -454,7 +461,7 @@ def _single(tenant_id: str, rule: Optional[dict]) -> Optional[dict]:
     if rule is None:
         return None
     why = refusal(rule)
-    key = (rule.get("platform"), rule.get("datasource"))
+    key = (rule.get("platform"), rule_name(rule))
     with _refused_lock:
         if why:
             _refused.setdefault(tenant_id, {})[key] = (rule, why)

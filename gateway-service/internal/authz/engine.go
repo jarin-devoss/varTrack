@@ -37,6 +37,7 @@ import (
 
 	"gateway-service/internal/auth"
 	"gateway-service/internal/models"
+	libbundle "vartrack/libs/bundle"
 	pb "vartrack/libs/gen/vartrack/v1/models"
 )
 
@@ -73,10 +74,10 @@ const (
 	DeniedByRule   = "rule"   // nothing syncs that environment
 )
 
-// ErrNoRule: no rule syncs to the datasource asked about.
-var ErrNoRule = errors.New("no rule syncs to this datasource")
+// ErrNoRule: no rule has the name asked about.
+var ErrNoRule = errors.New("no rule has this name")
 
-// AmbiguousRuleError: rules on several platforms write to the datasource and the
+// AmbiguousRuleError: rules on several platforms have the name asked about and the
 // request does not name one.
 type AmbiguousRuleError struct {
 	Datasource string
@@ -84,7 +85,7 @@ type AmbiguousRuleError struct {
 }
 
 func (e *AmbiguousRuleError) Error() string {
-	return "datasource " + e.Datasource + " has rules on " + strings.Join(e.Platforms, ", ") +
+	return "rule " + e.Datasource + " exists on " + strings.Join(e.Platforms, ", ") +
 		"; say which with --platform"
 }
 
@@ -153,7 +154,7 @@ type Rule struct {
 func RuleOf(r *pb.Rule) Rule {
 	rule := Rule{
 		Platform:    r.GetPlatform(),
-		Datasource:  r.GetDatasource(),
+		Datasource:  libbundle.RuleName(r),
 		BranchMap:   r.GetBranchMap(),
 		BranchAsEnv: r.GetBranchAsEnv(),
 		Branch:      r.GetBranch(),
@@ -181,11 +182,11 @@ type Request struct {
 
 	// The rule asked about: Rule when the caller supplies its facts, else the one in
 	// the gateway's bundle for RulePlatform (may be empty when one rule writes to
-	// the datasource) and RuleDatasource. All empty: the question is about the
+	// the datasource) and RuleName. All empty: the question is about the
 	// caller alone (a validate that names no rule).
-	Rule           *Rule
-	RulePlatform   string
-	RuleDatasource string
+	Rule         *Rule
+	RulePlatform string
+	RuleName     string
 
 	Env        string
 	SourceRepo string // the repository Env was last synced from (Read only)
@@ -634,7 +635,7 @@ const deniedPrefix = "permission denied: "
 // *PlatformRequiredError, models.ErrTokenRejected, *PolicyError, or the platform
 // being unreachable.
 func (e *Engine) Decide(ctx context.Context, req Request) (*Decision, error) {
-	if req.Rule == nil && req.RuleDatasource == "" {
+	if req.Rule == nil && req.RuleName == "" {
 		return e.decideCaller(ctx, req)
 	}
 	rule, err := e.ruleOf(req)
@@ -652,7 +653,7 @@ func (e *Engine) ruleOf(req Request) (Rule, error) {
 	if req.Rule != nil {
 		return *req.Rule, nil
 	}
-	return e.ResolveRule(req.RulePlatform, req.RuleDatasource)
+	return e.ResolveRule(req.RulePlatform, req.RuleName)
 }
 
 // decideCaller is a decision about the caller alone: a good token on one platform.
@@ -777,7 +778,7 @@ func policyInput(req Request, rule Rule, d *Decision) (auth.OPAInput, bool) {
 			Repositories: rule.Include,
 		},
 		Resource:   req.Resource,
-		Datasource: req.RuleDatasource,
+		Datasource: req.RuleName,
 		Env:        strings.ToLower(req.Env),
 		FilePath:   req.FilePath,
 		TenantID:   coalesceTenant(d.Tenant, req.TenantID),
@@ -949,7 +950,7 @@ func (e *Engine) canSyncAny(ctx context.Context, rule Rule, c *caller, tenant st
 	}
 	sort.Strings(envs)
 	for _, env := range envs {
-		d, err := e.judge(ctx, Request{Action: Sync, Env: env, Via: ViaUI, TenantID: tenant, RuleDatasource: rule.Datasource, tenantChecked: true}, rule, c)
+		d, err := e.judge(ctx, Request{Action: Sync, Env: env, Via: ViaUI, TenantID: tenant, RuleName: rule.Datasource, tenantChecked: true}, rule, c)
 		if err != nil {
 			slog.Debug("authz: canSync", "datasource", rule.Datasource, "env", env, "error", err)
 			continue

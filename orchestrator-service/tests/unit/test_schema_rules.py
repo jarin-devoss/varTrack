@@ -29,17 +29,22 @@ SCHEMA_DATASOURCE = "mongo-schema"
 def datasources(monkeypatch):
     """config.cue's datasources: one Mongo given a structure, one given config values."""
     blocks = {
-        SCHEMA_DATASOURCE: Settings.of("mongo", SCHEMA_DATASOURCE, update_strategy="STRATEGY_SCHEMA"),
+        SCHEMA_DATASOURCE: Settings.of("mongo", SCHEMA_DATASOURCE),
         "mongo": Settings.of("mongo", "mongo"),
-        "sql-orders": Settings.of("sql", "sql-orders", update_strategy="STRATEGY_SCHEMA"),
+        "sql-orders": Settings.of("sql", "sql-orders"),
         "sql-config": Settings.of("sql", "sql-config"),
     }
     monkeypatch.setattr("app.pipeline.sinks.settings.load", lambda name, rule=None, bundle=None: blocks.get(name))
 
 
 def rule(**more):
-    return {"platform": "gitea", "datasource": SCHEMA_DATASOURCE, "file_name": "db.yaml",
+    """A rule of the datasource given (the Mongo and SQL ones named for a structure say STRATEGY_SCHEMA: how a
+    rule stores is the rule's to say)."""
+    made = {"platform": "gitea", "datasource": SCHEMA_DATASOURCE, "file_name": "db.yaml",
             "branch_map": {"main": "production"}, **more}
+    if made["datasource"] in (SCHEMA_DATASOURCE, "sql-orders"):
+        made.setdefault("update_strategy", "STRATEGY_SCHEMA")
+    return made
 
 
 def test_only_a_datasource_given_a_structure_is_one():
@@ -121,7 +126,7 @@ def test_a_pull_request_or_tag_feeds_nothing_even_from_a_mapped_branch_name(tmp_
     assert etl.files == [] and etl.errors == []
     assert what in etl.unfed["db.yaml"]
     # The same event on a config-values rule is as it was.
-    other = sync(tmp_path, monkeypatch, CONTENT, {**mapped, "datasource": "mongo"}, pr=pr, tag=tag)
+    other = sync(tmp_path, monkeypatch, CONTENT, {**mapped, "datasource": "mongo", "update_strategy": ""}, pr=pr, tag=tag)
     assert [f.env for f in other.files] == ["production"]
 
 

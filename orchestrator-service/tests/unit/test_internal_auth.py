@@ -596,7 +596,7 @@ class TestProcessWebhookGrant:
 
     def _request(self, platform="gitea", datasource="mongo", payload=PUSH.decode()):
         r = MagicMock()
-        r.platform, r.datasource, r.raw_payload = platform, datasource, payload
+        r.platform, r.rule, r.raw_payload = platform, datasource, payload
         r.headers = {}
         r.received_at = None
         return r

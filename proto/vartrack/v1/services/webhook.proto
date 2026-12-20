@@ -17,7 +17,7 @@ service Orchestrator {
   // ProcessWebhook sends a raw webhook payload to the backend for processing.
   rpc ProcessWebhook(ProcessWebhookRequest) returns (ProcessWebhookResponse) {
     option (google.api.http) = {
-      post: "/v1/webhooks/{datasource}"
+      post: "/v1/webhooks/{rule}"
       body: "*"
     };
   }
@@ -58,8 +58,8 @@ message ProcessWebhookRequest {
     (google.api.field_behavior) = REQUIRED
   ];
 
-  // The target datasource name (e.g., "mongo")
-  string datasource = 2 [
+  // The rule's name: its datasource ("mongo") unless the rule has a name of its own ("mongo-kv")
+  string rule = 2 [
     (buf.validate.field).string.min_len = 1,
     (google.api.field_behavior) = REQUIRED
   ];

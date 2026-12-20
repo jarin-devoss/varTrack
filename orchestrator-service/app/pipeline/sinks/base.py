@@ -37,6 +37,13 @@ def update_strategy(value: str | int | None) -> str:
     return str(value).upper()
 
 
+def strategy_of(rule_config: dict | None) -> str:
+    """The rule's update_strategy as the proto Strategy enum's name ("STRATEGY_FILE"); "STRATEGY_UNSPECIFIED"
+    when the rule leaves it unset. How a rule stores its values is the rule's to say, not the datasource's: two
+    rules on one datasource may store differently. ValueError for anything that is not a Strategy."""
+    return update_strategy((rule_config or {}).get("update_strategy"))
+
+
 class Unreadable(str):
     """A value the sink holds but never gives back — a write-only sensitive
     variable. read_values returns UNREADABLE for such a key, so a comparison

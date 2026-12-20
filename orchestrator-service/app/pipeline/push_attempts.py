@@ -140,8 +140,9 @@ def release_after(*, tenant: str, synced: set[str], client: Any = None) -> int:
     if not synced:
         return 0
     try:
+        from app.pipeline.rule_layers import rule_name
         from app.pipeline.schema_utils import rules_from_bundle_all
-        waiting = sorted({str(r.get("datasource")) for r in rules_from_bundle_all(tenant)
+        waiting = sorted({rule_name(r) for r in rules_from_bundle_all(tenant)
                           if synced & {str(v) for v in (r.get("after") or {}).values()}})
     except Exception as exc:
         logger.debug("push attempts: the rules that wait could not be listed (%s)", exc)

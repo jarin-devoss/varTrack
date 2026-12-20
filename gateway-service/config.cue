@@ -31,7 +31,6 @@ bundle: {
 			port:              27017
 			database:          "vartrack"
 			collection:        "configs"
-			update_strategy:   1
 			auth_source:       "admin"
 			ssl:               false
 			buffer_size:       100

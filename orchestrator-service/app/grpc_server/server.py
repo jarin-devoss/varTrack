@@ -77,7 +77,7 @@ class OrchestratorServicer:
 
         logger.info(
             "ProcessWebhook: platform=%s datasource=%s",
-            request.platform, request.datasource,
+            request.platform, request.rule,
         )
 
         _t0 = time.perf_counter()
@@ -89,14 +89,14 @@ class OrchestratorServicer:
         grant = tokens.current_grant()
         if grant is not None and (
             (grant.platform and grant.platform != request.platform)
-            or (grant.datasource and grant.datasource != request.datasource)
+            or (grant.datasource and grant.datasource != request.rule)
         ):
             context.set_code(grpc.StatusCode.PERMISSION_DENIED)
             context.set_details("the grant was issued for another platform or datasource")
             span.set_attr("error", "grant_mismatch").end()
             return _empty_webhook_response()
 
-        rule_config = self._resolve_rule(request.platform, request.datasource)
+        rule_config = self._resolve_rule(request.platform, request.rule)
         if rule_config is not None:
             # The payload is the sender's claim; the rule is the operator's decision.
             import json
@@ -105,7 +105,7 @@ class OrchestratorServicer:
                 check_repository(rule_config, json.loads(request.raw_payload))
             except RepositoryNotAllowed as exc:
                 logger.warning("ProcessWebhook refused platform=%s datasource=%s: %s",
-                               request.platform, request.datasource, exc)
+                               request.platform, request.rule, exc)
                 context.set_code(grpc.StatusCode.PERMISSION_DENIED)
                 context.set_details(str(exc))
                 span.set_attr("error", "repository_not_allowed").end()
@@ -116,7 +116,7 @@ class OrchestratorServicer:
             context.set_code(grpc.StatusCode.NOT_FOUND)
             context.set_details(
                 f"No rule configured for platform={request.platform} "
-                f"datasource={request.datasource}"
+                f"datasource={request.rule}"
             )
             span.set_attr("error", "no_rule").end()
             m = _m()
@@ -140,7 +140,7 @@ class OrchestratorServicer:
         tenant = tenants.tenant_of_push(rule_config, pushed)
         if tenant is None:
             logger.warning("ProcessWebhook refused platform=%s datasource=%s: no tenant owns %s",
-                           request.platform, request.datasource, ", ".join(pushed) or "the repository")
+                           request.platform, request.rule, ", ".join(pushed) or "the repository")
             context.set_code(grpc.StatusCode.PERMISSION_DENIED)
             context.set_details(f"no declared tenant owns {', '.join(pushed) or 'the repository this push names'}")
             span.set_attr("error", "no_tenant").end()
@@ -149,7 +149,7 @@ class OrchestratorServicer:
         task = process_webhook_task.apply_async(
             kwargs={
                 "platform": request.platform,
-                "datasource": request.datasource,
+                "datasource": request.rule,
                 "raw_payload": request.raw_payload,
                 "headers": dict(request.headers),
                 "received_at": _proto_ts_to_float(request.received_at),
@@ -160,7 +160,7 @@ class OrchestratorServicer:
         )
         # So a Git poll that runs while this waits in the queue does not take the push for a lost one.
         from app.pipeline import push_attempts
-        push_attempts.accepted(tenant=tenant, datasource=request.datasource, platform=request.platform,
+        push_attempts.accepted(tenant=tenant, datasource=request.rule, platform=request.platform,
                                rule_config=rule_config, raw_payload=request.raw_payload)
 
         span.set_attr("task_id", task.id).end()
@@ -246,10 +246,10 @@ class OrchestratorServicer:
         return None
 
     # ------------------------------------------------------------------
-    # SyncDatasource  (called by watcher-service after drift detection)
+    # SyncRule  (called by watcher-service after drift detection)
     # ------------------------------------------------------------------
 
-    def SyncDatasource(self, request, context: "ServicerContext"):
+    def SyncRule(self, request, context: "ServicerContext"):
         """
         Enqueue a Celery sync_all_task for the given datasource/tenant.
         Returns immediately with the task_id; the watcher polls separately.
@@ -258,28 +258,28 @@ class OrchestratorServicer:
 
         tenant_id = request.tenant or None
         logger.info(
-            "SyncDatasource: datasource=%s platform=%s tenant=%s reason=%s",
-            request.datasource, request.platform, tenant_id, request.reason,
+            "SyncRule: datasource=%s platform=%s tenant=%s reason=%s",
+            request.rule, request.platform, tenant_id, request.reason,
         )
 
         task = sync_all_task.apply_async(
             kwargs={
                 "rules":      [],       # loader resolves from CUE bundle at runtime
                 "tenant_id":  tenant_id,
-                "datasource": request.datasource or None,
+                "datasource": request.rule or None,
                 "platform":   request.platform or None,
             },
             queue="sync",
         )
 
-        logger.info("SyncDatasource: enqueued sync_all_task id=%s", task.id)
+        logger.info("SyncRule: enqueued sync_all_task id=%s", task.id)
         return _sync_response(task_id=task.id, status="accepted")
 
     # ------------------------------------------------------------------
-    # CheckDatasource  (called by watcher-service before healing)
+    # CheckRule  (called by watcher-service before healing)
     # ------------------------------------------------------------------
 
-    def CheckDatasource(self, request, context: "ServicerContext"):
+    def CheckRule(self, request, context: "ServicerContext"):
         """
         Compare a datasource's live state with the desired state from Git.
         The watcher sees any write as a change; this tells it whether the
@@ -287,8 +287,8 @@ class OrchestratorServicer:
         """
         from app.ui.drift import check_datasource
 
-        status, drifted, message = check_datasource(request.datasource, request.platform, request.tenant)
-        logger.info("CheckDatasource: datasource=%s status=%s %s", request.datasource, status, message)
+        status, drifted, message = check_datasource(request.rule, request.platform, request.tenant)
+        logger.info("CheckRule: datasource=%s status=%s %s", request.rule, status, message)
         return _check_response(status, drifted, message)
 
     # ------------------------------------------------------------------
@@ -303,13 +303,14 @@ class OrchestratorServicer:
         """
         from vartrack.v1.services import watcher_pb2  # type: ignore
         from app.ui.drift import watch_targets
+        from app.pipeline.rule_layers import rule_name
 
         targets = watch_targets()
         logger.debug("ListWatchTargets: %d target(s)", len(targets))
         return watcher_pb2.ListWatchTargetsResponse(targets=[
             watcher_pb2.WatchTarget(
                 platform=str(rule.get("platform", "")),
-                datasource=str(rule.get("datasource", "")),
+                rule=rule_name(rule),
                 tenant_id=tid,
             )
             for tid, rule in targets
@@ -385,7 +386,7 @@ def create_server(
             OrchestratorServicer(rule_registry), server
         )
     except ImportError:
-        logger.warning("watcher proto stubs not found — SyncDatasource RPC unavailable; run: buf generate && pip install -e .")
+        logger.warning("watcher proto stubs not found — SyncRule RPC unavailable; run: buf generate && pip install -e .")
 
     # Register the CLI service (gateway → orchestrator for vt / the UI Playground).
     from app.grpc_server.cli_servicer import CLI_PROTO_AVAILABLE, CLIServicer
@@ -481,7 +482,7 @@ def _sync_response(task_id: str, status: str):
     if PROTO_AVAILABLE:
         try:
             from vartrack.v1.services import watcher_pb2  # type: ignore
-            return watcher_pb2.SyncDatasourceResponse(task_id=task_id, status=status)
+            return watcher_pb2.SyncRuleResponse(task_id=task_id, status=status)
         except ImportError:
             pass
     return type("R", (), {"task_id": task_id, "status": status})()
@@ -489,7 +490,7 @@ def _sync_response(task_id: str, status: str):
 
 def _check_response(status: str, drifted: list[str], message: str):
     from vartrack.v1.services import watcher_pb2  # type: ignore
-    resp = watcher_pb2.CheckDatasourceResponse
+    resp = watcher_pb2.CheckRuleResponse
     codes = {
         "in_sync": resp.STATUS_IN_SYNC,
         "drifted": resp.STATUS_DRIFTED,

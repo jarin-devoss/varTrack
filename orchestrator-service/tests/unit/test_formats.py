@@ -308,8 +308,8 @@ LABELS = MagicMock(tenant_id="acme", as_s3_tags=lambda: "a=b")
 def _s3(**cfg):
     from app.pipeline.sinks.s3 import S3Sink
     from app.pipeline.sinks.settings import Settings
-    sink = S3Sink(settings=Settings.of("s3", bucket="b", prefix="cfg", update_strategy="STRATEGY_FILE", **cfg.pop("settings", {})),
-                  rule_config=cfg)
+    sink = S3Sink(settings=Settings.of("s3", bucket="b", prefix="cfg", **cfg.pop("settings", {})),
+                  rule_config={"update_strategy": "STRATEGY_FILE", **cfg})
     sink._s3.reset_mock(return_value=True, side_effect=True)    # the stubbed boto3 client is one object for every sink
     return sink
 
@@ -376,8 +376,8 @@ def test_s3_leaves_an_object_alone_that_already_holds_the_file():
 def _linux(tmp_path, file_name, **rule):
     from app.pipeline.sinks.linux_server import LinuxServerSink
     from app.pipeline.sinks.settings import Settings
-    sink = LinuxServerSink(settings=Settings.of("linux_server", file_paths=[str(tmp_path / file_name)], update_strategy="STRATEGY_FILE"),
-                           rule_config={"env_as_filename": False, **rule})
+    sink = LinuxServerSink(settings=Settings.of("linux_server", file_paths=[str(tmp_path / file_name)]),
+                           rule_config={"env_as_filename": False, "update_strategy": "STRATEGY_FILE", **rule})
     return sink
 
 
@@ -422,6 +422,7 @@ def test_a_linux_server_file_keeps_its_crlf_line_endings(tmp_path):
 
 def _checked(monkeypatch, rule, datasource="s3", **settings):
     """What the config validator says about a FILE rule, for a datasource with these settings."""
+    rule = {"update_strategy": settings.pop("update_strategy", ""), **rule}
     from app import config_validator
     from app.pipeline.sinks import settings as sink_settings
 

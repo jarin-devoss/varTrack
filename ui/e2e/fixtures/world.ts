@@ -192,7 +192,7 @@ export async function leaveBehind(baseURL: string, datasource: string, env: stri
   try {
     const stack = new Stack(http);
     const rules = JSON.parse(read('ui', 'e2e', 'world', 'bundle.json')) as Array<Record<string, unknown>>;
-    Object.assign(rules.find(r => r.datasource === datasource)!, { branch_map: { [branch]: env } });
+    Object.assign(rules.find(r => (r.name ?? r.datasource) === datasource)!, { branch_map: { [branch]: env } });
     await gitea.put(SCHEMA_REPO, 'bundle.json', JSON.stringify(rules, null, 2), `ui-e2e: ${branch} feeds ${env} for a moment`);
     await stack.warm(WORLD.tenant);
     const api = new UiApi(admin);

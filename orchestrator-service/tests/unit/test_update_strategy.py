@@ -264,9 +264,10 @@ def test_key_value_reads_one_document_per_key():
 
 # ── S3 ────────────────────────────────────────────────────────────────────────
 
-def _s3(**cfg) -> S3Sink:
+def _s3(**rule) -> S3Sink:
+    """An S3 sink for a rule that says *rule*: how it stores is the rule's update_strategy."""
     from app.pipeline.sinks.settings import Settings
-    return S3Sink(settings=Settings.of("s3", bucket="b", **cfg))
+    return S3Sink(settings=Settings.of("s3", bucket="b"), rule_config=rule)
 
 
 @pytest.mark.parametrize("cfg,flat,data,expected", [
@@ -282,8 +283,8 @@ def test_s3_config_json_follows_update_strategy(cfg, flat, data, expected):
 
 
 @pytest.mark.parametrize("cfg,per_key", [
-    ({"update_strategy": "STRATEGY_KEY_VALUE"}, True), ({"one_file_per_key": True}, True),
-    ({"update_strategy": "STRATEGY_FILE", "one_file_per_key": True}, False), ({}, False),
+    ({"update_strategy": "STRATEGY_KEY_VALUE"}, True),
+    ({"update_strategy": "STRATEGY_FILE"}, False), ({}, False),
 ])
 def test_s3_writes_one_object_per_key_for_key_value(cfg, per_key):
     assert _s3(**cfg)._one_per_key is per_key
@@ -294,11 +295,11 @@ def test_s3_writes_one_object_per_key_for_key_value(cfg, per_key):
 @pytest.mark.parametrize("strategy", ["STRATEGY_DOCUMENT", "STRATEGY_FILE"])
 def test_zookeeper_stores_flat_keys_only(strategy):
     with pytest.raises(ValueError, match="one znode per key"):
-        ZookeeperSink(settings=Settings.of("zookeeper", update_strategy=strategy))
+        ZookeeperSink(settings=Settings.of("zookeeper"), rule_config={"update_strategy": strategy})
 
 
 def test_zookeeper_takes_key_value():
-    ZookeeperSink(settings=Settings.of("zookeeper", update_strategy="STRATEGY_KEY_VALUE"))
+    ZookeeperSink(settings=Settings.of("zookeeper"), rule_config={"update_strategy": "STRATEGY_KEY_VALUE"})
 
 
 # ── a smart repair compares content, not the commit that stamped the document ─

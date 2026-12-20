@@ -28,17 +28,17 @@ Without drift detection, these changes go unnoticed until something breaks.
 
 ## How detection works
 
-The orchestrator is the one component that reads and writes the sinks: it holds their credentials and their client code. So it also does the comparing. On every poll the watcher calls `CheckDatasource`; the orchestrator reads, in each synced environment, the keys varTrack wrote and compares them with what it last synced from Git (the sync ledger). The watcher itself reads no sink and holds no sink credentials.
+The orchestrator is the one component that reads and writes the sinks: it holds their credentials and their client code. So it also does the comparing. On every poll the watcher calls `CheckRule`; the orchestrator reads, in each synced environment, the keys varTrack wrote and compares them with what it last synced from Git (the sync ledger). The watcher itself reads no sink and holds no sink credentials.
 
 ```
 Every POLL_INTERVAL (default: 60s), for each self_heal rule
   │
-  └── CheckDatasource → the orchestrator reads the sink, key by key
+  └── CheckRule → the orchestrator reads the sink, key by key
         ├── in sync  → nothing to do
         ├── syncing  → a sync is still writing: look again on the next poll
         ├── unknown  → can't tell (never synced, sink unreadable): no heal
         └── drifted  → vartrack_watcher_drift_detected_total + 1
-              └── Heal: SyncDatasource → the orchestrator re-syncs this
+              └── Heal: SyncRule → the orchestrator re-syncs this
                   datasource from the head of every branch that feeds it
 ```
 
@@ -85,8 +85,8 @@ Someone runs `db.variables.updateOne({key: "max_connections"}, {$set: {value: 5}
 
 On the next poll cycle:
 
-1. The watcher asks the orchestrator (`CheckDatasource`): Git says `50`, MongoDB has `5` — drifted
-2. `self_heal: true` → it calls `SyncDatasource` on the orchestrator
+1. The watcher asks the orchestrator (`CheckRule`): Git says `50`, MongoDB has `5` — drifted
+2. `self_heal: true` → it calls `SyncRule` on the orchestrator
 3. The orchestrator fetches the file from Git, parses it, writes `max_connections = 50` back to MongoDB
 4. The next check answers *in sync* — state restored
 

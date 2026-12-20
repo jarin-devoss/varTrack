@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ruleHref, envHref } from '../features/links';
 import { makeRule, makeTarget } from '../test/builders';
 import { EMPTY_FACETS, facetCounts, filterRules, matchesSearch } from './filters';
-import { isPinned, keyDiffers, prunes, ruleKey, syncableEnvs, tenantsOf } from './rules';
+import { isPinned, keyDiffers, prunes, ruleKey, ruleLabel, syncableEnvs, tenantsOf } from './rules';
 
 // The same platform/datasource can exist in two tenants, so a rule is identified by all three.
 const acme = makeRule({ tenant: 'acme', targets: [makeTarget({ env: 'production' })] });
@@ -14,6 +14,15 @@ describe('rule identity', () => {
     expect(ruleKey(acme)).toBe('acme/github/mongo');
     expect(ruleKey(corp)).toBe('corp/github/mongo');
     expect(ruleKey({ name: 'github/mongo' })).toBe('github/mongo');
+  });
+
+  it('names a rule by its own name, so two rules on one datasource read apart', () => {
+    const kv = makeRule({ name: 'github/mongo-kv', datasource: 'mongo' });
+    const docs = makeRule({ name: 'github/mongo-docs', datasource: 'mongo' });
+    expect(ruleLabel(kv)).toBe('mongo-kv');
+    expect(ruleLabel(docs)).toBe('mongo-docs');
+    expect(ruleLabel(acme)).toBe('mongo');
+    expect(ruleKey({ ...kv, tenant: 'acme' })).not.toBe(ruleKey({ ...docs, tenant: 'acme' }));
   });
 
   it('lists the tenants a set of rules spans, sorted and once', () => {

@@ -1,5 +1,6 @@
 import type { Rule } from '../../api/types';
 import { CopyButton, Notice } from '../../components/common';
+import { ruleLabel } from '../../lib/rules';
 
 type CueValue = string | number | boolean | string[] | Record<string, string> | { [k: string]: CueValue };
 
@@ -28,6 +29,10 @@ export function toCue(rule: Rule): string {
     datasource: rule.datasource,
     repositories: rule.repositories,
   };
+  // A rule that is not named after its datasource says its name.
+  if (ruleLabel(rule) !== rule.datasource) out.name = ruleLabel(rule);
+  if (rule.updateStrategy) out.update_strategy = rule.updateStrategy;
+  if (rule.dataStructure) out.data_structure = rule.dataStructure;
   if (rule.excludeRepositories.length) out.exclude_repositories = rule.excludeRepositories;
   if (rule.fileName) out.file_name = rule.fileName;
   // The page shows each file with the environment it feeds (path → env); the config says it the

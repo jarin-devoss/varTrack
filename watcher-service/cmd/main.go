@@ -2,8 +2,8 @@
 //
 // It asks the orchestrator which rules to watch (ListWatchTargets: those with
 // self_heal enabled that are not suspended), whether the datasource of each
-// still matches Git (CheckDatasource), and asks it to re-sync the ones that
-// drifted (SyncDatasource). The orchestrator layers the rules and reads the
+// still matches Git (CheckRule), and asks it to re-sync the ones that
+// drifted (SyncRule). The orchestrator layers the rules and reads the
 // sinks; the watcher reads no rule and holds no sink credentials. It reads
 // config.cue only for leader election.
 //

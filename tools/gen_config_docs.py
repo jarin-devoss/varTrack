@@ -108,7 +108,7 @@ def _type(name: str) -> str:
 
 # platform and datasource name the rule: a bundle.json rule says which
 # config.cue rule it layers by them; they are not settings that change.
-IDENTITY = {"platform", "datasource"}
+IDENTITY = {"platform", "datasource", "name"}
 
 
 def _where(name: str) -> tuple[str, str, str]:
@@ -125,7 +125,7 @@ def _combine(name: str) -> str:
     from app.pipeline import rule_options
 
     if name in IDENTITY:
-        return "names the rule (with `platform`/`datasource`): not changed by a layer"
+        return "names the rule (with `platform`/`datasource`/`name`): not changed by a layer"
     if name in rule_options.ADMIN_ONLY:
         return "only `config.cue` sets it"
     if name in rule_options.MERGEABLE:

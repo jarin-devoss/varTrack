@@ -20,9 +20,9 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	Watcher_SyncDatasource_FullMethodName   = "/vartrack.v1.Watcher/SyncDatasource"
+	Watcher_SyncRule_FullMethodName         = "/vartrack.v1.Watcher/SyncRule"
 	Watcher_Ping_FullMethodName             = "/vartrack.v1.Watcher/Ping"
-	Watcher_CheckDatasource_FullMethodName  = "/vartrack.v1.Watcher/CheckDatasource"
+	Watcher_CheckRule_FullMethodName        = "/vartrack.v1.Watcher/CheckRule"
 	Watcher_ListWatchTargets_FullMethodName = "/vartrack.v1.Watcher/ListWatchTargets"
 )
 
@@ -38,18 +38,18 @@ const (
 // (self-heal / drift correction).  Keeping them separate lets each service
 // evolve its API independently.
 type WatcherClient interface {
-	// SyncDatasource triggers a full re-sync for a datasource after drift is
+	// SyncRule triggers a full re-sync for a rule after drift is
 	// detected.  The orchestrator enqueues a Celery task and returns immediately;
 	// the watcher does not wait for the task to complete.
-	SyncDatasource(ctx context.Context, in *SyncDatasourceRequest, opts ...grpc.CallOption) (*SyncDatasourceResponse, error)
+	SyncRule(ctx context.Context, in *SyncRuleRequest, opts ...grpc.CallOption) (*SyncRuleResponse, error)
 	// Ping is a liveness check.  The watcher calls this on startup and before
 	// each heal attempt to confirm the orchestrator is reachable.
 	Ping(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*emptypb.Empty, error)
-	// CheckDatasource compares the live state of a datasource with the desired
+	// CheckRule compares the live state of what a rule writes with the desired
 	// state from Git, key by key.  The watcher calls it when a poll sees the
-	// datasource change, before healing: a change written by a varTrack sync
+	// rule's place change, before healing: a change written by a varTrack sync
 	// matches Git and needs no heal; anything else is drift.
-	CheckDatasource(ctx context.Context, in *CheckDatasourceRequest, opts ...grpc.CallOption) (*CheckDatasourceResponse, error)
+	CheckRule(ctx context.Context, in *CheckRuleRequest, opts ...grpc.CallOption) (*CheckRuleResponse, error)
 	// ListWatchTargets lists the rules the watcher keeps in sync: self_heal on,
 	// and not suspended. The orchestrator is the one service that layers
 	// config.cue, a tenant's bundle.json and a repository's vartrack.json into
@@ -66,10 +66,10 @@ func NewWatcherClient(cc grpc.ClientConnInterface) WatcherClient {
 	return &watcherClient{cc}
 }
 
-func (c *watcherClient) SyncDatasource(ctx context.Context, in *SyncDatasourceRequest, opts ...grpc.CallOption) (*SyncDatasourceResponse, error) {
+func (c *watcherClient) SyncRule(ctx context.Context, in *SyncRuleRequest, opts ...grpc.CallOption) (*SyncRuleResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(SyncDatasourceResponse)
-	err := c.cc.Invoke(ctx, Watcher_SyncDatasource_FullMethodName, in, out, cOpts...)
+	out := new(SyncRuleResponse)
+	err := c.cc.Invoke(ctx, Watcher_SyncRule_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -86,10 +86,10 @@ func (c *watcherClient) Ping(ctx context.Context, in *emptypb.Empty, opts ...grp
 	return out, nil
 }
 
-func (c *watcherClient) CheckDatasource(ctx context.Context, in *CheckDatasourceRequest, opts ...grpc.CallOption) (*CheckDatasourceResponse, error) {
+func (c *watcherClient) CheckRule(ctx context.Context, in *CheckRuleRequest, opts ...grpc.CallOption) (*CheckRuleResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(CheckDatasourceResponse)
-	err := c.cc.Invoke(ctx, Watcher_CheckDatasource_FullMethodName, in, out, cOpts...)
+	out := new(CheckRuleResponse)
+	err := c.cc.Invoke(ctx, Watcher_CheckRule_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -118,18 +118,18 @@ func (c *watcherClient) ListWatchTargets(ctx context.Context, in *emptypb.Empty,
 // (self-heal / drift correction).  Keeping them separate lets each service
 // evolve its API independently.
 type WatcherServer interface {
-	// SyncDatasource triggers a full re-sync for a datasource after drift is
+	// SyncRule triggers a full re-sync for a rule after drift is
 	// detected.  The orchestrator enqueues a Celery task and returns immediately;
 	// the watcher does not wait for the task to complete.
-	SyncDatasource(context.Context, *SyncDatasourceRequest) (*SyncDatasourceResponse, error)
+	SyncRule(context.Context, *SyncRuleRequest) (*SyncRuleResponse, error)
 	// Ping is a liveness check.  The watcher calls this on startup and before
 	// each heal attempt to confirm the orchestrator is reachable.
 	Ping(context.Context, *emptypb.Empty) (*emptypb.Empty, error)
-	// CheckDatasource compares the live state of a datasource with the desired
+	// CheckRule compares the live state of what a rule writes with the desired
 	// state from Git, key by key.  The watcher calls it when a poll sees the
-	// datasource change, before healing: a change written by a varTrack sync
+	// rule's place change, before healing: a change written by a varTrack sync
 	// matches Git and needs no heal; anything else is drift.
-	CheckDatasource(context.Context, *CheckDatasourceRequest) (*CheckDatasourceResponse, error)
+	CheckRule(context.Context, *CheckRuleRequest) (*CheckRuleResponse, error)
 	// ListWatchTargets lists the rules the watcher keeps in sync: self_heal on,
 	// and not suspended. The orchestrator is the one service that layers
 	// config.cue, a tenant's bundle.json and a repository's vartrack.json into
@@ -145,14 +145,14 @@ type WatcherServer interface {
 // pointer dereference when methods are called.
 type UnimplementedWatcherServer struct{}
 
-func (UnimplementedWatcherServer) SyncDatasource(context.Context, *SyncDatasourceRequest) (*SyncDatasourceResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method SyncDatasource not implemented")
+func (UnimplementedWatcherServer) SyncRule(context.Context, *SyncRuleRequest) (*SyncRuleResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SyncRule not implemented")
 }
 func (UnimplementedWatcherServer) Ping(context.Context, *emptypb.Empty) (*emptypb.Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Ping not implemented")
 }
-func (UnimplementedWatcherServer) CheckDatasource(context.Context, *CheckDatasourceRequest) (*CheckDatasourceResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method CheckDatasource not implemented")
+func (UnimplementedWatcherServer) CheckRule(context.Context, *CheckRuleRequest) (*CheckRuleResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CheckRule not implemented")
 }
 func (UnimplementedWatcherServer) ListWatchTargets(context.Context, *emptypb.Empty) (*ListWatchTargetsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListWatchTargets not implemented")
@@ -177,20 +177,20 @@ func RegisterWatcherServer(s grpc.ServiceRegistrar, srv WatcherServer) {
 	s.RegisterService(&Watcher_ServiceDesc, srv)
 }
 
-func _Watcher_SyncDatasource_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(SyncDatasourceRequest)
+func _Watcher_SyncRule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SyncRuleRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(WatcherServer).SyncDatasource(ctx, in)
+		return srv.(WatcherServer).SyncRule(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: Watcher_SyncDatasource_FullMethodName,
+		FullMethod: Watcher_SyncRule_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(WatcherServer).SyncDatasource(ctx, req.(*SyncDatasourceRequest))
+		return srv.(WatcherServer).SyncRule(ctx, req.(*SyncRuleRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -213,20 +213,20 @@ func _Watcher_Ping_Handler(srv interface{}, ctx context.Context, dec func(interf
 	return interceptor(ctx, in, info, handler)
 }
 
-func _Watcher_CheckDatasource_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(CheckDatasourceRequest)
+func _Watcher_CheckRule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CheckRuleRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(WatcherServer).CheckDatasource(ctx, in)
+		return srv.(WatcherServer).CheckRule(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: Watcher_CheckDatasource_FullMethodName,
+		FullMethod: Watcher_CheckRule_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(WatcherServer).CheckDatasource(ctx, req.(*CheckDatasourceRequest))
+		return srv.(WatcherServer).CheckRule(ctx, req.(*CheckRuleRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -257,16 +257,16 @@ var Watcher_ServiceDesc = grpc.ServiceDesc{
 	HandlerType: (*WatcherServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
-			MethodName: "SyncDatasource",
-			Handler:    _Watcher_SyncDatasource_Handler,
+			MethodName: "SyncRule",
+			Handler:    _Watcher_SyncRule_Handler,
 		},
 		{
 			MethodName: "Ping",
 			Handler:    _Watcher_Ping_Handler,
 		},
 		{
-			MethodName: "CheckDatasource",
-			Handler:    _Watcher_CheckDatasource_Handler,
+			MethodName: "CheckRule",
+			Handler:    _Watcher_CheckRule_Handler,
 		},
 		{
 			MethodName: "ListWatchTargets",

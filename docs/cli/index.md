@@ -42,32 +42,32 @@ export VARTRACK_PLATFORM=gitea   # only with several platforms
 
 ### `vt sync`
 
-Push a local file to a datasource. Runs the full ETL pipeline.
+Push a local file through a rule, to the datasource the rule writes to. Runs the full ETL pipeline.
 
 ```bash
 # Basic sync
 vt sync \
   --file       configs/app.yaml \
-  --datasource mongo \
+  --rule mongo \
   --env        production
 
 # Dry-run — see what would be written without touching the datasource
-vt sync --file configs/app.yaml --datasource mongo --env staging --dry-run
+vt sync --file configs/app.yaml --rule mongo --env staging --dry-run
 
 # Wait for the task to complete
-vt sync --file configs/app.yaml --datasource mongo --env production --wait
+vt sync --file configs/app.yaml --rule mongo --env production --wait
 
 # Custom timeout and label
 vt sync \
   --file       configs/app.yaml \
-  --datasource mongo \
+  --rule mongo \
   --env        production \
   --wait       \
   --timeout    10m \
   --label      "release/v2.3.1"
 
 # Output raw JSON
-vt sync --file configs/app.yaml --datasource mongo --env staging --json
+vt sync --file configs/app.yaml --rule mongo --env staging --json
 ```
 
 **Flags:**
@@ -76,8 +76,8 @@ vt sync --file configs/app.yaml --datasource mongo --env staging --json
 |---|---|---|
 | `--file` | — | Path to the config file (**required**, unless `--revision` is given) |
 | `--revision` | — | Sync the rule's file as it is in Git at this branch or tag, instead of `--file` |
-| `--datasource` | — | Target datasource name (**required**) |
-| `--platform` | — | Platform of the rule (for example `github`, `gitea-internal`); needed only when rules on several platforms write to the datasource |
+| `--rule` | — | Name of the rule to sync with (**required**): its `name`, or its datasource when it has none |
+| `--platform` | — | Platform of the rule (for example `github`, `gitea-internal`); needed only when rules of one name are on several platforms |
 | `--env` | — | Deployment environment (**required**) |
 | `--tenant` | from context | Tenant to act for. Left out, the one tenant your Git access reaches is used; with several, `vt` asks you to name one. A tenant you cannot reach is refused |
 | `--dry-run` | false | Validate without writing |
@@ -96,10 +96,10 @@ Validate a file against the CUE schema without syncing. Exits with code 1 on fai
 vt validate --file configs/app.yaml
 
 # Specify the datasource to select the right schema
-vt validate --file configs/app.yaml --datasource mongo
+vt validate --file configs/app.yaml --rule mongo
 
 # With tenant
-vt validate --file configs/app.yaml --datasource mongo --tenant myapp
+vt validate --file configs/app.yaml --rule mongo --tenant myapp
 ```
 
 **Flags:**
@@ -107,8 +107,8 @@ vt validate --file configs/app.yaml --datasource mongo --tenant myapp
 | Flag | Default | Description |
 |---|---|---|
 | `--file` | — | Path to the config file (**required**) |
-| `--datasource` | — | Datasource name (selects the schema) |
-| `--platform` | — | Platform of the rule; needed only when rules on several platforms write to the datasource |
+| `--rule` | — | Rule name (selects the schema) |
+| `--platform` | — | Platform of the rule; needed only when rules of one name are on several platforms |
 | `--tenant` | from context | Tenant to act for. Left out, the one tenant your Git access reaches is used; with several, `vt` asks you to name one. A tenant you cannot reach is refused |
 | `--format` | auto | File format override |
 | `--json` | false | Print result as JSON |
@@ -133,7 +133,7 @@ The file's name says what it is: `vartrack.json` (also under `.github/`, `.gitea
 
 | It reports | What it means |
 |---|---|
-| **errors** | what a sync rejects: invalid JSON, a value of the wrong type, a `sync_mode` that is not a mode, a second rule for one platform and datasource, a rule `config.cue` does not have or a tenant may not layer |
+| **errors** | what a sync rejects: invalid JSON, a value of the wrong type, a `sync_mode` that is not a mode, a second rule with one platform and name, a rule `config.cue` does not have or a tenant may not layer |
 | **warnings** | what a sync ignores: keys only `config.cue` sets, [removed options](../configuration/schema-registry.md#how-a-rule-is-built), `prune` that has no effect on a whole-object sink |
 | **migrations** | options under a name that changed (`env_as_branch` → `branch_as_env`); a sync still reads them |
 

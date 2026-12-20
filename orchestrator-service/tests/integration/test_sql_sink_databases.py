@@ -64,8 +64,10 @@ class Server:
                 "database": self.name, "username": self.login["user"], "password": self.login["password"], **more}
 
     def sink(self, rule: dict | None = None, **more) -> SqlSink:
+        # How values are stored is the rule's to say, not the server's.
+        strategy = {"update_strategy": more.pop("update_strategy")} if "update_strategy" in more else {}
         return SqlSink(settings=Settings.of("sql", **self.settings(**more)), tenant_id="acme",
-                       rule_config={"platform": "gh", "datasource": "sql-config", **(rule or {})})
+                       rule_config={"platform": "gh", "datasource": "sql-config", **strategy, **(rule or {})})
 
     def rows(self, table: str = "vartrack_config", where: str = "") -> dict[str, str]:
         """{key: value} of the table's key rows, read by the test's own connection."""

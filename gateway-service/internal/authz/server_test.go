@@ -16,8 +16,8 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 
 	"gateway-service/internal/authz"
-	"vartrack/libs/grants"
 	pb "vartrack/libs/gen/vartrack/v1/services"
+	"vartrack/libs/grants"
 )
 
 const authzSecret = "an-authz-secret-of-at-least-32-chars"
@@ -78,7 +78,7 @@ func TestTheServiceAnswersLikeTheEngine(t *testing.T) {
 	client := serve(t, newWorld(t, ""), authzSecret)
 	ctx := signed(t, grants.AudienceAuthz, authzSecret)
 	facts := &pb.RuleFacts{
-		Platform: "gitea", Datasource: "tenant-redis", Repositories: []string{"acme/configs"},
+		Platform: "gitea", Name: "tenant-redis", Repositories: []string{"acme/configs"},
 		BranchMap: map[string]string{"main": "production", "develop": "staging"},
 	}
 	id := func(token string) []*pb.Identity { return []*pb.Identity{{Platform: "gitea", Token: token}} }
@@ -94,7 +94,7 @@ func TestTheServiceAnswersLikeTheEngine(t *testing.T) {
 	}
 
 	list, err := client.ReadableRules(ctx, &pb.ReadableRulesRequest{Identities: id("rae"), Rules: []*pb.RuleFacts{facts,
-		{Platform: "gitea", Datasource: "hidden", Repositories: []string{"acme/secret-configs"}}}})
+		{Platform: "gitea", Name: "hidden", Repositories: []string{"acme/secret-configs"}}}})
 	if err != nil || len(list.GetRules()) != 1 || list.GetRules()[0].GetIndex() != 0 ||
 		list.GetRules()[0].GetPermission() != "read" || list.GetRules()[0].GetCanSync() {
 		t.Errorf("ReadableRules: %+v, %v", list, err)
@@ -104,13 +104,13 @@ func TestTheServiceAnswersLikeTheEngine(t *testing.T) {
 	if _, err := client.Identify(ctx, &pb.IdentifyRequest{Identity: &pb.Identity{Platform: "gitea", Token: "mallory"}}); status.Code(err) != codes.Unauthenticated {
 		t.Errorf("a rejected token: %v", err)
 	}
-	if _, err := client.Decide(ctx, &pb.DecideRequest{Identities: id("wes"), Action: "read", RuleDatasource: "nowhere"}); status.Code(err) != codes.NotFound {
+	if _, err := client.Decide(ctx, &pb.DecideRequest{Identities: id("wes"), Action: "read", RuleName: "nowhere"}); status.Code(err) != codes.NotFound {
 		t.Errorf("no such rule: %v", err)
 	}
 	if _, err := client.Identify(ctx, &pb.IdentifyRequest{Identity: &pb.Identity{Token: "wes"}}); status.Code(err) != codes.InvalidArgument {
 		t.Errorf("no platform named, two in the bundle: %v", err)
 	}
-	if _, err := client.Decide(ctx, &pb.DecideRequest{Identities: id("wes"), Action: "read", RuleDatasource: "mongo-primary"}); status.Code(err) != codes.InvalidArgument {
+	if _, err := client.Decide(ctx, &pb.DecideRequest{Identities: id("wes"), Action: "read", RuleName: "mongo-primary"}); status.Code(err) != codes.InvalidArgument {
 		t.Errorf("a datasource on two platforms, none named: %v", err)
 	}
 }

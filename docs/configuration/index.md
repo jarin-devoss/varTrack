@@ -48,11 +48,11 @@ flowchart LR
 
 ## How a rule is built
 
-A sync looks up the rule for the push's platform and datasource and builds it in layers.
+A sync looks up the rule for the push's platform and the rule's name and builds it in layers.
 Each layer overrides the one before it, option by option:
 
 1. **`config.cue`** — the rule as the team running varTrack wrote it.
-2. **`bundle.json`** — the tenant's settings for the same platform and datasource.
+2. **`bundle.json`** — the tenant's settings for the same platform and name.
 3. **`vartrack.json`** — the pushed repository's settings, read at the newest commit of the pushed branch (the pushed commit with `apply_commit: PUSHED`, and for tags and pull requests).
 4. **`force`** — the `config.cue` rule's `force` block, applied last: what no tenant or
    repository may change.
@@ -85,13 +85,16 @@ in `vartrack.json` they are ignored and logged.
 <!-- rule-options:admin-only -->
 - [`adopt`](rule-options.md#adopt)
 - [`after`](rule-options.md#after)
+- [`data_structure`](rule-options.md#data_structure)
 - [`exclude_repositories`](rule-options.md#exclude_repositories)
 - [`force`](rule-options.md#force)
+- [`name`](rule-options.md#name)
 - [`overrides`](rule-options.md#overrides)
 - [`repositories`](rule-options.md#repositories)
 - [`secret_manager`](rule-options.md#secret_manager)
 - [`self_heal`](rule-options.md#self_heal)
 - [`tenants`](rule-options.md#tenants)
+- [`update_strategy`](rule-options.md#update_strategy)
 <!-- /rule-options:admin-only -->
 
 A datasource's connection settings — its endpoint, database, bucket, host and credentials —
@@ -171,7 +174,7 @@ A push to `acme/payments` syncs with:
 |---|---|---|
 | `config.cue` | `vt bundle validate config.cue` locally; the gateway also refuses to start on a field the bundle does not have | your machine, CI |
 | `bundle.json`, `vartrack.json` | `vt validate-config` — with no file named it checks the `vartrack.json` files of the current directory; exits 1 on errors or warnings, and with `--strict` also on renamed options | the config repository's CI ([example](../cli/cicd.md)) |
-| A config file against its CUE schema | `vt validate --file configs/app.yaml --datasource mongo` | CI, before merging |
+| A config file against its CUE schema | `vt validate --file configs/app.yaml --rule mongo` | CI, before merging |
 
 A file that cannot be used stops the sync instead of being half-applied: a `vartrack.json` that
 is not valid JSON fails its sync, and a `bundle.json` that does not parse leaves the tenant

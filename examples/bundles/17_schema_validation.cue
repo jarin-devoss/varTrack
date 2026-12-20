@@ -33,7 +33,6 @@ bundle: {
 				endpoint:        "mongodb://mongo:27017"
 				database:        "vartrack"
 				collection:      "variables"
-				update_strategy: "STRATEGY_DOCUMENT"
 			}
 		},
 		{

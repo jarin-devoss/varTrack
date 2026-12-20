@@ -804,8 +804,8 @@ class SqlSchemaSink(BaseSink):
         engine = str(settings.get("engine") or "")
         if engine not in _ENGINES:
             raise ValueError(f"sql datasource {settings.name}: engine must be postgres or mysql")
-        if settings.get("update_strategy", STRATEGY) != STRATEGY:
-            raise ValueError(f"sql datasource {settings.name}: update_strategy can only be {STRATEGY}")
+        if (rule_config or {}).get("update_strategy", STRATEGY) != STRATEGY:
+            raise ValueError(f"sql datasource {settings.name}: the rule's update_strategy can only be {STRATEGY}")
         if not _IDENTIFIER.match(str(settings.get("history_table") or "vartrack_schema_history")):
             raise ValueError(f"sql datasource {settings.name}: history_table must be a plain table name")
         self._settings = settings

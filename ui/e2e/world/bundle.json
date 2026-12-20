@@ -38,7 +38,8 @@
   },
   {
     "platform": "gitea",
-    "datasource": "mongo-document",
+    "datasource": "mongo",
+    "name": "mongo-document",
     "file_path_map": {
       "team-a": "team-a/app-settings.yaml",
       "team-b": "team-b/app-settings.yaml"
@@ -58,7 +59,8 @@
   },
   {
     "platform": "gitea",
-    "datasource": "mongo-primary",
+    "datasource": "mongo",
+    "name": "mongo-primary",
     "file_name": "app-settings.yaml",
     "branch": "develop",
     "destination_template": "ui-mongo-primary",
@@ -68,7 +70,8 @@
   },
   {
     "platform": "gitea",
-    "datasource": "mongo-file",
+    "datasource": "mongo",
+    "name": "mongo-file",
     "file_name": "app-settings.yaml",
     "branch_map": {
       "main": "production"
@@ -92,7 +95,8 @@
   },
   {
     "platform": "gitea",
-    "datasource": "mongo-dr",
+    "datasource": "mongo",
+    "name": "mongo-dr",
     "file_name": "app-settings.yaml",
     "branch_map": {
       "main": "production"

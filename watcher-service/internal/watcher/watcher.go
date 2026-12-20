@@ -7,7 +7,7 @@
 // service that layers config.cue, the tenants' bundle.json and the
 // repositories' vartrack.json into rules — says which rules to watch
 // (Watcher.ListWatchTargets), reads the sinks and compares them, key by key,
-// with the state it last synced from Git (Watcher.CheckDatasource). The
+// with the state it last synced from Git (Watcher.CheckRule). The
 // watcher holds no sink connections and no copy of the rules: it asks for the
 // work instead of reading it from configuration.
 package watcher
@@ -40,10 +40,10 @@ type Target struct {
 // NewTarget is the Target for a rule the orchestrator listed.
 func NewTarget(t healer.WatchTarget) Target {
 	return Target{
-		Name:   t.Platform + "/" + t.Datasource,
+		Name:   t.Platform + "/" + t.Rule,
 		Tenant: t.Tenant,
 		Request: healer.HealRequest{
-			Datasource: t.Datasource,
+			Rule: t.Rule,
 			Platform:   t.Platform,
 			Tenant:     t.Tenant,
 		},

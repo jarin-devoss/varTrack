@@ -183,7 +183,7 @@ test.describe('a document rule set to GIT_SMART_REPAIR (gitea/mongo)', () => {
   // that is already there, so a document someone edited was "unchanged" and was never put back.
   test.beforeEach(async ({ gitea, stack, adminApi }) => {
     const rules = JSON.parse(world) as Array<Record<string, unknown>>;
-    Object.assign(rules.find(r => r.datasource === 'mongo')!, { sync_mode: 'GIT_SMART_REPAIR' });
+    Object.assign(rules.find(r => (r.name ?? r.datasource) === 'mongo')!, { sync_mode: 'GIT_SMART_REPAIR' });
     await gitea.put(SCHEMA_REPO, 'bundle.json', JSON.stringify(rules, null, 2), 'ui-e2e: gitea/mongo repairs smartly', 'main');
     await stack.warm();
     await adminApi.succeeded((await adminApi.sync(RULE, ['staging']))[0]);

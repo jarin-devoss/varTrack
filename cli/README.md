@@ -37,7 +37,7 @@ vt login \
   --token  "$GIT_TOKEN"
 ```
 
-When the gateway has rules on several Git platforms, say which one your token is for. A token is shown to one platform only, never tried on all of them, so a request that names no datasource needs it:
+When the gateway has rules on several Git platforms, say which one your token is for. A token is shown to one platform only, never tried on all of them, so a request that names no rule needs it:
 
 ```bash
 vt login --server https://gateway.example.com --token "$GIT_TOKEN" --platform gitea

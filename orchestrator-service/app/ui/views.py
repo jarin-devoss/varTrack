@@ -17,6 +17,8 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from app.pipeline import repo_scope
+from app.pipeline.sinks.base import strategy_of
+from app.pipeline.rule_layers import rule_name as _rule_identity
 from app.tasks.payload import extract_prune_config
 from app.ui import ledger
 
@@ -42,7 +44,7 @@ def sink_type(rule: dict) -> str:
 
 
 def rule_name(rule: dict) -> str:
-    return f"{rule.get('platform', 'github')}/{rule.get('datasource', '')}"
+    return f"{rule.get('platform', 'github')}/{_rule_identity(rule)}"
 
 
 def _sync_mode(raw: Any) -> str:
@@ -141,6 +143,17 @@ NOT_SHOWN_IN_UI: dict[str, str] = {
 }
 
 
+def _how_it_stores(rule: dict) -> dict[str, str]:
+    """What the rule says of how it stores its values ("" when it does not say): two rules on one datasource
+    differ here."""
+    try:
+        strategy = strategy_of(rule)
+    except ValueError:
+        strategy = "STRATEGY_UNSPECIFIED"
+    structure = str(rule.get("data_structure") or "").upper().removeprefix("DATA_STRUCTURE_")
+    return {"updateStrategy": "" if strategy == "STRATEGY_UNSPECIFIED" else strategy, "dataStructure": structure}
+
+
 def rule_base(rule: dict, tenant: str) -> dict[str, Any]:
     repos = list(rule.get("repositories") or [])
     if not repos and rule.get("repo_url"):
@@ -162,6 +175,7 @@ def rule_base(rule: dict, tenant: str) -> dict[str, Any]:
         "prAsEnv": bool(rule.get("pr_as_env", False)),
         "tagAsEnv": bool(rule.get("tag_as_env", False)),
         "destinationTemplate": destination_template(rule),
+        **_how_it_stores(rule),
         "syncMode": _sync_mode(rule.get("sync_mode")),
         "applyCommit": _apply_commit(rule.get("apply_commit")),
         "selfHeal": bool(rule.get("self_heal", False)),
@@ -187,7 +201,7 @@ def _read_current(rule: dict, tenant: str, env: str, keys: list[str]) -> tuple[d
         if type(sink).read_values is BaseSink.read_values:
             return None, f"reading current values from {sink_type(rule)} isn't supported yet"
         sink.strict_reads = True  # a failed read is "can't tell", not "every key is missing"
-        return sink.read_values(keys, datasource, env), None
+        return sink.read_values(keys, _rule_identity(rule), env), None
     except Exception as exc:
         return None, f"read failed: {exc}"
     finally:
@@ -301,7 +315,7 @@ def would_change(rule: dict, tenant: str, env: str, desired: dict[str, str],
 
 
 def _cache_key(rule: dict, tenant: str, record: dict) -> tuple:
-    return (tenant, rule.get("datasource"), record["env"])
+    return (tenant, _rule_identity(rule), record["env"])
 
 
 def _usable(hit: tuple | None, record: dict) -> bool:
@@ -438,7 +452,7 @@ def _compare_now(rule: dict, tenant: str, record: dict, cache_key: tuple) -> dic
                     "reason": "no longer read by the rule",
                 })
         if gone:
-            ledger.settle_let_go(tenant=tenant, datasource=str(rule.get("datasource", "")), env=env, gone=gone)
+            ledger.settle_let_go(tenant=tenant, datasource=_rule_identity(rule), env=env, gone=gone)
         for name, reason in _unmanaged(rule, tenant, env, list(desired)):
             # drift_ignore names these too: a table an application makes itself is shown, and not reported.
             keys.append({"key": name, "liveValue": reason, "secret": False, "protected": False,
@@ -466,7 +480,7 @@ def compare_all(rules: list[dict], tenant: str, records: list[dict]) -> None:
     rest are read together, so a sink that is slow to answer (or unreachable)
     delays the list by its own wait, not by the sum of everyone's.
     """
-    pairs = [(rule, rec) for rule in rules for rec in records if rec.get("datasource") == rule.get("datasource")]
+    pairs = [(rule, rec) for rule in rules for rec in records if rec.get("datasource") == _rule_identity(rule)]
     cold = []
     for rule, rec in pairs:
         with _compare_lock:
@@ -485,7 +499,7 @@ def _drift_marker(tenant: str, rule: dict, env: str, differs: bool) -> str | Non
     """Remember when drift was first seen, and emit DriftDetected once per episode."""
     try:
         r = ledger._redis()
-        key = f"vt:ui:drift:{tenant}:{rule.get('datasource')}:{env}"
+        key = f"vt:ui:drift:{tenant}:{_rule_identity(rule)}:{env}"
         if not differs:
             r.delete(key)
             return None
@@ -588,7 +602,7 @@ def unsynced_target(rule: dict, tenant: str, env: str, branch: str) -> dict[str,
 def rule_view(rule: dict, tenant: str, records: list[dict], tasks: list[dict]) -> dict[str, Any]:
     name = rule_name(rule)
     rule_tasks = [t for t in tasks if t.get("rule") == name]
-    mine = [rec for rec in sorted(records, key=lambda r: r.get("env", "")) if rec.get("datasource") == rule.get("datasource")]
+    mine = [rec for rec in sorted(records, key=lambda r: r.get("env", "")) if rec.get("datasource") == _rule_identity(rule)]
     targets = []
     for rec in mine:
         # Every file it was synced from is one the rule no longer reads (its file_name changed since, with no push):

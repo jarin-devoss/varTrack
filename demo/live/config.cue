@@ -50,7 +50,6 @@ bundle: {
 				collection:      "variables"
 				auth_source:     "admin"
 				max_pool_size:   5
-				update_strategy: "STRATEGY_DOCUMENT"
 			}
 		},
 		{

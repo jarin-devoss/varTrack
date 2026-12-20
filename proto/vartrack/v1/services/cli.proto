@@ -58,8 +58,8 @@ service CLIService {
 // ────────────────────────────────────────────
 
 message SyncFileRequest {
-  // Name of the datasource defined in the CUE bundle (e.g. "mongo-primary").
-  string datasource = 1 [(google.api.field_behavior) = REQUIRED];
+  // Name of the rule in the CUE bundle: its datasource ("mongo-primary") unless it has a name ("mongo-kv").
+  string rule = 1 [(google.api.field_behavior) = REQUIRED];
 
   // Target environment (e.g. "production", "staging", "pr-42").
   string env = 2 [(google.api.field_behavior) = REQUIRED];
@@ -89,8 +89,8 @@ message SyncFileRequest {
   string revision = 9 [(google.api.field_behavior) = OPTIONAL];
 
   // The platform of the rule (e.g. "github", "gitea-internal"). A rule is
-  // identified by its platform and datasource; this is needed only when rules
-  // on several platforms write to the datasource, and the request is refused
+  // identified by its platform and name; this is needed only when rules
+  // on several platforms have that name, and the request is refused
   // with the platforms to pick from when it is left out then.
   string platform = 10 [(google.api.field_behavior) = OPTIONAL];
 }
@@ -120,14 +120,14 @@ message ValidateFileRequest {
   // File format hint.
   string format = 3 [(google.api.field_behavior) = OPTIONAL];
 
-  // Datasource name — used to select the right schema from the registry.
-  string datasource = 4 [(google.api.field_behavior) = OPTIONAL];
+  // Rule name — used to select the right schema from the registry.
+  string rule = 4 [(google.api.field_behavior) = OPTIONAL];
 
   // Tenant identifier.
   string tenant_id = 5 [(google.api.field_behavior) = OPTIONAL];
 
   // The platform of the rule; needed only when rules on several platforms
-  // write to the datasource (see SyncFileRequest.platform).
+  // have the rule's name (see SyncFileRequest.platform).
   string platform = 6 [(google.api.field_behavior) = OPTIONAL];
 }
 
@@ -181,7 +181,7 @@ message ListCliTasksRequest {
   int32  limit     = 2 [(google.api.field_behavior) = OPTIONAL];
   // Where the previous page ended (its next_cursor); empty for the first page.
   string cursor    = 3 [(google.api.field_behavior) = OPTIONAL];
-  // The rules the caller may read, each as "platform/datasource". The
+  // The rules the caller may read, each as "platform/name". The
   // orchestrator skips every other task inside its scan, so a page of `limit`
   // holds `limit` readable tasks. Always set by the gateway; a call without it
   // lists nothing.
@@ -197,7 +197,7 @@ message CliTask {
   string    task_id    = 1  [(google.api.field_behavior) = OUTPUT_ONLY];
   TaskState state      = 2  [(google.api.field_behavior) = OUTPUT_ONLY];
   string    message    = 3  [(google.api.field_behavior) = OUTPUT_ONLY];
-  string    datasource = 4  [(google.api.field_behavior) = OUTPUT_ONLY];
+  string    rule       = 4  [(google.api.field_behavior) = OUTPUT_ONLY];
   string    env        = 5  [(google.api.field_behavior) = OUTPUT_ONLY];
   string    file_path  = 6  [(google.api.field_behavior) = OUTPUT_ONLY];
   string    tenant_id  = 7  [(google.api.field_behavior) = OUTPUT_ONLY];

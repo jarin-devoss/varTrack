@@ -112,8 +112,9 @@ def server(request, monkeypatch):
 
 
 def _sink(url, database, *, prune=False):
-    rule = {"platform": "gh", "datasource": "mongo", "destination_template": database, "prune": prune}
-    return MongoSchemaSink(settings=Settings.of("mongo", update_strategy="STRATEGY_SCHEMA", endpoint=url),
+    rule = {"platform": "gh", "datasource": "mongo", "update_strategy": "STRATEGY_SCHEMA",
+            "destination_template": database, "prune": prune}
+    return MongoSchemaSink(settings=Settings.of("mongo", endpoint=url),
                            rule_config=rule)
 
 
@@ -233,9 +234,8 @@ def test_a_migration_that_fails_is_not_recorded_and_the_earlier_one_is(server, r
 def test_a_server_that_is_not_there_is_something_passing(server, repository):
     _kind, _url, name, _db = server
     sink = MongoSchemaSink(
-        settings=Settings.of("mongo", update_strategy="STRATEGY_SCHEMA", endpoint="mongodb://127.0.0.1:1",
-                             connect_timeout_ms=300),
-        rule_config={"destination_template": name})
+        settings=Settings.of("mongo", endpoint="mongodb://127.0.0.1:1", connect_timeout_ms=300),
+        rule_config={"update_strategy": "STRATEGY_SCHEMA", "destination_template": name})
     with pytest.raises(Exception) as failure:
         _sync(sink, _data())
     assert push_attempts.is_passing(failure.value) is True

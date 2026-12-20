@@ -2,7 +2,6 @@ syntax = "proto3";
 
 package vartrack.v1;
 
-import "vartrack/v1/enums/strategy.proto";
 import "vartrack/v1/utils/secret_ref.proto";
 import "vartrack/v1/options.proto";
 import "buf/validate/validate.proto";
@@ -41,8 +40,8 @@ message LinuxServerConfig {
   ];
   bool env_as_path = 8 [(google.api.field_behavior) = OPTIONAL];
   optional string base_directory = 9 [(google.api.field_behavior) = OPTIONAL];
-  // STRATEGY_FILE writes each file as a file, in its own format (see rule.proto file_format); any other value writes the flat keys.
-  Strategy update_strategy = 10 [(buf.validate.field).enum = {defined_only: true, not_in: [4]}];
+  reserved 10;
+  reserved "update_strategy";
   string file_mode = 11 [
     (buf.validate.field).string.pattern = "^0[0-7]{3}$",
     (google.api.field_behavior) = OPTIONAL

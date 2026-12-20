@@ -162,7 +162,7 @@ func (w *world) ask(t *testing.T, token string, action authz.Action, platform, d
 	t.Helper()
 	d, err := w.engine.Decide(context.Background(), authz.Request{
 		Identities: []authz.Identity{{Token: token}},
-		Action:     action, RulePlatform: platform, RuleDatasource: datasource, Env: env,
+		Action:     action, RulePlatform: platform, RuleName: datasource, Env: env,
 	})
 	if err != nil {
 		t.Fatalf("%s %s %s/%s: %v", token, action, datasource, env, err)
@@ -217,7 +217,7 @@ func TestDecisionTable(t *testing.T) {
 			w := newWorld(t, policies[r.Policy])
 			d, err := w.engine.Decide(context.Background(), authz.Request{
 				Identities: []authz.Identity{{Token: r.Token}},
-				Action:     authz.Action(r.Action), RuleDatasource: r.Datasource, Env: r.Env,
+				Action:     authz.Action(r.Action), RuleName: r.Datasource, Env: r.Env,
 				SourceRepo: r.SourceRepo, Via: r.Via,
 			})
 			if err != nil {
@@ -251,7 +251,7 @@ func TestErrors(t *testing.T) {
 	ask := func(token, platform, datasource string) error {
 		_, err := w.engine.Decide(ctx, authz.Request{
 			Identities: []authz.Identity{{Token: token}}, Action: authz.Read,
-			RulePlatform: platform, RuleDatasource: datasource,
+			RulePlatform: platform, RuleName: datasource,
 		})
 		return err
 	}
@@ -272,14 +272,14 @@ func TestErrors(t *testing.T) {
 	if got := ambiguous.Platforms; len(got) != 2 || got[0] != "gitea" || got[1] != "gitea-team" {
 		t.Errorf("platforms offered = %v", got)
 	}
-	if ambiguous.Error() != "datasource mongo-primary has rules on gitea, gitea-team; say which with --platform" {
+	if ambiguous.Error() != "rule mongo-primary exists on gitea, gitea-team; say which with --platform" {
 		t.Errorf("message = %q", ambiguous.Error())
 	}
 	var unknown *authz.UnknownPlatformError
 	if _, err := w.engine.Identify(ctx, authz.Identity{Platform: "nowhere", Token: "wes"}); !errors.As(err, &unknown) {
 		t.Errorf("a platform the bundle does not have: %v", err)
 	}
-	if _, err := w.engine.Decide(ctx, authz.Request{Action: authz.Read, RuleDatasource: "redis"}); !errors.Is(err, models.ErrTokenRejected) {
+	if _, err := w.engine.Decide(ctx, authz.Request{Action: authz.Read, RuleName: "redis"}); !errors.Is(err, models.ErrTokenRejected) {
 		t.Errorf("no token at all: %v", err)
 	}
 }
@@ -294,7 +294,7 @@ func TestARuleIsIdentifiedByItsPlatformAndDatasource(t *testing.T) {
 	}
 	// A Gitea-team token on the Gitea rule is the Gitea platform's to refuse.
 	_, err := w.engine.Decide(context.Background(), authz.Request{
-		Identities: []authz.Identity{{Token: "tia"}}, Action: authz.Read, RulePlatform: "gitea", RuleDatasource: "mongo-primary",
+		Identities: []authz.Identity{{Token: "tia"}}, Action: authz.Read, RulePlatform: "gitea", RuleName: "mongo-primary",
 	})
 	if !errors.Is(err, models.ErrTokenRejected) {
 		t.Errorf("a Gitea-team token on the Gitea rule: %v", err)
@@ -496,7 +496,7 @@ func TestAnErrorIsNeverCached(t *testing.T) {
 	w := newWorld(t, "")
 	w.gitea.failing.Store(true)
 	if _, err := w.engine.Decide(context.Background(), authz.Request{
-		Identities: []authz.Identity{{Token: "wes"}}, Action: authz.Read, RuleDatasource: "redis",
+		Identities: []authz.Identity{{Token: "wes"}}, Action: authz.Read, RuleName: "redis",
 	}); err == nil {
 		t.Fatal("an unreachable platform answered")
 	}
@@ -510,7 +510,7 @@ func TestARejectedTokenIsRememberedBriefly(t *testing.T) {
 	w := newWorld(t, "")
 	ask := func() error {
 		_, err := w.engine.Decide(context.Background(), authz.Request{
-			Identities: []authz.Identity{{Token: "mallory"}}, Action: authz.Read, RuleDatasource: "redis",
+			Identities: []authz.Identity{{Token: "mallory"}}, Action: authz.Read, RuleName: "redis",
 		})
 		return err
 	}
@@ -561,7 +561,7 @@ func TestAPolicyErrorRefusesTheRequest(t *testing.T) {
 	w := newWorld(t, "")
 	e := authz.New(w.rules, nil, authz.WithPolicy(opa))
 	_, err := e.Decide(context.Background(), authz.Request{
-		Identities: []authz.Identity{{Token: "wes"}}, Action: authz.Sync, RuleDatasource: "redis", Env: "staging",
+		Identities: []authz.Identity{{Token: "wes"}}, Action: authz.Sync, RuleName: "redis", Env: "staging",
 	})
 	var perr *authz.PolicyError
 	if !errors.As(err, &perr) {
@@ -610,7 +610,7 @@ func TestAdminsNameTheirPlatform(t *testing.T) {
 		t.Error("gitea:root is not an admin on gitea")
 	}
 	if _, err := w.engine.Decide(context.Background(), authz.Request{
-		Identities: []authz.Identity{{Platform: "gitea-team", Token: "tia"}}, Action: authz.Read, RulePlatform: "gitea-team", RuleDatasource: "redis-team",
+		Identities: []authz.Identity{{Platform: "gitea-team", Token: "tia"}}, Action: authz.Read, RulePlatform: "gitea-team", RuleName: "redis-team",
 	}); err != nil {
 		t.Fatal(err)
 	}

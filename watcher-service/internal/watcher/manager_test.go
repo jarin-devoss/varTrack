@@ -36,7 +36,7 @@ type fakeOrchestrator struct {
 	checked  map[string]int       // Check calls by "tenant|platform/datasource"
 }
 
-var oneRule = []healer.WatchTarget{{Platform: "gitea", Datasource: "redis", Tenant: "acme"}}
+var oneRule = []healer.WatchTarget{{Platform: "gitea", Rule: "redis", Tenant: "acme"}}
 
 func (f *fakeOrchestrator) ListTargets(context.Context) ([]healer.WatchTarget, error) {
 	n := int(f.lists.Add(1)) - 1
@@ -58,7 +58,7 @@ func (f *fakeOrchestrator) Check(_ context.Context, req healer.HealRequest) (hea
 	if f.checked == nil {
 		f.checked = map[string]int{}
 	}
-	f.checked[req.Tenant+"|"+req.Platform+"/"+req.Datasource]++
+	f.checked[req.Tenant+"|"+req.Platform+"/"+req.Rule]++
 	f.requests = append(f.requests, req)
 	f.mu.Unlock()
 	if f.checkErr != nil {
@@ -219,20 +219,20 @@ func TestHealGraceIsTwoPollsAtLeast30s(t *testing.T) {
 // ── following the orchestrator's list ─────────────────────────────────────────
 
 func TestTheTargetIsWhatTheOrchestratorListed(t *testing.T) {
-	tg := NewTarget(healer.WatchTarget{Platform: "gitea", Datasource: "mongo-primary", Tenant: "acme"})
+	tg := NewTarget(healer.WatchTarget{Platform: "gitea", Rule: "mongo-primary", Tenant: "acme"})
 	if tg.Name != "gitea/mongo-primary" || tg.Tenant != "acme" {
 		t.Errorf("target = %+v", tg)
 	}
-	if r := tg.Request; r.Datasource != "mongo-primary" || r.Platform != "gitea" || r.Tenant != "acme" {
+	if r := tg.Request; r.Rule != "mongo-primary" || r.Platform != "gitea" || r.Tenant != "acme" {
 		t.Errorf("request = %+v, want the datasource, platform and tenant it was listed with", r)
 	}
 }
 
 func TestTheSameRuleOfTwoTenantsIsTwoTargets(t *testing.T) {
 	orch := &fakeOrchestrator{listings: [][]healer.WatchTarget{{
-		{Platform: "gitea", Datasource: "mongo", Tenant: "acme"},
-		{Platform: "gitea", Datasource: "mongo", Tenant: "globex"},
-		{Platform: "gitea", Datasource: "mongo", Tenant: "globex"}, // listed twice: one target
+		{Platform: "gitea", Rule: "mongo", Tenant: "acme"},
+		{Platform: "gitea", Rule: "mongo", Tenant: "globex"},
+		{Platform: "gitea", Rule: "mongo", Tenant: "globex"}, // listed twice: one target
 	}}}
 	run(t, orch, 0)
 
@@ -242,8 +242,8 @@ func TestTheSameRuleOfTwoTenantsIsTwoTargets(t *testing.T) {
 }
 
 func TestRuleChangesReachTheWatcherWithoutARestart(t *testing.T) {
-	a := healer.WatchTarget{Platform: "gitea", Datasource: "redis", Tenant: "acme"}
-	b := healer.WatchTarget{Platform: "gitea", Datasource: "mongo", Tenant: "acme"}
+	a := healer.WatchTarget{Platform: "gitea", Rule: "redis", Tenant: "acme"}
+	b := healer.WatchTarget{Platform: "gitea", Rule: "mongo", Tenant: "acme"}
 	// the first ask lists a; the second a and b; every later one only b
 	orch := &fakeOrchestrator{listings: [][]healer.WatchTarget{{a}, {a, b}, {b}}}
 	mgr := newManager(orch, nil)

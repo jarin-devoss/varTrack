@@ -54,7 +54,7 @@ func decideRead(t *testing.T, e *authz.Engine, token, tenant string) (*authz.Dec
 	t.Helper()
 	return e.Decide(context.Background(), authz.Request{
 		Identities: []authz.Identity{{Token: token}}, Action: authz.Read,
-		RulePlatform: "gitea", RuleDatasource: "redis", TenantID: tenant,
+		RulePlatform: "gitea", RuleName: "redis", TenantID: tenant,
 	})
 }
 

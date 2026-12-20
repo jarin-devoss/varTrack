@@ -30,7 +30,6 @@ bundle: {
 				collection: "variables"
 				// One nested document per environment and file. Set it on purpose:
 				// changing it later replaces the stored documents.
-				update_strategy: "STRATEGY_DOCUMENT"
 			}
 		},
 		{

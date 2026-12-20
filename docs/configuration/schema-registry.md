@@ -395,7 +395,7 @@ With `strict_validation` **every file has to be checked**: a file no schema chec
 
 [`vt validate`](../cli/index.md#vt-validate) always treats a failure as an error and exits 1, so a pull request check catches it before the merge.
 
-To try a schema on your machine, run `vt validate --file configs/app.yaml --datasource mongo`: it goes through the same parse, flatten and check as a sync, so what it says is what a sync would say. To run `cue vet -c` by hand, write the data as CUE with each value's readings, which is the form varTrack gives it:
+To try a schema on your machine, run `vt validate --file configs/app.yaml --rule mongo`: it goes through the same parse, flatten and check as a sync, so what it says is what a sync would say. To run `cue vet -c` by hand, write the data as CUE with each value's readings, which is the form varTrack gives it:
 
 ```text
 "database.port": *5432 | "5432"
@@ -430,18 +430,21 @@ varTrack builds the rule a sync runs with in layers: the admin's config, the ten
 <!-- rule-options:admin-only -->
 - [`adopt`](rule-options.md#adopt)
 - [`after`](rule-options.md#after)
+- [`data_structure`](rule-options.md#data_structure)
 - [`exclude_repositories`](rule-options.md#exclude_repositories)
 - [`force`](rule-options.md#force)
+- [`name`](rule-options.md#name)
 - [`overrides`](rule-options.md#overrides)
 - [`repositories`](rule-options.md#repositories)
 - [`secret_manager`](rule-options.md#secret_manager)
 - [`self_heal`](rule-options.md#self_heal)
 - [`tenants`](rule-options.md#tenants)
+- [`update_strategy`](rule-options.md#update_strategy)
 <!-- /rule-options:admin-only -->
 
 `force` cannot pin these either; they are set on the rule itself.
 
-**Which rules exist.** The rules are `config.cue`'s, since the gateway only routes pushes to those. A `bundle.json` rule for a platform and datasource with no rule in `config.cue` is ignored with a warning. A `config.cue` rule that no tenant's `bundle.json` names still syncs, as tenant `default`'s. Its `repo_url` is derived from the platform's `endpoint` and the rule's only repository (`http://gitea:3000` + `acme/configs` → `http://gitea:3000/acme/configs.git`); a webhook for a rule covering several repositories reads the pushed one.
+**Which rules exist.** The rules are `config.cue`'s, since the gateway only routes pushes to those. A `bundle.json` rule for a platform and name with no rule in `config.cue` is ignored with a warning. A `config.cue` rule that no tenant's `bundle.json` names still syncs, as tenant `default`'s. Its `repo_url` is derived from the platform's `endpoint` and the rule's only repository (`http://gitea:3000` + `acme/configs` → `http://gitea:3000/acme/configs.git`); a webhook for a rule covering several repositories reads the pushed one.
 
 A bundle whose `config.cue` has no `rules` gets only the second layer: `bundle.json`'s rules are used as they are. Where the sink connects still comes from the datasource's block in `config.cue` only; a datasource `config.cue` does not declare runs on the sink's defaults.
 
@@ -511,7 +514,7 @@ A preset adds to its layer only: presets that a `bundle.json` extends are part o
 
 ## `bundle.json`
 
-`bundle.json` is a JSON array of rule objects — one entry per platform + datasource the tenant syncs. Each entry holds only what the tenant adds to, or changes in, the `config.cue` rule for that platform and datasource.
+`bundle.json` is a JSON array of rule objects — one entry per platform + rule name the tenant syncs (a rule's name is its datasource unless the rule has a `name`). Each entry holds only what the tenant adds to, or changes in, the `config.cue` rule for that platform and name.
 
 ### Format
 

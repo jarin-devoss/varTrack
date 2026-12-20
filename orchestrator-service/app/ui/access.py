@@ -55,8 +55,9 @@ def _envs_of(rule: dict, records: Iterable[dict]) -> list[str]:
     """The environments to judge a rule by: the ones the rule produces now, written or not, and the ones it has written.
     Asking only about the written ones would judge a rule by environments nothing feeds any more (a leftover the engine
     refuses) and never by the one its next sync would write; one allowed environment is enough to sync."""
+    from app.pipeline.rule_layers import rule_name
     from app.ui import views
-    written = {r["env"] for r in records if r.get("datasource") == rule.get("datasource") and r.get("env")}
+    written = {r["env"] for r in records if r.get("datasource") == rule_name(rule) and r.get("env")}
     return sorted(written | set(views.produced_envs(rule)))
 
 

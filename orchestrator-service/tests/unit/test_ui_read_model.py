@@ -371,7 +371,7 @@ class TestCheckDatasource:
         from app.grpc_server.server import _check_response
 
         resp = _check_response("drifted", ["github/mongo/staging"], "differs")
-        assert resp.status == watcher_pb2.CheckDatasourceResponse.STATUS_DRIFTED
+        assert resp.status == watcher_pb2.CheckRuleResponse.STATUS_DRIFTED
         assert list(resp.drifted) == ["github/mongo/staging"]
 
 

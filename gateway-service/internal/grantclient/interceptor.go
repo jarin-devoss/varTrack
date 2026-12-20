@@ -34,7 +34,7 @@ const (
 	serviceSubject = "gateway"
 )
 
-type hasDatasource interface{ GetDatasource() string }
+type hasRule interface{ GetRule() string }
 type hasPlatform interface{ GetPlatform() string }
 
 // UnaryInterceptor signs every unary call with a grant minted by m.
@@ -72,8 +72,8 @@ func claimsFor(ctx context.Context, req any) (grants.Claims, context.Context) {
 	if r, ok := req.(hasPlatform); ok {
 		claims.Platform = r.GetPlatform()
 	}
-	if r, ok := req.(hasDatasource); ok {
-		claims.Datasource = r.GetDatasource()
+	if r, ok := req.(hasRule); ok {
+		claims.Datasource = r.GetRule() // the claim is named datasource; it holds the rule's name
 	}
 	return claims, metadata.NewOutgoingContext(ctx, md)
 }

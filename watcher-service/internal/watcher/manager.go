@@ -230,7 +230,7 @@ func (m *Manager) CheckNow(ctx context.Context, platform, datasource, tenant str
 	m.mu.Lock()
 	var asked []*loop
 	for _, l := range m.loops {
-		if l.target.Request.Platform == platform && l.target.Request.Datasource == datasource && (tenant == "" || l.target.Tenant == tenant) {
+		if l.target.Request.Platform == platform && l.target.Request.Rule == datasource && (tenant == "" || l.target.Tenant == tenant) {
 			asked = append(asked, l)
 		}
 	}

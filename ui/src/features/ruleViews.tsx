@@ -4,7 +4,7 @@ import { Timestamp } from '../components/common';
 import { Icon, SINK_ICON, SINK_LABEL } from '../components/Icon';
 import { NameLabel, Star } from '../components/Row';
 import { DriftPill, OpPill, SyncIcon, SyncPill, TONE_COLOR } from '../components/Status';
-import { filesRead, runRights } from '../lib/rules';
+import { filesRead, ruleLabel, runRights } from '../lib/rules';
 import { DRIFT, latestSync, ruleDrift, ruleSync, ruleSyncState, SYNC, targetNote, targetSync, TRIGGER } from '../lib/status';
 import { envHref, ruleHref } from './links';
 
@@ -51,7 +51,7 @@ function RefusedCard({ rule, pinned, onTogglePin, showTenant }: { rule: RuleView
         <Star active={pinned} onToggle={onTogglePin} label={rule.name} />
       </header>
       <h3 className="rcard__name">
-        <NameLabel prefix={rule.platform} name={rule.datasource} to={ruleHref(rule)} />
+        <NameLabel prefix={rule.platform} name={ruleLabel(rule)} to={ruleHref(rule)} />
       </h3>
       <div className="rcard__pills">
         <span className="pill pill--red">Refused</span>
@@ -88,7 +88,7 @@ export function RuleCard({ rule, pinned, onTogglePin, onSync, showTenant }: { ru
         <Star active={pinned} onToggle={onTogglePin} label={rule.name} />
       </header>
       <h3 className="rcard__name">
-        <NameLabel prefix={rule.platform} name={rule.datasource} to={ruleHref(rule)} />
+        <NameLabel prefix={rule.platform} name={ruleLabel(rule)} to={ruleHref(rule)} />
       </h3>
       <div className="rcard__pills">
         <SyncPill status={sync} />

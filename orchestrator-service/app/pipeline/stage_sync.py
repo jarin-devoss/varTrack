@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable, Iterator
 
 from app.pipeline import push_attempts, write_order
+from app.pipeline.rule_layers import rule_name
 from app.pipeline.models import PayloadContext, ETLResult, SyncResult
 from app.pipeline.newest_commit import PUSH_TRIGGERS
 from app.pipeline.change_logger import emit_field_changes
@@ -35,6 +36,12 @@ class TargetBusy(RuntimeError):
     """Another sync of the same datasource and environment is still writing."""
 
 
+def _server(datasource: str, rule_config: dict | None) -> str:
+    """The datasource (server) a rule writes to: what a lock and a tenant's destinations are kept by. The
+    pipeline's *datasource* is the rule's name."""
+    return str((rule_config or {}).get("datasource") or datasource)
+
+
 def place_of(datasource: str, rule_config: dict | None, tenant_id: str, env: str) -> str:
     """Where a sync of *env* writes, as one string: what the target lock is keyed by, and what the commit
     written to it is remembered under (write_order)."""
@@ -58,7 +65,7 @@ def target_locks(tenant_id: str, datasource: str, envs: Iterable[str],
     held = []
     try:
         for place, env in sorted(by_place.items()):
-            if lock := _take(f"{datasource}:{place}", f"{datasource}/{env}"):
+            if lock := _take(f"{_server(datasource, rule_config)}:{place}", f"{datasource}/{env}"):
                 held.append(lock)
         yield
     finally:
@@ -114,7 +121,7 @@ def _check_destinations(tenant_id: str, datasource: str, rule_config: dict, envs
     from app.pipeline.destinations import destination_of
 
     for env in sorted(set(envs)):
-        tenants.may_write(tenant_id, datasource, destination_of(datasource, rule_config, tenant_id, env))
+        tenants.may_write(tenant_id, _server(datasource, rule_config), destination_of(datasource, rule_config, tenant_id, env))
 
 
 def _inventory(entries: dict[str, dict]) -> set[str]:
@@ -218,8 +225,8 @@ def _keys_held_by_rules(
 
     held: set[str] = set()
     for tenant, other in _every_rule():
-        datasource = str(other.get("datasource", ""))
-        if sink_class(datasource) is not sink_cls:
+        datasource = rule_name(other)
+        if sink_class(str(other.get("datasource", ""))) is not sink_cls:
             continue
         for env in ledger.list_envs(tenant, datasource):
             target = (tenant, datasource, env)
@@ -485,7 +492,7 @@ def prune_candidates(
     from app.ui import ledger
 
     prune_cfg = extract_prune_config(rule_config)
-    sink_cls = sink_class(datasource)
+    sink_cls = sink_class(_server(datasource, rule_config))
     rule_config = {**rule_config, "datasource": rule_config.get("datasource") or datasource}
     if sink_cls is None or not prune_cfg.enabled or not sink_cls.prunes_keys(for_rule(rule_config), rule_config):
         return {}
@@ -513,7 +520,7 @@ def _compares_first(datasource: str, rule_config: dict) -> bool:
     from app.pipeline.sinks import sink_class
     from app.pipeline.sinks.settings import for_rule
 
-    sink_cls = sink_class(datasource)
+    sink_cls = sink_class(_server(datasource, rule_config))
     compares = getattr(sink_cls, "compares_first", None)
     return compares is not None and compares(for_rule(rule_config, datasource), rule_config)
 

@@ -29,7 +29,7 @@ func posted(t *testing.T, call func(c *Client) error) map[string]interface{} {
 
 func TestSyncNamesThePlatformOnlyWhenGiven(t *testing.T) {
 	body := posted(t, func(c *Client) error {
-		_, err := c.Sync(context.Background(), SyncRequest{Datasource: "mongo-primary", Env: "staging", Platform: "gitea-internal"})
+		_, err := c.Sync(context.Background(), SyncRequest{Rule: "mongo-primary", Env: "staging", Platform: "gitea-internal"})
 		return err
 	})
 	if body["platform"] != "gitea-internal" {
@@ -37,7 +37,7 @@ func TestSyncNamesThePlatformOnlyWhenGiven(t *testing.T) {
 	}
 
 	body = posted(t, func(c *Client) error {
-		_, err := c.Sync(context.Background(), SyncRequest{Datasource: "mongo", Env: "staging"})
+		_, err := c.Sync(context.Background(), SyncRequest{Rule: "mongo", Env: "staging"})
 		return err
 	})
 	if _, sent := body["platform"]; sent {
@@ -47,7 +47,7 @@ func TestSyncNamesThePlatformOnlyWhenGiven(t *testing.T) {
 
 func TestValidateNamesThePlatformOnlyWhenGiven(t *testing.T) {
 	body := posted(t, func(c *Client) error {
-		_, err := c.Validate(context.Background(), ValidateRequest{FilePath: "a.yaml", Content: "a: 1", Datasource: "mongo-primary", Platform: "github"})
+		_, err := c.Validate(context.Background(), ValidateRequest{FilePath: "a.yaml", Content: "a: 1", Rule: "mongo-primary", Platform: "github"})
 		return err
 	})
 	if body["platform"] != "github" {
@@ -99,13 +99,13 @@ func TestTheClientSaysWhichPlatformTheTokenIsFor(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	if _, err := New(srv.URL, "token", "", false).WithPlatform("gitea-team").Sync(context.Background(), SyncRequest{Datasource: "d", Env: "e"}); err != nil {
+	if _, err := New(srv.URL, "token", "", false).WithPlatform("gitea-team").Sync(context.Background(), SyncRequest{Rule: "d", Env: "e"}); err != nil {
 		t.Fatal(err)
 	}
 	if got != "gitea-team" {
 		t.Errorf("X-Git-Platform = %q, want gitea-team", got)
 	}
-	if _, err := New(srv.URL, "token", "", false).Sync(context.Background(), SyncRequest{Datasource: "d", Env: "e"}); err != nil {
+	if _, err := New(srv.URL, "token", "", false).Sync(context.Background(), SyncRequest{Rule: "d", Env: "e"}); err != nil {
 		t.Fatal(err)
 	}
 	if got != "" {
