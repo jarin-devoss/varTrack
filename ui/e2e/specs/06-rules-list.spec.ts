@@ -164,7 +164,7 @@ test.describe('New rule', () => {
     const datasourceField = panel.getByLabel('Datasource');
     await platformField.selectOption({ label: platform }).catch(async () => platformField.fill(platform));
     await datasourceField.selectOption({ label: datasource }).catch(async () => datasourceField.fill(datasource));
-    await panel.getByLabel('Name').fill(named.join('/'));
+    await panel.getByRole('textbox', { name: /^Name\b/ }).fill(named.join('/'));
     await expect(panel).toContainText(`a rule named ${existing.name} already exists`);
   });
 });
