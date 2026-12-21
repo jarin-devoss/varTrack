@@ -266,6 +266,13 @@ def _path_of(live: Optional[dict]) -> str:
     return title if isinstance(title, str) else ""
 
 
+def _utc(value: Any) -> datetime:
+    """A time out of the history as a time with a zone: the driver hands back one without."""
+    if not isinstance(value, datetime):
+        return datetime.min.replace(tzinfo=timezone.utc)
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
 def _about(count: int) -> str:
     """3_100_000 as 3.1M, 41_200 as 41,200."""
     if count >= 1_000_000:
@@ -822,6 +829,26 @@ class MongoSchemaSink(BaseSink):
             for index in sorted(set(_live_indexes(db[name])) - wanted[name]):
                 found.append((f"{name}.{index}", "index is in the database and not in the file"))
         return found
+
+    def history(self, env: str, limit: int = 200) -> dict[str, Any]:
+        """The data migrations of the database of *env*, newest first (BaseSink.history). One that started and was
+        never finished, which a standalone server can leave, comes first."""
+        db = self._database(env)
+        found = list(db[HISTORY].find({}))
+        found.sort(key=lambda r: (r.get("applied_at") is None, _utc(r.get("applied_at")), str(r["_id"])), reverse=True)
+        rows = []
+        for record in found[:limit]:
+            applied = record.get("applied_at")
+            rows.append({
+                "id": record["_id"], "kind": "data migration", "label": record["_id"],
+                "how": "ran" if record.get("state") == "applied" else "started",
+                "commit": str(record.get("commit") or ""),
+                "appliedAt": _utc(applied).isoformat().replace("+00:00", "Z") if applied else "",
+                "tookMs": int(record.get("duration_ms") or 0), "file": str(record.get("file") or ""),
+                "sha256": str(record.get("sha256") or ""), "collection": str(record.get("collection") or ""),
+                "matched": record.get("matched"), "modified": record.get("modified"),
+            })
+        return {"rows": rows, "total": len(found), "shape": None}
 
     def contents(self, env: str) -> dict[str, str]:
         """The applied data migrations, and each collection's validator and indexes, of the database of *env*."""

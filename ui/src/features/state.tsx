@@ -9,6 +9,7 @@ import { keyDiffers, runRights } from '../lib/rules';
 import { DRIFT, SYNC, TRIGGER, diffable, isActive, targetNote, targetSync } from '../lib/status';
 import { useQuery } from '../lib/useQuery';
 import { taskHref } from './links';
+import { DatabaseHistory, keepsDatabaseHistory } from './rule/DatabaseHistory';
 import { DiffOptions, EnvDiff } from './rule/DiffView';
 import { HistoryTimeline } from './rule/HistoryTimeline';
 import { resolvedVia } from './rule/resolution';
@@ -433,8 +434,14 @@ function StateValues({ rule, target: t, side }: { rule: RuleView; target: Target
 
 function EnvHistory({ rule, env }: { rule: RuleView; env: string }) {
   const tasks = useQuery(`tasks:${rule.tenant}:${rule.name}`, api => api.listTasks({ rule: rule.name, tenant: rule.tenant, limit: 100 }));
-  if (tasks.error && !tasks.data) return <ErrorState compact error={tasks.error} what="sync history" onRetry={tasks.reload} />;
-  if (!tasks.data) return <LoadingRows rows={3} height={60} />;
+  const database = keepsDatabaseHistory(rule) ? <DatabaseHistory rule={rule} env={env} /> : null;
+  if (tasks.error && !tasks.data) return <>{database}<ErrorState compact error={tasks.error} what="sync history" onRetry={tasks.reload} /></>;
+  if (!tasks.data) return <>{database}<LoadingRows rows={3} height={60} /></>;
   const shown = tasks.data.filter(t => t.env === env);
-  return shown.length ? <HistoryTimeline tasks={shown} showEnv={false} /> : <EmptyState compact icon="tasks" title={`No syncs to ${env} yet`} />;
+  return (
+    <div className="stack">
+      {database}
+      {shown.length ? <HistoryTimeline tasks={shown} showEnv={false} /> : <EmptyState compact icon="tasks" title={`No syncs to ${env} yet`} />}
+    </div>
+  );
 }

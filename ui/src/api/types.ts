@@ -253,6 +253,38 @@ export interface EnvironmentComparison {
   differences: EnvironmentDifference[];
 }
 
+/** One step in a database's own history: a migration, a definition made, or a MongoDB data migration. */
+export interface DatabaseHistoryRow {
+  /** The history table's id: `0002_add_phone`, `definition:active_users`. */
+  id: string;
+  kind: 'migration' | 'definition' | 'data migration';
+  /** What a person calls it: `0002_add_phone`, `view active_users`. */
+  label: string;
+  /** How it came to be: ran, found, adopted, defined; for MongoDB ran, or started (never finished). */
+  how: string;
+  commit: string;
+  appliedAt: string;
+  tookMs: number;
+  file: string;
+  sha256: string;
+  /** MongoDB: the collection a data migration changed, and how many documents it matched and changed. */
+  collection?: string;
+  matched?: number | null;
+  modified?: number | null;
+}
+
+/** What `GET …/targets/{env}/history` answers: the rows of the database's history table, newest first. */
+export interface DatabaseHistory {
+  /** False for a rule that keeps no history table (config values rather than a database's structure). */
+  supported: boolean;
+  rows: DatabaseHistoryRow[];
+  /** How many rows the table holds; `rows` is the newest of them. */
+  total: number;
+  /** The shape of the database as of the last sync, when varTrack keeps one. */
+  shape: { commit: string; appliedAt: string } | null;
+  error: string | null;
+}
+
 /** One flattened key of a target, Git value next to the live sink value. */
 export interface KeyEntry {
   key: string;

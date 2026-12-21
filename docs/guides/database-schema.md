@@ -60,7 +60,7 @@ To see what a sync would run, use **Dry run** in the web UI, or `vt sync --revis
 
 ## 5. Merge
 
-The push syncs the rule. The *Rules* page shows the result, and a failed migration says which one stopped and why. Fix it with a new commit; the failed commit is not retried on its own.
+The push syncs the rule. The *Rules* page shows the result, and a failed migration says which one stopped and why. An environment's **History** view lists, under *In the database*, each step the database holds and how it came to be: *Ran* by varTrack, *Found done* (already there when varTrack came to run it), *Adopted* with the database, or *Made* (a definition). Fix it with a new commit; the failed commit is not retried on its own.
 
 `vt sync --file` is refused for these rules, except with `--dry-run`. `vt sync --revision` applies the file of another branch or tag, and needs the same push access to the environment's branch that merging does.
 

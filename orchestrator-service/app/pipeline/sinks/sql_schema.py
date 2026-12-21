@@ -32,6 +32,7 @@ import time
 from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from app.pipeline.sinks import sql_definitions, sql_shape, sql_text, sql_warnings
@@ -63,6 +64,15 @@ _HISTORY_COLUMNS = (            # added to a history table an older release made
 
 class SchemaFileError(ValueError):
     """The file is not a SQL schema file."""
+
+
+def _when(value: Any) -> str:
+    """A history table's time as ISO 8601 in UTC (MySQL hands back a time without a zone)."""
+    if not isinstance(value, datetime):
+        return str(value or "")
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def database_of(settings: Any, rule_config: dict, tenant_id: str, env: str) -> str:
@@ -411,6 +421,18 @@ class _Engine:
 
     def has_history(self) -> bool:
         raise NotImplementedError
+
+    def history_rows(self, limit: int) -> tuple[list[tuple], int, Optional[tuple]]:
+        """(the newest rows, how many there are, the fingerprint's row) of the history table; nothing when it is not
+        there. A row: id, sha256, the first 200 characters of sql_text, commit_sha, applied_at, duration_ms, file, how."""
+        if not self.has_history():
+            return [], 0, None
+        table = self.qualified()
+        found = self.rows(f"SELECT id, sha256, LEFT(sql_text, 200), commit_sha, applied_at, duration_ms, file, how "
+                          f"FROM {table} WHERE id <> %s ORDER BY applied_at DESC, id LIMIT %s", (_FINGERPRINT, limit))
+        total = self.rows(f"SELECT COUNT(*) FROM {table} WHERE id <> %s", (_FINGERPRINT,))
+        shape = self.rows(f"SELECT commit_sha, applied_at FROM {table} WHERE id = %s", (_FINGERPRINT,))
+        return found, int(total[0][0]), (shape[0] if shape else None)
 
     def create_history(self) -> None:
         raise NotImplementedError
@@ -1003,6 +1025,24 @@ class SqlSchemaSink(BaseSink):
         if kept is None:
             return []                  # a row an older release kept: a hash, with nothing to compare with
         return sql_shape.diff(kept, db.shape())
+
+    def history(self, env: str, limit: int = 200) -> dict[str, Any]:
+        """The rows of the history table of *env*, newest first (BaseSink.history)."""
+        db = self._for(env)
+        db.connect()
+        found, total, shape = db.history_rows(limit)
+        rows = []
+        for record_id, sha, head, commit, applied, took, file_path, how in found:
+            definition = sql_definitions.is_definition(record_id)
+            rows.append({
+                "id": record_id, "kind": "definition" if definition else "migration",
+                "label": (f"{sql_definitions.kind_of(head)} {sql_definitions.name_of(record_id)}" if definition
+                          else record_id),
+                "how": how, "commit": commit, "appliedAt": _when(applied), "tookMs": int(took or 0),
+                "file": file_path, "sha256": str(sha).strip(),
+            })
+        return {"rows": rows, "total": total,
+                "shape": None if shape is None else {"commit": shape[0], "appliedAt": _when(shape[1])}}
 
     def contents(self, env: str) -> dict[str, str]:
         """The history and the shape of the database of *env*, one entry for each object."""
