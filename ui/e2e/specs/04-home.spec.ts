@@ -91,6 +91,28 @@ test('an environment in "Needs attention" opens its rule at that environment', a
   });
 });
 
+test('"Needs attention" lists an environment that waits for another, with what it waits for', async ({ page }) => {
+  // Nothing in the world waits (no rule has `after`), so the page is shown an answer in which one environment does: the real
+  // answer, with one target's last sync saying what a database rule's `after` says. The API's own side is checked by the
+  // orchestrator's end-to-end suite (e2e/init/test_runner.py, "production waits for stage").
+  const why = 'waiting for staging: migration 0042_add_phone is not applied there yet';
+  let held = '';
+  await page.route('**/v1/ui/rules', async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const rule = body.rules.find((r: { targets: unknown[] }) => r.targets.length > 0);
+    const target = rule.targets[0];
+    target.lastSync = { ...(target.lastSync ?? {}), taskId: 'waiting-1', state: 'SUCCEEDED', trigger: 'git_poll', written: 0, waiting: why };
+    held = `${rule.name}|${target.env}`;
+    await route.fulfill({ response, json: body });
+  });
+  await openHome(page);
+  const panel = page.locator('.panel').filter({ has: page.getByText('Needs attention') }).first();
+  await expect(panel.getByText(/a wait for another environment/)).toBeVisible();
+  await expect(panel.getByText('waiting for staging').first()).toBeVisible();
+  expect(held, 'one environment was made to wait').not.toBe('');
+});
+
 test('Services shows the gateway, the orchestrator and the watcher, each ready', async ({ page }) => {
   const services = page.getByRole('table').filter({ has: page.getByRole('columnheader', { name: 'Service' }) });
   await expect(services).toBeVisible();

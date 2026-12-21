@@ -358,12 +358,19 @@ def _record_envs(task: dict[str, Any], *, tenant: str, envs: list[str], files: l
         waiting = next((f["waiting"] for f in env_files if f.get("waiting")), "")
         if waiting and not failed:
             sync["waiting"] = waiting
+            # One event for each wait, sent as it begins: the retry that finds the same thing missing says nothing more.
+            # It sits on the environment, so the event list does not fill with an hourly line for as long as it waits.
+            try:
+                before = ((ledger.get_target(tenant, datasource, env) or {}).get("lastSync") or {}).get("waiting")
+            except Exception:
+                before = None
             ledger.record_waiting(tenant=tenant, platform=task["_platform"], datasource=datasource, env=env,
                                   repo_url=task["_repoUrl"], ref=task["ref"], revision=task["revision"],
                                   commit_message=task.get("_commitMessage", ""), author=task.get("_author", ""),
                                   sync=sync)
-            ledger.record_event(tenant=tenant, reason="SyncWaiting", warning=True, rule=rule, env=env,
-                                task_id=task["taskId"], message=waiting)
+            if before != waiting:
+                ledger.record_event(tenant=tenant, reason="SyncWaiting", warning=True, rule=rule, env=env,
+                                    task_id=task["taskId"], message=waiting)
             continue
 
         # Only what is still in the sink becomes desired state: nothing after a
