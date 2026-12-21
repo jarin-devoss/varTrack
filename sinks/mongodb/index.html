@@ -3460,11 +3460,39 @@ the regression uses to check prune and per-key drift.</p>
 <li><strong>Drift:</strong> the validator the database holds is compared with what the schema converts to. A change to <code>db/users.cue</code> alone is drift until the rule's next sync installs it, and <code>self_heal</code> installs it.</li>
 </ul>
 <p><strong>The count.</strong> When a collection's validator is new or changed, the dry run and the sync count the documents already there that fail it, and say so in the plan: <code>change the validator of users from db/users.cue: 1,204 of about 3.1M documents fail it</code>. The count stops after 10 seconds (<code>could not count in 10 s</code>) and never blocks the sync.</p>
+<p><strong>Repeats under a unique index.</strong> When a file adds a unique index to a collection that already holds documents, or turns <code>unique</code> on with <code>force</code>, the dry run and the sync count the values the index's keys would meet twice, before anything runs:</p>
+<table>
+<thead>
+<tr>
+<th>What the count finds</th>
+<th>The plan says</th>
+<th>What runs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>no value repeats</td>
+<td><code>create index users.phone_1: no value repeats</code></td>
+<td>the step</td>
+</tr>
+<tr>
+<td>some repeat</td>
+<td>a problem: <code>collection users: index phone_1 is unique, and 3 values repeat, in 7 documents: remove the repeats, or drop unique from the index</code></td>
+<td>nothing: not even the steps before it</td>
+</tr>
+<tr>
+<td>no answer in 10 seconds</td>
+<td><code>create index users.phone_1: could not count the repeats in 10 s</code></td>
+<td>the step: MongoDB itself still refuses a repeat</td>
+</tr>
+</tbody>
+</table>
+<p>The plan gives counts and never the values, because a repeated value may be somebody's phone number. A document without the field counts as the value <code>null</code>, as the index stores it, so two documents without <code>phone</code> are a repeat (<code>(one of them is a missing phone)</code>); <code>sparse: true</code> leaves such documents out, and an array holds a value once however often it repeats it. A collection that is empty or that the same file creates is not counted, and neither is an index with a collation. The count reads the collection once, for at most 10 seconds, and only while the unique index is not yet there.</p>
 <h3 id="what-a-sync-does">What a sync does<a class="headerlink" href="#what-a-sync-does" title="Permanent link">&para;</a></h3>
 <ol>
 <li>Creates the collections and indexes that are missing, and changes a validator that differs. A collection the file gives no <code>schema</code> keeps the validator it has.</li>
 <li><strong>Rebuilds a changed index only when the file says <code>force: true</code> on it</strong>, because a rebuild can block writes on a large collection. Without it the sync fails, names the index and changes nothing. An index made by hand with <code>partialFilterExpression</code>, <code>collation</code> or <code>hidden</code>, which the file cannot say, counts as changed, and a rebuild drops that option.</li>
-<li>Runs the data migrations that have not run, in the order of their names, each with one <code>updateMany</code>, and records them in the <code>_vartrack_migrations</code> collection. One that was applied and then edited fails the file.</li>
+<li>Runs the data migrations that have not run, in the order of their names, each with one <code>updateMany</code>, and records them in the <code>_vartrack_migrations</code> collection. One that was applied and then edited fails the file. The web UI lists them in the environment's <strong>History</strong> view, under <em>In the database</em>, with when each ran, how many documents it matched and changed, and a <em>Started</em> mark on one that began and was never recorded as finished.</li>
 <li>With <code>prune</code>, drops the indexes the file does not name (<code>prune.protection</code> patterns keep some). Without it they are reported. <strong>A collection is never dropped.</strong></li>
 </ol>
 <p>Let one file own a collection: with <code>prune</code>, an index another file declares on it is an index this file does not.</p>

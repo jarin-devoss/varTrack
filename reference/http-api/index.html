@@ -2982,6 +2982,18 @@
 <td>What the database of one environment holds that another's does not (SQL and MongoDB rules)</td>
 </tr>
 <tr>
+<td><code>GET</code></td>
+<td><code>/v1/ui/rules/{platform}/{name}/targets/{env}/history?limit=</code></td>
+<td>session</td>
+<td>The rows of the environment's history table, newest first, each with how it came to be: <code>ran</code>, <code>found</code>, <code>adopted</code> or <code>defined</code> (SQL), <code>ran</code> or <code>started</code> (MongoDB data migrations). At most 1000 rows, 200 by default; <code>supported</code> is false for a rule that keeps no such table</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/v1/ui/rules/{platform}/{name}/targets/{env}/definitions/{definition}</code></td>
+<td>session</td>
+<td>A view or function varTrack made: Git's text, the database's own text as it was right after varTrack made it, and its text now (<code>state</code>: <code>changed</code>, <code>dropped</code> or <code>same</code>), so that a hand change shows as the lines it changed. 404 for a name varTrack made no definition of</td>
+</tr>
+<tr>
 <td><code>POST</code></td>
 <td><code>/v1/ui/rules/{platform}/{name}/sync</code></td>
 <td>session</td>
