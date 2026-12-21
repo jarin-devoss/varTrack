@@ -111,7 +111,7 @@ def test_an_environment_no_branch_feeds_any_more_is_not_compared_or_called_drift
 def test_the_unmanaged_look_is_given_the_keys_git_holds():
     seen = []
 
-    def unmanaged(rule, tenant, env, keys):
+    def unmanaged(rule, tenant, env, keys, definitions=None):
         seen.append(sorted(keys))
         return []
 

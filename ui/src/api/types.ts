@@ -296,6 +296,26 @@ export interface KeyEntry {
   sourceFile: string;
   /** Why it is shown when Git does not hold it: a file the rule no longer reads left it in the sink. */
   reason?: string;
+  /** A view or function varTrack made that was changed or dropped by hand: what changed can be shown (`definitionChange`). */
+  detail?: 'definition';
+  /** With `detail`: view or function. */
+  kind?: string;
+}
+
+/** What `GET …/targets/{env}/definitions/{name}` answers: a definition as Git has it, as the database made it, and now. */
+export interface DefinitionChange {
+  kind: string;
+  state: 'changed' | 'dropped' | 'same';
+  /** Git's text as written. */
+  git: string;
+  /** The database's own text right after varTrack made it: the side to compare `now` with. */
+  madeAs: string;
+  /** The database's text now; null when it was dropped. */
+  now: string | null;
+  /** A text was cut at 200,000 characters. */
+  truncated: boolean;
+  /** Whether the rule makes it again by itself. */
+  selfHeal: boolean;
 }
 
 export type ServiceName = 'gateway' | 'orchestrator' | 'watcher';

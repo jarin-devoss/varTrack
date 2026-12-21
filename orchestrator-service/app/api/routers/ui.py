@@ -9,6 +9,8 @@ Read API for the web UI, mounted under /v1/ui.
                                                       current vs desired, key by key
   GET  /ui/rules/{platform}/{datasource}/targets/{env}/compare?with_target=
                                                       two environments' databases, side by side
+  GET  /ui/rules/{platform}/{name}/targets/{env}/definitions/{definition}
+                                                      a view or function: Git's text, as it was made, and now
   GET  /ui/rules/{platform}/{name}/targets/{env}/history?limit=
                                                       the rows of a database's history table, with how each came to be
   DELETE /ui/rules/{platform}/{datasource}/targets/{env}   forget an environment no branch feeds ({env} may hold slashes)
@@ -347,6 +349,41 @@ def _say_what_feeds(viewer: access.Viewer, rule: dict, tenant: str, targets: lis
             target["fedBy"] = decision.branch
         elif decision.denied_by == "rule":
             target["notFed"] = decision.reason.removeprefix("permission denied: ")
+
+
+# Before the routes that end in a fixed word: a view called `keys` or `history` is still a definition.
+@router.get("/rules/{platform}/{name}/targets/{env:path}/definitions/{definition}")
+def definition_change(request: Request, platform: str, name: str, env: str, definition: str,
+                      tenant: str | None = Query(None), viewer: access.Viewer = Depends(_viewer)) -> dict[str, Any]:
+    """A view or function varTrack made in the database of *env*: Git's text, the database's own text right after it was
+    made, and its text now, so that a change made by hand shows as the lines it changed. Only a definition varTrack
+    recorded is answered; any other name is 404, so the route reads nothing else. Reads, changes nothing."""
+    from app.pipeline import schema_rules
+    from app.pipeline.sinks import create_sink
+
+    tenant, rule, _, records = _resolve_rule(request, viewer, platform, name, tenant)
+    record = next((r for r in records if r.get("datasource") == rule_name(rule) and r.get("env") == env), None)
+    if record is None or not viewer.can_see_target(rule, record):
+        raise HTTPException(status_code=404, detail=f"{env} has not been synced yet")
+    if not schema_rules.is_schema_rule(rule):
+        raise HTTPException(status_code=404, detail=f"{platform}/{name} has no definitions")
+    try:
+        sink = create_sink(datasource=rule.get("datasource", ""), rule_config=rule, tenant_id=tenant)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"can't connect to {views.sink_type(rule)}: {exc}") from exc
+    try:
+        found = sink.definition_change(env, definition)
+    except Exception as exc:
+        logger.info("definition %s of %s/%s not read: %s", definition, name, env, type(exc).__name__)
+        raise HTTPException(status_code=502, detail=f"can't read {definition} in {env}: {exc}") from exc
+    finally:
+        try:
+            sink.close()
+        except Exception:
+            pass
+    if found is None:
+        raise HTTPException(status_code=404, detail=f"varTrack made no definition named {definition} in {env}")
+    return found
 
 
 # {env:path}: an environment can be a branch name with a slash (branch_as_env: feature/login), and the proxy hands the

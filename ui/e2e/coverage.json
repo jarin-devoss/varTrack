@@ -71,6 +71,15 @@
     "Compare": {
       "reason": "The UI's end-to-end world holds no database rule, so the tab cannot be opened there. The tab is covered by src/features/rule/CompareTab.test.tsx, and the route it reads by the orchestrator's end-to-end checks (e2e/init/test_runner.py, \"postgres, compare\")."
     },
+    "In the database": {
+      "reason": "The UI's end-to-end world holds no database rule, so a history view with this section cannot be opened there. It is covered by src/features/rule/DatabaseHistory.test.tsx, and the route it reads by the orchestrator's end-to-end checks (e2e/init/test_runner.py, \"postgres, history\")."
+    },
+    "Refresh the database's history": {
+      "reason": "The UI's end-to-end world holds no database rule. It is covered by src/features/rule/DatabaseHistory.test.tsx."
+    },
+    "Lines changed": {
+      "reason": "The UI's end-to-end world holds no database rule, so a definition changed by hand cannot be shown there. It is covered by src/features/rule/DefinitionChange.test.tsx, and the route it reads by the orchestrator's end-to-end checks (e2e/init/test_runner.py, \"postgres, a view changed by hand\")."
+    },
     "Dismiss": {
       "spec": "23-sync-feedback"
     },

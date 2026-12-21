@@ -211,8 +211,10 @@ def _read_current(rule: dict, tenant: str, env: str, keys: list[str]) -> tuple[d
             pass
 
 
-def _unmanaged(rule: dict, tenant: str, env: str, keys: Collection[str] = ()) -> list[tuple[str, str]]:
-    """What the sink found that no key of Git speaks of, to show and not count (BaseSink.unmanaged)."""
+def _unmanaged(rule: dict, tenant: str, env: str, keys: Collection[str] = (),
+               definitions: dict[str, str] | None = None) -> list[tuple[str, str]]:
+    """What the sink found that no key of Git speaks of, to show and not count (BaseSink.unmanaged). *definitions*, when
+    given, is filled with {name: kind} of the views and functions among them that were changed or dropped by hand."""
     from app.pipeline.sinks import create_sink, sink_class
     from app.pipeline.sinks.base import BaseSink
 
@@ -223,7 +225,10 @@ def _unmanaged(rule: dict, tenant: str, env: str, keys: Collection[str] = ()) ->
     try:
         sink = create_sink(datasource=datasource, rule_config=rule, tenant_id=tenant)
         try:
-            return sink.unmanaged(env, keys)
+            found = sink.unmanaged(env, keys)
+            if definitions is not None:
+                definitions.update(sink.changed_definitions)
+            return found
         finally:
             sink.close()
     except Exception:
@@ -453,11 +458,14 @@ def _compare_now(rule: dict, tenant: str, record: dict, cache_key: tuple) -> dic
                 })
         if gone:
             ledger.settle_let_go(tenant=tenant, datasource=_rule_identity(rule), env=env, gone=gone)
-        for name, reason in _unmanaged(rule, tenant, env, list(desired)):
+        definitions: dict[str, str] = {}
+        for name, reason in _unmanaged(rule, tenant, env, list(desired), definitions):
             # drift_ignore names these too: a table an application makes itself is shown, and not reported.
             keys.append({"key": name, "liveValue": reason, "secret": False, "protected": False,
                          "state": "ignored" if any(fnmatch.fnmatch(name, p) for p in ignore) else "unmanaged",
-                         "sourceFile": "", "reason": reason})
+                         "sourceFile": "", "reason": reason,
+                         # A definition: the web UI offers what changed in it (the definition route).
+                         **({"detail": "definition", "kind": definitions[name]} if name in definitions else {})})
     result = {"error": error, "keys": keys, "differs": changed + missing, "checkedAt": ledger.now_iso(now)}
     if changed + missing and (note := _drift_note(rule, tenant, env)):
         result["changedBy"] = note
