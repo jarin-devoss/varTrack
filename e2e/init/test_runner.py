@@ -3857,8 +3857,10 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
                          str(validator())[:200])
 
         # ── MongoDB: a unique index over values that repeat is refused before anything is made ──
-        unique_name = MONGO_SCHEMA + "      name_1: {keys: [{field: name, order: 1}], unique: true}\n"
-        sparse_name = MONGO_SCHEMA + "      name_1: {keys: [{field: name, order: 1}], unique: true, sparse: true}\n"
+        unique_name = MONGO_SCHEMA.replace(
+            "unique: true}\n", "unique: true}\n      name_1: {keys: [{field: name, order: 1}], unique: true}\n", 1)
+        sparse_name = MONGO_SCHEMA.replace(
+            "unique: true}\n", "unique: true}\n      name_1: {keys: [{field: name, order: 1}], unique: true, sparse: true}\n", 1)
         users.insert_one({"email": "noname@example.com"})            # two documents now have no name
         _, missing = push("mongo-schema", unique_name, "mongo, a unique index over documents without the field")
         if missing:
@@ -3881,7 +3883,8 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
                              and users.index_information().get("name_1", {}).get("unique") is True, note(unique_made)[:200])
         users.delete_many({"name": "dup"})
         users.delete_one({"email": "noname@example.com"})
-        users.drop_index("name_1")
+        if "name_1" in users.index_information():
+            users.drop_index("name_1")
         _, mongo_back = push("mongo-schema", MONGO_SCHEMA, "mongo, put back")
         result.add_check("mongo, put back: the file as it was applies, and no failed sync is left",
                          bool(mongo_back) and mongo_back.state == "SUCCEEDED", mongo_back.said() if mongo_back else "no task")
