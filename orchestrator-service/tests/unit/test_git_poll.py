@@ -416,3 +416,34 @@ def test_the_rules_that_wait_for_an_environment_are_the_ones_released(monkeypatc
         {"datasource": "sql-prod", "after": {"production": "staging"}}, {"datasource": "sql-stage"}])
     assert push_attempts.release_after(tenant="acme", synced={"qa"}, client=redis) == 0
     assert push_attempts.release_after(tenant="acme", synced={"staging"}, client=redis) == 1
+
+
+def _waiting_head(outcome):
+    """An environment that waited for another: its target is in the ledger, and nothing was ever written for it."""
+    ledger.record_target(tenant="default", platform=RULE["platform"], datasource=RULE["datasource"], env="production",
+                         repo_url=REPO, ref="main", revision=NEW, file_path="app.yaml", flat_data={},
+                         secret_fields=[], commit_message="", author="", sync={})
+    push_attempts.note(tenant="default", datasource="mongo", repo_url=REPO, branch="main", sha=NEW, outcome=outcome,
+                       version="v1")
+
+
+def test_a_waiting_head_that_was_released_is_synced_at_the_next_pass_though_it_wrote_nothing(redis):
+    _waiting_head(push_attempts.WAITING)
+    dispatched, _, _ = _run()
+    assert dispatched == []                                           # it waits: held
+    push_attempts.release(tenant="default", datasources=["mongo"], client=redis)
+    dispatched, summary, _ = _run()
+    assert dispatched == [(REPO, "main", NEW)] and summary.queued == 1
+
+
+def test_a_waiting_head_is_tried_again_when_the_hour_is_over(redis):
+    _waiting_head(push_attempts.WAITING)
+    with patch("time.time", return_value=time.time() + push_attempts.WAITING_FOR_SECONDS + 1):
+        dispatched, _, _ = _run()
+    assert dispatched == [(REPO, "main", NEW)]
+
+
+def test_a_head_that_wrote_nothing_and_does_not_wait_is_left_alone(redis):
+    _waiting_head(push_attempts.DONE)
+    dispatched, _, _ = _run()
+    assert dispatched == []

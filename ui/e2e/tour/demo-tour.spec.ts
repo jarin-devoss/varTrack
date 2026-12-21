@@ -262,6 +262,7 @@ const CHECKS: Record<number, Check> = {
 
   // 12. Staging first: production waits (and says what for), staging runs, and production follows by itself.
   async 12(step, { api }) {
+    test.setTimeout(300_000);       // the Git poll is 30 seconds, and two syncs come before it
     const environment = async (env: string) => (await api.rule(STAGED_RULE)).targets.find(t => t.env === env);
     sh(step.blocks[0]);
     await expect

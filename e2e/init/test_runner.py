@@ -3674,7 +3674,7 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
         # no self_heal, so nothing puts it back by itself.
         definition_path = "rules/gitea/sql-pg/targets/next/definitions/active_emails"
         _, made = ui_get(definition_path)
-        _sql("postgres", "CREATE OR REPLACE VIEW active_emails AS SELECT id, email FROM users WHERE id > 100",
+        _sql("postgres", "CREATE OR REPLACE VIEW active_emails AS SELECT id, email, lower(email) AS lowered FROM users WHERE id > 100",
              PG_DATABASES["next"])
         _, by_hand = ui_get(definition_path)
         result.add_check("postgres, a view changed by hand: the web UI has the text as made and the text now",
