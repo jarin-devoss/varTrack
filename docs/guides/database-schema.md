@@ -66,6 +66,8 @@ The push syncs the rule. The *Rules* page shows the result, and a failed migrati
 
 **Check the pull request first.** Run `vt sync --file db/schema.yaml --rule sql-orders --env production --dry-run --wait` in CI, once for each environment. It reads the real database and reports what would run, what would be found already done, and what would stop: nothing is created or locked.
 
+For a MongoDB rule it also counts the values a new unique index would meet twice in the documents already there, and stops the sync before any step runs if some repeat (counts only, never the values). See [Repeats under a unique index](../sinks/mongodb.md#strategy_schema-indexes-validators-and-data-migrations).
+
 ---
 
 ## Take over a database that is already live

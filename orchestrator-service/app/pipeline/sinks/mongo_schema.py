@@ -273,6 +273,27 @@ def _about(count: int) -> str:
     return f"{count:,}"
 
 
+def _repeats_pipeline(fields: list[str], sparse: bool) -> list[dict]:
+    """The aggregate that counts the values a unique index on *fields* would meet twice: {values, documents, missing}.
+    A document holds a value once however many times its array repeats it, and a missing field reads as null, as in the
+    index; a sparse index leaves out a document that has none of its fields."""
+    names = [f"k{i}" for i in range(len(fields))]
+    pipeline: list[dict] = []
+    if sparse:
+        pipeline.append({"$match": {"$or": [{field_: {"$exists": True}} for field_ in fields]}})
+    pipeline.append({"$project": {name: f"${field_}" for name, field_ in zip(names, fields)}})
+    for name in names:
+        pipeline.append({"$unwind": {"path": f"${name}", "preserveNullAndEmptyArrays": True}})
+    pipeline += [
+        {"$group": {"_id": {"v": {name: {"$ifNull": [f"${name}", None]} for name in names}, "d": "$_id"}}},
+        {"$group": {"_id": "$_id.v", "n": {"$sum": 1}}},
+        {"$match": {"n": {"$gt": 1}}},
+        {"$group": {"_id": None, "values": {"$sum": 1}, "documents": {"$sum": "$n"},
+                    "missing": {"$sum": {"$cond": [{"$and": [{"$eq": [f"$_id.{name}", None]} for name in names]}, 1, 0]}}}},
+    ]
+    return pipeline
+
+
 def _live_index(info: dict) -> Index:
     def order(value: Any) -> Any:
         return int(value) if isinstance(value, float) and value.is_integer() else value
@@ -492,7 +513,11 @@ class MongoSchemaSink(BaseSink):
                     # of the file was planned: say it now, with the name to use.
                     plan.problems.append(f"{name} already has these keys as {same[0]}: use that name in the file")
                     continue
-                plan.structure.append(_Step(f"create index {what}", partial(_create, collection, index, spec),
+                said, repeated = (self._repeats(collection, spec, {}) if spec.unique and exists else ("", None))
+                if repeated:
+                    plan.problems.append(self._repeat_problem(name, index, repeated))
+                    continue
+                plan.structure.append(_Step(f"create index {what}{said}", partial(_create, collection, index, spec),
                                             partial(collection.drop_index, index)))
                 if getattr(spec, "unique", False) and exists:
                     plan.weigh.append((name, f"create index {what}",
@@ -506,7 +531,14 @@ class MongoSchemaSink(BaseSink):
                     f"index {what} differs from the database ({', '.join(different)}): rebuilding it can block writes, "
                     f"so it needs force: true on the index")
             else:
-                plan.structure.append(self._rebuild(collection, index, spec, live[index], what))
+                said, repeated = (self._repeats(collection, spec, live[index])
+                                  if spec.unique and "unique" in different else ("", None))
+                if repeated:
+                    plan.problems.append(self._repeat_problem(name, index, repeated))
+                    continue
+                step = self._rebuild(collection, index, spec, live[index], what)
+                step.what += said
+                plan.structure.append(step)
                 plan.weigh.append((name, f"rebuild index {what} (force)",
                                    "the index is dropped first, so queries that used it scan the collection until the "
                                    "new one is built"))
@@ -536,6 +568,36 @@ class MongoSchemaSink(BaseSink):
             logger.info("mongo schema: the documents that fail a validator were not counted: %s", exc)
             return f": could not count in {_COUNT_MILLISECONDS // 1000} s"
         return f": {failing:,} of about {_about(total)} documents fail it"
+
+    @staticmethod
+    def _repeat_problem(collection: str, index: str, repeated: str) -> str:
+        return (f"collection {collection}: index {index} is unique, and {repeated}: remove the repeats, or drop unique "
+                f"from the index")
+
+    @staticmethod
+    def _repeats(collection: Any, spec: Index, live: dict) -> tuple[str, Optional[str]]:
+        """(what to add to the step, the repeats it would meet) for a unique index about to be made on documents already
+        there. Counts, never values: a repeated value may be somebody's phone number. Never an error, and a count that
+        cannot be had only says so: MongoDB still refuses a repeat when it makes the index."""
+        if live.get("collation"):
+            return ": not counted (the index has a collation)", None
+        fields = [field_ for field_, _order in spec.keys]
+        try:
+            if not collection.estimated_document_count():
+                return "", None
+            found = list(collection.aggregate(_repeats_pipeline(fields, spec.sparse),
+                                              maxTimeMS=_COUNT_MILLISECONDS, allowDiskUse=True))
+        except Exception as exc:
+            logger.info("mongo schema: the repeats under a unique index were not counted: %s", exc)
+            return f": could not count the repeats in {_COUNT_MILLISECONDS // 1000} s", None
+        if not found or not found[0].get("values"):
+            return ": no value repeats", None
+        values, documents = int(found[0]["values"]), int(found[0]["documents"])
+        text = (f"{values:,} value{'s' if values != 1 else ''} repeat{'' if values != 1 else 's'}, "
+                f"in {documents:,} documents")
+        if found[0].get("missing"):
+            text += f" (one of them is a missing {'/'.join(fields)})"
+        return "", text
 
     @staticmethod
     def _rebuild(collection: Any, index: str, spec: Index, info: dict, what: str) -> _Step:

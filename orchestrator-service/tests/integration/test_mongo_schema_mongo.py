@@ -197,10 +197,12 @@ def test_prune_drops_what_the_file_does_not_name(server, repository):
     sink.close()
 
 
-def test_an_index_that_cannot_be_built_takes_the_others_back(server, repository):
+def test_an_index_that_cannot_be_built_takes_the_others_back(server, repository, monkeypatch):
     _kind, url, name, db = server
     db["users"].insert_many([{"email": "same@example.com"}, {"email": "same@example.com"}])
     sink = _sink(url, name)
+    # The count said nothing repeated; a document written after it did.
+    monkeypatch.setattr(MongoSchemaSink, "_repeats", staticmethod(lambda *_args: ("", None)))
     data = _data()
     data["collections"]["users"]["indexes"] = {
         "seen_1": {"keys": [{"field": "seen_at", "order": 1}]},
@@ -211,6 +213,49 @@ def test_an_index_that_cannot_be_built_takes_the_others_back(server, repository)
     assert push_attempts.is_passing(failure.value) is False
     assert list(db["users"].index_information()) == ["_id_"]
     assert db[HISTORY].count_documents({}) == 0                      # the migrations come after the structure
+    sink.close()
+
+
+def _unique(field, **options):
+    return {"keys": [{"field": field, "order": 1}], "unique": True, **options}
+
+
+def _only_users(sink, indexes):
+    data = _data()
+    data["collections"]["users"]["indexes"] = indexes
+    return data
+
+
+def test_a_unique_index_over_documents_that_repeat_is_refused_before_anything_is_made(server, repository):
+    _kind, url, name, db = server
+    db["users"].insert_many([{"email": "same@example.com"}, {"email": "same@example.com"}, {"email": "other@example.com"}])
+    sink = _sink(url, name)
+    data = _only_users(sink, {"seen_1": {"keys": [{"field": "seen_at", "order": 1}]}, "email_1": _unique("email")})
+    plan = sink.plan(data, "production", FILE)
+    assert plan["problems"] == ["collection users: index email_1 is unique, and 1 value repeats, in 2 documents: "
+                                "remove the repeats, or drop unique from the index"]
+    assert "same@" not in str(plan) and "other@" not in str(plan)                                  # counts, never values
+    with pytest.raises(SchemaSyncError, match="1 value repeats, in 2 documents"):
+        _sync(sink, data)
+    assert list(db["users"].index_information()) == ["_id_"]         # not even the index before it
+    db["users"].delete_one({"email": "same@example.com"})
+    assert "create index users.email_1" in _sync(sink, data)["note"]
+    sink.close()
+
+
+def test_documents_without_the_field_repeat_unless_the_index_is_sparse_and_an_array_repeats_nothing(server, repository):
+    _kind, url, name, db = server
+    db["users"].insert_many([{"name": "a"}, {"name": "b"}, {"name": "c", "tags": ["x", "x"], "address": {"city": "q"}}])
+    sink = _sink(url, name)
+    plan = sink.plan(_only_users(sink, {"phone_1": _unique("phone")}), "production", FILE)
+    assert plan["problems"] == ["collection users: index phone_1 is unique, and 1 value repeats, in 3 documents "
+                                "(one of them is a missing phone): remove the repeats, or drop unique from the index"]
+    sparse = sink.plan(_only_users(sink, {"phone_1": _unique("phone", sparse=True)}), "production", FILE)
+    assert sparse["problems"] == [] and "create index users.phone_1: no value repeats" in sparse["plan"]
+    arrays = sink.plan(_only_users(sink, {"tags_1": _unique("tags", sparse=True),
+                                          "city_1": _unique("address.city", sparse=True)}), "production", FILE)
+    assert arrays["problems"] == []
+    assert "create index users.tags_1: no value repeats" in arrays["plan"]
     sink.close()
 
 

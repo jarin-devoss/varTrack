@@ -348,6 +348,16 @@ varTrack turns the schema into the `$jsonSchema` MongoDB installs, and puts the 
 
 **The count.** When a collection's validator is new or changed, the dry run and the sync count the documents already there that fail it, and say so in the plan: `change the validator of users from db/users.cue: 1,204 of about 3.1M documents fail it`. The count stops after 10 seconds (`could not count in 10 s`) and never blocks the sync.
 
+**Repeats under a unique index.** When a file adds a unique index to a collection that already holds documents, or turns `unique` on with `force`, the dry run and the sync count the values the index's keys would meet twice, before anything runs:
+
+| What the count finds | The plan says | What runs |
+|---|---|---|
+| no value repeats | `create index users.phone_1: no value repeats` | the step |
+| some repeat | a problem: `collection users: index phone_1 is unique, and 3 values repeat, in 7 documents: remove the repeats, or drop unique from the index` | nothing: not even the steps before it |
+| no answer in 10 seconds | `create index users.phone_1: could not count the repeats in 10 s` | the step: MongoDB itself still refuses a repeat |
+
+The plan gives counts and never the values, because a repeated value may be somebody's phone number. A document without the field counts as the value `null`, as the index stores it, so two documents without `phone` are a repeat (`(one of them is a missing phone)`); `sparse: true` leaves such documents out, and an array holds a value once however often it repeats it. A collection that is empty or that the same file creates is not counted, and neither is an index with a collation. The count reads the collection once, for at most 10 seconds, and only while the unique index is not yet there.
+
 ### What a sync does
 
 1. Creates the collections and indexes that are missing, and changes a validator that differs. A collection the file gives no `schema` keeps the validator it has.
