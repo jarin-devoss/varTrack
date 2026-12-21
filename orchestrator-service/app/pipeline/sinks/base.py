@@ -168,6 +168,12 @@ class BaseSink(IFactory, ABC):
         way the drift report names it. None for a sink that does not keep objects to compare. Read only."""
         return None
 
+    def history(self, env: str, limit: int = 200) -> Optional[dict[str, Any]]:
+        """What the database of *env* says it has done, newest first, as {"rows": [{"id", "kind", "label", "how",
+        "commit", "appliedAt", "tookMs", "file", "sha256", ...}], "total": n, "shape": {...} | None}: one row for each
+        step. None for a sink that keeps no history. Read only."""
+        return None
+
     def drift_note(self, env: str) -> str:
         """What the drift report should add about a difference in *env*, such as who made it."""
         return ""

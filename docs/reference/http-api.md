@@ -62,6 +62,7 @@ Keep it off the public network ([Production checklist](../operations/production-
 | `GET` | `/v1/ui/rules`, `/v1/ui/rules/{platform}/{name}` | session | The rules the viewer may see, and one rule's environments |
 | `GET` | `/v1/ui/rules/{platform}/{name}/targets/{env}/keys` | session | The keys an environment holds in its sink |
 | `GET` | `/v1/ui/rules/{platform}/{name}/targets/{env}/compare?with_target={env}` | session | What the database of one environment holds that another's does not (SQL and MongoDB rules) |
+| `GET` | `/v1/ui/rules/{platform}/{name}/targets/{env}/history?limit=` | session | The rows of the environment's history table, newest first, each with how it came to be: `ran`, `found`, `adopted` or `defined` (SQL), `ran` or `started` (MongoDB data migrations). At most 1000 rows, 200 by default; `supported` is false for a rule that keeps no such table |
 | `POST` | `/v1/ui/rules/{platform}/{name}/sync` | session | Sync or dry-run a rule from the UI |
 | `DELETE` | `/v1/ui/rules/{platform}/{name}/targets/{env}` | session | Forget an environment the rule no longer has |
 | `GET` | `/v1/ui/events`, `/v1/ui/tasks`, `/v1/ui/tasks/{task_id}` | session | The history and the task pages |

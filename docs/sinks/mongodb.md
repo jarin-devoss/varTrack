@@ -362,7 +362,7 @@ The plan gives counts and never the values, because a repeated value may be some
 
 1. Creates the collections and indexes that are missing, and changes a validator that differs. A collection the file gives no `schema` keeps the validator it has.
 2. **Rebuilds a changed index only when the file says `force: true` on it**, because a rebuild can block writes on a large collection. Without it the sync fails, names the index and changes nothing. An index made by hand with `partialFilterExpression`, `collation` or `hidden`, which the file cannot say, counts as changed, and a rebuild drops that option.
-3. Runs the data migrations that have not run, in the order of their names, each with one `updateMany`, and records them in the `_vartrack_migrations` collection. One that was applied and then edited fails the file.
+3. Runs the data migrations that have not run, in the order of their names, each with one `updateMany`, and records them in the `_vartrack_migrations` collection. One that was applied and then edited fails the file. The web UI lists them in the environment's **History** view, under *In the database*, with when each ran, how many documents it matched and changed, and a *Started* mark on one that began and was never recorded as finished.
 4. With `prune`, drops the indexes the file does not name (`prune.protection` patterns keep some). Without it they are reported. **A collection is never dropped.**
 
 Let one file own a collection: with `prune`, an index another file declares on it is an index this file does not.

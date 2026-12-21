@@ -741,3 +741,28 @@ def test_two_databases_of_one_rule_are_compared_by_their_history_and_their_shape
         for name in names.values():
             force = " WITH (FORCE)" if server.engine == "postgres" else ""
             server.query(f"DROP DATABASE IF EXISTS {name}{force}", on=server.admin)
+
+
+def test_the_history_says_how_each_step_came_to_be_and_how_long_it_took(server):
+    assert server.sink().history("production") == {"rows": [], "total": 0, "shape": None}      # no table yet
+    _built_by_hand(server)
+    with pytest.raises(SqlSyncError) as refused:
+        _sync(server.sink(), OLD)
+    import re
+    shape = re.search(r'shape: "([0-9a-f]{64})"', str(refused.value)).group(1)
+    adopt = {"adopt": {"production": {"through": "0002_orders", "shape": shape}}}
+    _sync(server.sink(adopt), OLD, commit="c" * 40, definitions={"active_users": ACTIVE})
+    sink = server.sink()
+    try:
+        found = sink.history("production", 10)
+        assert found["total"] == 4 and found["shape"]["commit"] == "c" * 40 and found["shape"]["appliedAt"].endswith("Z")
+        by_label = {r["label"]: r for r in found["rows"]}
+        assert {label: (r["kind"], r["how"]) for label, r in by_label.items()} == {
+            "0001_init": ("migration", "adopted"), "0002_orders": ("migration", "adopted"),
+            "0003_phone": ("migration", "ran"), "view active_users": ("definition", "defined")}
+        assert by_label["0003_phone"]["commit"] == "c" * 40 and by_label["0003_phone"]["file"] == FILE
+        assert by_label["0003_phone"]["tookMs"] >= 0 and len(by_label["0003_phone"]["sha256"]) == 64
+        assert by_label["0003_phone"]["id"] == "0003_phone" and by_label["view active_users"]["id"].startswith("definition:")
+        assert len(sink.history("production", 2)["rows"]) == 2 and sink.history("production", 2)["total"] == 4
+    finally:
+        sink.close()

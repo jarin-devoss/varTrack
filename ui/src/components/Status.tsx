@@ -55,7 +55,7 @@ export function StatusIcon({ icon, tone, spin, size = 16, title }: { icon: IconN
   return <Icon name={icon} size={size} className={`c-${TONE_COLOR[tone]}${spin ? ' spin' : ''}`} strokeWidth={2.1} label={title} style={{ flex: 'none' }} />;
 }
 
-function Pill({ tone, label, description, pulse, large }: { tone: Tone; label: string; description: string; pulse?: boolean; large?: boolean }) {
+export function Pill({ tone, label, description, pulse, large }: { tone: Tone; label: string; description: string; pulse?: boolean; large?: boolean }) {
   return (
     <span className={`pill pill--${TONE_COLOR[tone]}${pulse ? ' pill--pulse' : ''}${large ? ' pill--lg' : ''}`} title={description}>
       {label}

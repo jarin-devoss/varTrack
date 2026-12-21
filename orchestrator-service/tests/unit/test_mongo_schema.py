@@ -731,6 +731,31 @@ def test_a_data_migration_with_other_text_in_staging_holds_production_back_and_t
     assert "waiting" not in sink.plan(_data(), "staging", FILE)
 
 
+# ── The history ──────────────────────────────────────────────────────────────────────────────────────────
+
+def test_the_history_lists_the_data_migrations_newest_first_and_one_never_finished_before_them():
+    from datetime import datetime, timezone
+
+    sink = _sink()
+    _sync(sink)
+    history = _db(sink)[HISTORY]
+    history.docs.clear()
+    history.insert_one({"_id": "0001_old", "state": "applied", "applied_at": datetime(2026, 12, 1, tzinfo=timezone.utc),
+                        "duration_ms": 12, "matched": 3, "modified": 2, "commit": "a" * 40, "file": FILE,
+                        "sha256": "f" * 64, "collection": "users"})
+    history.insert_one({"_id": "0002_new", "state": "applied", "applied_at": datetime(2026, 12, 2, tzinfo=timezone.utc),
+                        "duration_ms": 7, "matched": 1, "modified": 1})
+    history.insert_one({"_id": "0003_half", "state": "started", "commit": "b" * 40})
+    found = sink.history("production")
+    assert [(r["id"], r["how"], r["appliedAt"]) for r in found["rows"]] == [
+        ("0003_half", "started", ""), ("0002_new", "ran", "2026-12-02T00:00:00Z"), ("0001_old", "ran", "2026-12-01T00:00:00Z")]
+    old = found["rows"][2]
+    assert (old["kind"], old["tookMs"], old["matched"], old["modified"], old["collection"], old["file"]) == (
+        "data migration", 12, 3, 2, "users", FILE)
+    assert found["total"] == 3 and found["shape"] is None
+    assert [r["id"] for r in sink.history("production", 1)["rows"]] == ["0003_half"]
+
+
 # ── Repeats under a unique index ───────────────────────────────────────────────────────────────────────────
 
 def _unique_name():

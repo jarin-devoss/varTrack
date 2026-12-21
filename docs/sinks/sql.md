@@ -437,6 +437,8 @@ The check is a pattern over the text, not a SQL parser: it catches the common st
 
 The **history table** holds `id`, `sha256`, `sql_text`, `commit_sha`, `applied_at`, `duration_ms`, `rule`, `file`, `how` and `seen_sha256`. `how` says how the row came to be (`ran` for a migration varTrack ran, `defined` for a [definition](#definitions)); `seen_sha256` is set for a definition only. A history table made by an older version gets the two columns at its next sync, inside the lock, and its old rows read as `ran`. Its row `_fingerprint` is the sink's own.
 
+The web UI lists the rows in the environment's **History** view, under *In the database*, newest first, with how each came to be (*Ran*, *Found done*, *Adopted*, *Made*), when, and how long it took. `GET /v1/ui/rules/{platform}/{name}/targets/{env}/history` answers the same.
+
 ### A statement that ran and was not recorded
 
 A MySQL migration, or a Postgres one with `transaction: false`, is recorded after its statement ran. A worker that dies between the two leaves the change without its row, and the next sync fails with the database's own error (`table already exists`). Look at the database, then either undo the change by hand and **Sync** again, or insert the row yourself: `sha256` is the SHA-256 of the migration's `sql`, exactly as the YAML gives it.
