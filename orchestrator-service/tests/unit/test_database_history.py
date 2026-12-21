@@ -241,3 +241,15 @@ def test_a_key_row_of_a_definition_changed_by_hand_says_so(monkeypatch):
     assert views._unmanaged(RULE, "acme", "live", [], seen) == [
         ("active_users", "view changed outside varTrack"), ("users.tmp", "table added outside varTrack")]
     assert seen == {"active_users": "view"}
+
+
+def test_a_rule_of_a_databases_structure_is_read_with_the_sink_of_the_structure():
+    # The keys list asks this sink what was changed outside varTrack: the datasource's own sink knows nothing of that.
+    from app.pipeline.sinks import MongoSchemaSink, MongoSink, SqlSchemaSink, SqlSink, rule_sink_class
+
+    schema = {"update_strategy": "STRATEGY_SCHEMA"}
+    assert rule_sink_class({**schema, "datasource": "sql-shop"}, "sql-shop") is SqlSchemaSink
+    assert rule_sink_class({**schema, "datasource": "mongo"}, "mongo") is MongoSchemaSink
+    assert rule_sink_class({"datasource": "sql-shop"}, "sql-shop") is SqlSink
+    assert rule_sink_class({"datasource": "mongo"}, "mongo") is MongoSink
+    assert rule_sink_class({"datasource": "nothing"}, "nothing") is None

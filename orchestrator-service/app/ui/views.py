@@ -215,11 +215,11 @@ def _unmanaged(rule: dict, tenant: str, env: str, keys: Collection[str] = (),
                definitions: dict[str, str] | None = None) -> list[tuple[str, str]]:
     """What the sink found that no key of Git speaks of, to show and not count (BaseSink.unmanaged). *definitions*, when
     given, is filled with {name: kind} of the views and functions among them that were changed or dropped by hand."""
-    from app.pipeline.sinks import create_sink, sink_class
+    from app.pipeline.sinks import create_sink, rule_sink_class
     from app.pipeline.sinks.base import BaseSink
 
     datasource = rule.get("datasource", "")
-    cls = sink_class(datasource)
+    cls = rule_sink_class(rule, datasource)
     if cls is None or cls.unmanaged is BaseSink.unmanaged:
         return []
     try:
@@ -239,11 +239,11 @@ def _unmanaged(rule: dict, tenant: str, env: str, keys: Collection[str] = (),
 def _drift_note(rule: dict, tenant: str, env: str) -> str:
     """What the sink adds about a difference found in *env*, such as who made it (BaseSink.drift_note); "" for a
     sink that says nothing, or one that cannot be asked."""
-    from app.pipeline.sinks import create_sink, sink_class
+    from app.pipeline.sinks import create_sink, rule_sink_class
     from app.pipeline.sinks.base import BaseSink
 
     datasource = rule.get("datasource", "")
-    cls = sink_class(datasource)
+    cls = rule_sink_class(rule, datasource)
     if cls is None or cls.drift_note is BaseSink.drift_note:
         return ""
     try:
