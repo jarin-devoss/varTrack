@@ -435,7 +435,9 @@ The check is a pattern over the text, not a SQL parser: it catches the common st
 
 **A migration that fails stops the file.** The ones before it stay applied and recorded, and the result says where it stopped: `applied 2 of 4, failed at 0003_phone_index: …`. Nothing is rolled back and no later sync undoes it. The file is not retried until a new commit or **Sync**; a lost connection or a lock held by something else is retried.
 
-The **history table** holds `id`, `sha256`, `sql_text`, `commit_sha`, `applied_at`, `duration_ms`, `rule`, `file`, `how` and `seen_sha256`. `how` says how the row came to be (`ran` for a migration varTrack ran, `defined` for a [definition](#definitions)); `seen_sha256` is set for a definition only. A history table made by an older version gets the two columns at its next sync, inside the lock, and its old rows read as `ran`. Its row `_fingerprint` is the sink's own.
+The **history table** holds `id`, `sha256`, `sql_text`, `commit_sha`, `applied_at`, `duration_ms`, `rule`, `file`, `how`, `seen_sha256` and `seen_text`. `how` says how the row came to be (`ran` for a migration varTrack ran, `defined` for a [definition](#definitions)); `seen_sha256` and `seen_text` are set for a definition only. Its row `_fingerprint` is the sink's own. varTrack makes the table itself.
+
+The web UI lists the rows in the environment's **History** view, under *In the database*, newest first, with how each came to be (*Ran*, *Found done*, *Adopted*, *Made*), when, and how long it took. `GET /v1/ui/rules/{platform}/{name}/targets/{env}/history` answers the same.
 
 ### A statement that ran and was not recorded
 
@@ -517,7 +519,9 @@ The dry run lists them as `create view active_users`, `replace view active_users
 
 **A view whose columns change** is refused by Postgres when it is replaced. varTrack then drops it, and the definitions that `uses` it, and makes them again in order, in the same transaction. If something that is not a definition depends on the view, the sync fails and names it, and nothing was changed: add the definition to `uses`, or write a migration that moves it out of the way.
 
-Each definition is recorded as `definition:<name>` with `how = defined`: `sha256` is the hash of Git's text, and `seen_sha256` the hash of the text the database held right after varTrack made it (`pg_get_viewdef`, `pg_get_functiondef`, MySQL's `VIEW_DEFINITION`).
+Each definition is recorded as `definition:<name>` with `how = defined`: `sha256` is the hash of Git's text, and `seen_sha256` the hash of the text the database held right after varTrack made it (`pg_get_viewdef`, `pg_get_functiondef`, MySQL's `VIEW_DEFINITION`), with that text itself in `seen_text`. The database rewrites a view's text when it makes it (casing, aliases, casts, line breaks), so Git's text and the database's differ even when nothing changed; the text kept in `seen_text` is what the database's text now is compared with, in the same wording.
+
+The web UI's *Keys* tab shows a definition changed by hand as an *unmanaged* row with a **Show the change** button. It opens the lines that differ between the text as varTrack made it and the text now, with Git's text on its own tab, and says whether `self_heal` puts it back. `GET /v1/ui/rules/{platform}/{name}/targets/{env}/definitions/{definition}` answers the same (only a definition varTrack made; any other name is 404; each text is cut at 200,000 characters).
 
 ### `self_heal` and `prune`
 
@@ -525,7 +529,7 @@ On a rule for this sink these two settings act **on definitions only**, never on
 
 | Setting | A definition... |
 |---|---|
-| `self_heal` | changed by hand is made again from Git |
+| `self_heal` | changed by hand is made again from Git at the next sync of the environment (a push, or **Sync**). A definition changed by hand is shown and not counted as drift, so the watcher does not start a sync for it |
 | `prune` | that Git no longer has is dropped. Never with `CASCADE`: if something still depends on it, the sync fails and names it. `prune.protection` patterns match the definition's name |
 
 Without `prune` a definition removed from Git stays in the database, and the result says so.
@@ -609,7 +613,7 @@ The value is an environment of this rule, or of the one other rule of the tenant
 **A waiting sync ends `SUCCEEDED` with nothing written.** The environment is behind Git, so:
 
 - **Needs attention** on the Home page lists it at once, with what staging lacks and the two ways out: bring the change to staging (merge it to staging's branch), or remove it from `after` in a reviewed pull request. It leaves the list when production syncs.
-- The environment shows `waiting for staging` and an event, *Waiting*, is recorded.
+- The environment shows `waiting for staging` and an event, *Waiting*, is recorded once when the wait begins: the retries that find the same thing missing add none, and a wait for something else, or one that begins again after a sync went through, is a new event.
 - It is released when the environment it waits for syncs successfully: the next Git poll pass syncs it. As a safety net the poll also tries a waiting head again after an hour. **The Git poll has to be on** (`GIT_POLL_INTERVAL` above `0`) for this.
 
 An urgent fix for production: remove the entry from `after` in `config.cue` in a reviewed pull request. No command skips it.

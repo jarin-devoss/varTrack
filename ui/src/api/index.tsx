@@ -3,6 +3,8 @@ import type {
   AuthSession,
   BundleView,
   CliSyncRequest,
+  DatabaseHistory,
+  DefinitionChange,
   EnvironmentComparison,
   EventQuery,
   KeyEntry,
@@ -28,6 +30,10 @@ export interface VarTrackApi {
   listKeys(rule: string, env: string, tenant?: string): Promise<KeyEntry[]>;
   /** The database of *env* against that of *withEnv* (a database rule): what one holds that the other does not. */
   compareEnvironments(rule: string, env: string, withEnv: string, tenant?: string): Promise<EnvironmentComparison>;
+  /** The history table of the database of *env* (a database rule): each step and how it came to be. */
+  databaseHistory(rule: string, env: string, tenant?: string): Promise<DatabaseHistory>;
+  /** A view or function of a database rule: Git's text, the database's text as varTrack made it, and its text now. */
+  definitionChange(rule: string, env: string, definition: string, tenant?: string): Promise<DefinitionChange>;
   listEvents(query?: EventQuery): Promise<VtEvent[]>;
   listTasks(query?: TaskQuery): Promise<Task[]>;
   getTask(taskId: string): Promise<Task>;

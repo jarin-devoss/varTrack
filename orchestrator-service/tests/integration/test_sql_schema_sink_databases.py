@@ -300,20 +300,6 @@ def test_an_index_that_is_not_valid_is_named(server):
     assert ("users_email_once", "index is not valid") in _unmanaged(server)
 
 
-def test_a_history_table_an_older_release_made_is_brought_up_to_date_and_its_fingerprint_is_kept_silently(server):
-    _sync(server.sink(), {"0001_init": USERS})
-    server.query("ALTER TABLE vartrack_schema_history DROP COLUMN how")
-    server.query("ALTER TABLE vartrack_schema_history DROP COLUMN seen_sha256")
-    server.query("UPDATE vartrack_schema_history SET sql_text = '' WHERE id = '_fingerprint'")
-    server.query("ALTER TABLE users ADD COLUMN by_hand int")
-    assert _unmanaged(server) == []                          # an old fingerprint has nothing to compare with
-    assert _sync(server.sink(), {"0001_init": USERS})["note"] == ""
-    assert server.query("SELECT how, seen_sha256 FROM vartrack_schema_history WHERE id = '0001_init'") == [("ran", None)]
-    assert server.query("SELECT sql_text FROM vartrack_schema_history WHERE id = '_fingerprint'")[0][0].startswith("{")
-    server.query("ALTER TABLE users ADD COLUMN again int")
-    assert _unmanaged(server) == [("users.again", "column added outside varTrack")]
-
-
 def test_a_database_that_is_not_there_is_something_passing(server):
     with pytest.raises(ConnectionError) as failure:
         _sync(SqlSchemaSink(settings=Settings.of("sql", **server.settings(port=1, connect_timeout_ms=1000))),
@@ -741,3 +727,68 @@ def test_two_databases_of_one_rule_are_compared_by_their_history_and_their_shape
         for name in names.values():
             force = " WITH (FORCE)" if server.engine == "postgres" else ""
             server.query(f"DROP DATABASE IF EXISTS {name}{force}", on=server.admin)
+
+
+def test_the_history_says_how_each_step_came_to_be_and_how_long_it_took(server):
+    assert server.sink().history("production") == {"rows": [], "total": 0, "shape": None}      # no table yet
+    _built_by_hand(server)
+    with pytest.raises(SqlSyncError) as refused:
+        _sync(server.sink(), OLD)
+    import re
+    shape = re.search(r'shape: "([0-9a-f]{64})"', str(refused.value)).group(1)
+    adopt = {"adopt": {"production": {"through": "0002_orders", "shape": shape}}}
+    _sync(server.sink(adopt), OLD, commit="c" * 40, definitions={"active_users": ACTIVE})
+    sink = server.sink()
+    try:
+        found = sink.history("production", 10)
+        assert found["total"] == 4 and found["shape"]["commit"] == "c" * 40 and found["shape"]["appliedAt"].endswith("Z")
+        by_label = {r["label"]: r for r in found["rows"]}
+        assert {label: (r["kind"], r["how"]) for label, r in by_label.items()} == {
+            "0001_init": ("migration", "adopted"), "0002_orders": ("migration", "adopted"),
+            "0003_phone": ("migration", "ran"), "view active_users": ("definition", "defined")}
+        assert by_label["0003_phone"]["commit"] == "c" * 40 and by_label["0003_phone"]["file"] == FILE
+        assert by_label["0003_phone"]["tookMs"] >= 0 and len(by_label["0003_phone"]["sha256"]) == 64
+        assert by_label["0003_phone"]["id"] == "0003_phone" and by_label["view active_users"]["id"].startswith("definition:")
+        assert len(sink.history("production", 2)["rows"]) == 2 and sink.history("production", 2)["total"] == 4
+    finally:
+        sink.close()
+
+
+def _lines(text: str) -> list[str]:
+    return [line.strip() for line in text.strip().splitlines()]
+
+
+def test_a_view_changed_by_hand_shows_as_the_database_made_it_and_as_it_is_now(server):
+    _sync(server.sink(), TABLES, definitions={"active_users": ACTIVE})
+    sink = server.sink()
+    try:
+        same = sink.definition_change("production", "active_users")
+        assert same["state"] == "same" and same["madeAs"] == same["now"] and "WHERE" in same["madeAs"].upper()
+        assert same["git"] == ACTIVE["view"]                          # Git's own words, which the database rewrites
+        server.query("CREATE OR REPLACE VIEW active_users AS SELECT id, email FROM users WHERE id > 100")
+        changed = sink.definition_change("production", "active_users")
+        assert changed["state"] == "changed" and changed["madeAs"] == same["madeAs"] and changed["now"] != same["madeAs"]
+        assert "100" in changed["now"] and "100" not in changed["madeAs"]
+        # the same database wording on both sides: the lines that differ are the ones the hand changed
+        differing = [line for line in _lines(changed["now"]) if line not in _lines(changed["madeAs"])]
+        assert differing and all("<>" in line or "100" in line or "WHERE" in line.upper() or "email" in line
+                                 for line in differing)
+        server.query("DROP VIEW active_users")
+        assert sink.definition_change("production", "active_users")["state"] == "dropped"
+        assert sink.definition_change("production", "users") is None
+    finally:
+        sink.close()
+
+
+def test_a_function_changed_by_hand_shows_as_the_database_made_it_and_as_it_is_now(server):
+    if server.engine != "postgres":
+        pytest.skip("MySQL has views only")
+    _sync(server.sink(), TABLES, definitions={"order_total": {"function": FUNCTION.format(n=2)}})
+    server.query(FUNCTION.format(n=5))
+    sink = server.sink()
+    try:
+        changed = sink.definition_change("production", "order_total")
+        assert (changed["kind"], changed["state"]) == ("function", "changed")
+        assert "* 5" in changed["now"] and "* 2" in changed["madeAs"]
+    finally:
+        sink.close()

@@ -60,11 +60,13 @@ To see what a sync would run, use **Dry run** in the web UI, or `vt sync --revis
 
 ## 5. Merge
 
-The push syncs the rule. The *Rules* page shows the result, and a failed migration says which one stopped and why. Fix it with a new commit; the failed commit is not retried on its own.
+The push syncs the rule. The *Rules* page shows the result, and a failed migration says which one stopped and why. An environment's **History** view lists, under *In the database*, each step the database holds and how it came to be: *Ran* by varTrack, *Found done* (already there when varTrack came to run it), *Adopted* with the database, or *Made* (a definition). Fix it with a new commit; the failed commit is not retried on its own.
 
 `vt sync --file` is refused for these rules, except with `--dry-run`. `vt sync --revision` applies the file of another branch or tag, and needs the same push access to the environment's branch that merging does.
 
 **Check the pull request first.** Run `vt sync --file db/schema.yaml --rule sql-orders --env production --dry-run --wait` in CI, once for each environment. It reads the real database and reports what would run, what would be found already done, and what would stop: nothing is created or locked.
+
+For a MongoDB rule it also counts the values a new unique index would meet twice in the documents already there, and stops the sync before any step runs if some repeat (counts only, never the values). See [Repeats under a unique index](../sinks/mongodb.md#strategy_schema-indexes-validators-and-data-migrations).
 
 ---
 

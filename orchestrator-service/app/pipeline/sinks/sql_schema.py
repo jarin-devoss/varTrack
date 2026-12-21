@@ -32,6 +32,7 @@ import time
 from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from app.pipeline.sinks import sql_definitions, sql_shape, sql_text, sql_warnings
@@ -49,20 +50,26 @@ _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
 _FINGERPRINT = "_fingerprint"                  # its row in the history table; no migration id starts with "_"
 _STATEMENT_SECONDS = 240                       # below Celery's soft limit
 _LOCK_SECONDS = 10
+_DEFINITION_CAP = 200_000                       # characters of a definition's text the web UI is sent
 _ENDS_A_TRANSACTION = ("begin", "start", "commit", "rollback", "abort")
 # What says "not now" rather than "not this": lock not available, deadlock, serialization.
 _BUSY_SQLSTATES = ("55P03", "40P01", "40001")
 _BUSY_ERRNOS = (1205, 1213)
 _LOST_ERRNOS = (2003, 2006, 2013)
 _CHANGED_BY_HAND = "changed outside varTrack since the last sync: "
-_HISTORY_COLUMNS = (            # added to a history table an older release made; Old rows read as how = 'ran'
-    ("how", "varchar(16) NOT NULL DEFAULT 'ran'"),
-    ("seen_sha256", "char(64) NULL"),
-)
 
 
 class SchemaFileError(ValueError):
     """The file is not a SQL schema file."""
+
+
+def _when(value: Any) -> str:
+    """A history table's time as ISO 8601 in UTC (MySQL hands back a time without a zone)."""
+    if not isinstance(value, datetime):
+        return str(value or "")
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def database_of(settings: Any, rule_config: dict, tenant_id: str, env: str) -> str:
@@ -242,7 +249,6 @@ class _Engine:
 
     name = ""
     port = 0
-    if_missing = ""                      # what ADD COLUMN says where the server has IF NOT EXISTS
     groups = False                       # whether the definitions of a sync are made in one transaction
 
     def __init__(self, settings: Any, database: str) -> None:
@@ -368,8 +374,15 @@ class _Engine:
         self.execute(f"DELETE FROM {self.qualified()} WHERE id = %s", (definition.id,))
         self.record((definition.id, definition.sha256, definition.text, commit, 0, rule, file_path,
                      sql_definitions.HOW))
-        self.execute(f"UPDATE {self.qualified()} SET seen_sha256 = %s WHERE id = %s",
-                     (hashlib.sha256(seen.encode("utf-8")).hexdigest(), definition.id))
+        # The text itself, beside its hash: only it can say what a hand change was (the hash says that there was one).
+        self.execute(f"UPDATE {self.qualified()} SET seen_sha256 = %s, seen_text = %s WHERE id = %s",
+                     (hashlib.sha256(seen.encode("utf-8")).hexdigest(), seen, definition.id))
+
+    def definition_row(self, record_id: str) -> Optional[tuple[str, Optional[str]]]:
+        """(Git's text, the database's own text right after varTrack made it) of a definition, None without a row."""
+        found = self.rows(f"SELECT sql_text, seen_text FROM {self.qualified()} WHERE id = %s AND how = %s",
+                          (record_id, sql_definitions.HOW))
+        return (str(found[0][0]), None if found[0][1] is None else str(found[0][1])) if found else None
 
     def forget(self, record_id: str) -> None:
         self.execute(f"DELETE FROM {self.qualified()} WHERE id = %s", (record_id,))
@@ -387,16 +400,6 @@ class _Engine:
         """One statement that may fail without taking the group with it."""
         yield
 
-    def upgrade_history(self) -> None:
-        """Give a history table an older release made the columns this one reads and writes."""
-        have = {str(r[0]).lower() for r in self.rows(
-            "SELECT column_name FROM information_schema.columns WHERE table_schema = %s AND table_name = %s",
-            (self.scope(), self.table))}
-        missing = [(name, kind) for name, kind in _HISTORY_COLUMNS if name not in have]
-        if missing:
-            adds = ", ".join(f"ADD COLUMN {self.if_missing}{name} {kind}" for name, kind in missing)
-            self.execute(f"ALTER TABLE {self.qualified()} {adds}")
-
     # ── per engine ──
 
     def open(self) -> Any:
@@ -411,6 +414,18 @@ class _Engine:
 
     def has_history(self) -> bool:
         raise NotImplementedError
+
+    def history_rows(self, limit: int) -> tuple[list[tuple], int, Optional[tuple]]:
+        """(the newest rows, how many there are, the fingerprint's row) of the history table; nothing when it is not
+        there. A row: id, sha256, the first 200 characters of sql_text, commit_sha, applied_at, duration_ms, file, how."""
+        if not self.has_history():
+            return [], 0, None
+        table = self.qualified()
+        found = self.rows(f"SELECT id, sha256, LEFT(sql_text, 200), commit_sha, applied_at, duration_ms, file, how "
+                          f"FROM {table} WHERE id <> %s ORDER BY applied_at DESC, id LIMIT %s", (_FINGERPRINT, limit))
+        total = self.rows(f"SELECT COUNT(*) FROM {table} WHERE id <> %s", (_FINGERPRINT,))
+        shape = self.rows(f"SELECT commit_sha, applied_at FROM {table} WHERE id = %s", (_FINGERPRINT,))
+        return found, int(total[0][0]), (shape[0] if shape else None)
 
     def create_history(self) -> None:
         raise NotImplementedError
@@ -470,7 +485,6 @@ class _Engine:
 
 class _Postgres(_Engine):
     name, port = "postgres", 5432
-    if_missing = "IF NOT EXISTS "
     groups = True
     schema = ""
 
@@ -507,8 +521,7 @@ class _Postgres(_Engine):
                      "sha256 char(64) NOT NULL, sql_text text NOT NULL, commit_sha varchar(64) NOT NULL, "
                      "applied_at timestamptz NOT NULL DEFAULT now(), duration_ms bigint NOT NULL, "
                      "rule varchar(255) NOT NULL, file varchar(1024) NOT NULL, "
-                     "how varchar(16) NOT NULL DEFAULT 'ran', seen_sha256 char(64) NULL)")
-        self.upgrade_history()
+                     "how varchar(16) NOT NULL DEFAULT 'ran', seen_sha256 char(64) NULL, seen_text text NULL)")
 
     def scope(self) -> str:
         return self.schema
@@ -637,7 +650,6 @@ class _Postgres(_Engine):
 
 class _MySql(_Engine):
     name, port = "mysql", 3306
-    if_missing = ""
     running: Optional[int] = None        # the server's id of the session a migration runs in
 
     def open(self) -> Any:
@@ -667,13 +679,12 @@ class _MySql(_Engine):
 
     def create_history(self) -> None:
         if self.has_history():
-            self.upgrade_history()
             return                        # IF NOT EXISTS would warn
         self.execute(f"CREATE TABLE IF NOT EXISTS {self.qualified()} (id varchar(255) PRIMARY KEY, "
                      "sha256 char(64) NOT NULL, sql_text mediumtext NOT NULL, commit_sha varchar(64) NOT NULL, "
                      "applied_at timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), duration_ms bigint NOT NULL, "
                      "rule varchar(255) NOT NULL, file varchar(1024) NOT NULL, "
-                     "how varchar(16) NOT NULL DEFAULT 'ran', seen_sha256 char(64) NULL) ENGINE=InnoDB")
+                     "how varchar(16) NOT NULL DEFAULT 'ran', seen_sha256 char(64) NULL, seen_text mediumtext NULL) ENGINE=InnoDB")
 
     def scope(self) -> str:
         return self.database
@@ -1003,6 +1014,24 @@ class SqlSchemaSink(BaseSink):
         if kept is None:
             return []                  # a row an older release kept: a hash, with nothing to compare with
         return sql_shape.diff(kept, db.shape())
+
+    def history(self, env: str, limit: int = 200) -> dict[str, Any]:
+        """The rows of the history table of *env*, newest first (BaseSink.history)."""
+        db = self._for(env)
+        db.connect()
+        found, total, shape = db.history_rows(limit)
+        rows = []
+        for record_id, sha, head, commit, applied, took, file_path, how in found:
+            definition = sql_definitions.is_definition(record_id)
+            rows.append({
+                "id": record_id, "kind": "definition" if definition else "migration",
+                "label": (f"{sql_definitions.kind_of(head)} {sql_definitions.name_of(record_id)}" if definition
+                          else record_id),
+                "how": how, "commit": commit, "appliedAt": _when(applied), "tookMs": int(took or 0),
+                "file": file_path, "sha256": str(sha).strip(),
+            })
+        return {"rows": rows, "total": total,
+                "shape": None if shape is None else {"commit": shape[0], "appliedAt": _when(shape[1])}}
 
     def contents(self, env: str) -> dict[str, str]:
         """The history and the shape of the database of *env*, one entry for each object."""
@@ -1351,6 +1380,7 @@ class SqlSchemaSink(BaseSink):
         names = sorted({k.split(".")[1] for k in keys if k.startswith("definitions.") and k.count(".") >= 2})
         rows = {sql_definitions.name_of(r): v for r, v in records.items() if sql_definitions.is_definition(r)}
         names = [n for n in names if n in rows]
+        self.changed_definitions = {}
         if not names:
             return []
         seen = db.seen_hashes()
@@ -1362,7 +1392,27 @@ class SqlSchemaSink(BaseSink):
                 found.append((name, f"{kind} was dropped outside varTrack"))
             elif self._text_sha(live) != seen.get(sql_definitions.PREFIX + name):
                 found.append((name, f"{kind} changed outside varTrack"))
+            else:
+                continue
+            self.changed_definitions[name] = kind
         return found
+
+    def definition_change(self, env: str, name: str) -> Optional[dict[str, Any]]:
+        """What a definition of *env* was when varTrack made it, and is now (BaseSink.definition_change)."""
+        db = self._for(env)
+        db.connect()
+        row = db.definition_row(sql_definitions.PREFIX + name)
+        if row is None:
+            return None
+        git, made = row
+        kind = sql_definitions.kind_of(git)
+        live = db.definition_text(kind, name)
+        made = made or ""
+        state = "dropped" if live is None else "same" if self._text_sha(live) == self._text_sha(made) else "changed"
+        cap = _DEFINITION_CAP
+        return {"kind": kind, "state": state, "git": git[:cap], "madeAs": made[:cap], "now": None if live is None else live[:cap],
+                "truncated": any(len(text) > cap for text in (git, made, live or "")),
+                "selfHeal": bool(self._rule.get("self_heal"))}
 
     def close(self) -> None:
         for db in self._engines.values():

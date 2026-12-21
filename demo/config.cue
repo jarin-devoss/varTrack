@@ -226,6 +226,37 @@ bundle: {
 			branch_map: {main: "default"}
 			prune: true
 		},
+		// Step 11 of the tour: a database somebody built by hand, with customers in it. demo/postgres/init.sql makes it. The rule
+		// takes it over: adopt says migration 0001_customers is what it already has, and pins the shape that was looked at.
+		{
+			platform:   "gitea"
+			datasource: "sql-shop"
+			name:       "sql-legacy"
+			update_strategy: "STRATEGY_SCHEMA"
+			repositories: ["vartrack-demo/demo-configs"]
+			file_name: "db/legacy.yaml"
+			branch_map: {main: "legacy"}
+			destination_template: "{env}"
+			adopt: {legacy: {through: "0001_customers", shape: "91cdbdbef73de5becaa0fbf2ef2182bc619b8b89ace5bad48701e4a54fa131e4"}}
+			schema_shape:      "nested"
+			strict_validation: true
+			schema_map: [{match: "db/legacy.yaml", schema: "db/sql-schema.cue"}]
+		},
+		// Step 12 of the tour: production takes a change only after staging has it. The two databases are empty, init.sql makes them.
+		{
+			platform:   "gitea"
+			datasource: "sql-shop"
+			name:       "sql-orders"
+			update_strategy: "STRATEGY_SCHEMA"
+			repositories: ["vartrack-demo/demo-configs"]
+			file_name: "db/orders.yaml"
+			branch_map: {develop: "staging", main: "production"}
+			destination_template: "orders_{env}"
+			after: {production: "staging"}
+			schema_shape:      "nested"
+			strict_validation: true
+			schema_map: [{match: "db/orders.yaml", schema: "db/sql-schema.cue"}]
+		},
 		{
 			platform:   "gitea"
 			datasource: "mongo"

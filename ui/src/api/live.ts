@@ -3,6 +3,8 @@ import { ApiError, requestJson } from './http';
 import type {
   AuthSession,
   BundleView,
+  DatabaseHistory,
+  DefinitionChange,
   EnvironmentComparison,
   FileResult,
   FileStatus,
@@ -131,6 +133,18 @@ export function createLiveApi(cfg: LiveConfig): VarTrackApi {
       if (tenant) query.set('tenant', tenant);
       const url = orch(`/v1/ui/rules/${rulePath(rule)}/targets/${encodeURIComponent(env)}/compare?${query}`);
       const { body } = await requestJson<EnvironmentComparison>(url, auth);
+      return body;
+    },
+
+    async databaseHistory(rule, env, tenant) {
+      const url = orch(`/v1/ui/rules/${rulePath(rule)}/targets/${encodeURIComponent(env)}/history${tenantQuery(tenant)}`);
+      const { body } = await requestJson<DatabaseHistory>(url, auth);
+      return body;
+    },
+
+    async definitionChange(rule, env, definition, tenant) {
+      const url = orch(`/v1/ui/rules/${rulePath(rule)}/targets/${encodeURIComponent(env)}/definitions/${encodeURIComponent(definition)}${tenantQuery(tenant)}`);
+      const { body } = await requestJson<DefinitionChange>(url, auth);
       return body;
     },
 

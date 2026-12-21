@@ -253,6 +253,38 @@ export interface EnvironmentComparison {
   differences: EnvironmentDifference[];
 }
 
+/** One step in a database's own history: a migration, a definition made, or a MongoDB data migration. */
+export interface DatabaseHistoryRow {
+  /** The history table's id: `0002_add_phone`, `definition:active_users`. */
+  id: string;
+  kind: 'migration' | 'definition' | 'data migration';
+  /** What a person calls it: `0002_add_phone`, `view active_users`. */
+  label: string;
+  /** How it came to be: ran, found, adopted, defined; for MongoDB ran, or started (never finished). */
+  how: string;
+  commit: string;
+  appliedAt: string;
+  tookMs: number;
+  file: string;
+  sha256: string;
+  /** MongoDB: the collection a data migration changed, and how many documents it matched and changed. */
+  collection?: string;
+  matched?: number | null;
+  modified?: number | null;
+}
+
+/** What `GET …/targets/{env}/history` answers: the rows of the database's history table, newest first. */
+export interface DatabaseHistory {
+  /** False for a rule that keeps no history table (config values rather than a database's structure). */
+  supported: boolean;
+  rows: DatabaseHistoryRow[];
+  /** How many rows the table holds; `rows` is the newest of them. */
+  total: number;
+  /** The shape of the database as of the last sync, when varTrack keeps one. */
+  shape: { commit: string; appliedAt: string } | null;
+  error: string | null;
+}
+
 /** One flattened key of a target, Git value next to the live sink value. */
 export interface KeyEntry {
   key: string;
@@ -264,6 +296,26 @@ export interface KeyEntry {
   sourceFile: string;
   /** Why it is shown when Git does not hold it: a file the rule no longer reads left it in the sink. */
   reason?: string;
+  /** A view or function varTrack made that was changed or dropped by hand: what changed can be shown (`definitionChange`). */
+  detail?: 'definition';
+  /** With `detail`: view or function. */
+  kind?: string;
+}
+
+/** What `GET …/targets/{env}/definitions/{name}` answers: a definition as Git has it, as the database made it, and now. */
+export interface DefinitionChange {
+  kind: string;
+  state: 'changed' | 'dropped' | 'same';
+  /** Git's text as written. */
+  git: string;
+  /** The database's own text right after varTrack made it: the side to compare `now` with. */
+  madeAs: string;
+  /** The database's text now; null when it was dropped. */
+  now: string | null;
+  /** A text was cut at 200,000 characters. */
+  truncated: boolean;
+  /** Whether the rule makes it again by itself. */
+  selfHeal: boolean;
 }
 
 export type ServiceName = 'gateway' | 'orchestrator' | 'watcher';

@@ -49,9 +49,17 @@ class FakeCollection:
         self.total = 0                                   # documents that were there before the file
         self.failing = 0                                 # of which this many fail a validator
         self.counted: list = []
+        self.repeating: object = []                      # what the repeats aggregate returns, or the error it raises
+        self.aggregated: list = []
 
     def estimated_document_count(self):
         return self.total
+
+    def aggregate(self, pipeline, maxTimeMS, allowDiskUse):
+        self.aggregated.append((pipeline, maxTimeMS, allowDiskUse))
+        if isinstance(self.repeating, Exception):
+            raise self.repeating
+        return iter(self.repeating)
 
     def count_documents(self, query, maxTimeMS):
         self.counted.append((query, maxTimeMS))
@@ -721,6 +729,144 @@ def test_a_data_migration_with_other_text_in_staging_holds_production_back_and_t
     report = sink.plan(_data(), "production", FILE)
     assert report["waiting"].startswith("waiting for staging") and report["plan"][-1] == report["waiting"]
     assert "waiting" not in sink.plan(_data(), "staging", FILE)
+
+
+# ── The history ──────────────────────────────────────────────────────────────────────────────────────────
+
+def test_the_history_lists_the_data_migrations_newest_first_and_one_never_finished_before_them():
+    from datetime import datetime, timezone
+
+    sink = _sink()
+    _sync(sink)
+    history = _db(sink)[HISTORY]
+    history.docs.clear()
+    history.insert_one({"_id": "0001_old", "state": "applied", "applied_at": datetime(2026, 12, 1, tzinfo=timezone.utc),
+                        "duration_ms": 12, "matched": 3, "modified": 2, "commit": "a" * 40, "file": FILE,
+                        "sha256": "f" * 64, "collection": "users"})
+    history.insert_one({"_id": "0002_new", "state": "applied", "applied_at": datetime(2026, 12, 2, tzinfo=timezone.utc),
+                        "duration_ms": 7, "matched": 1, "modified": 1})
+    history.insert_one({"_id": "0003_half", "state": "started", "commit": "b" * 40})
+    found = sink.history("production")
+    assert [(r["id"], r["how"], r["appliedAt"]) for r in found["rows"]] == [
+        ("0003_half", "started", ""), ("0002_new", "ran", "2026-12-02T00:00:00Z"), ("0001_old", "ran", "2026-12-01T00:00:00Z")]
+    old = found["rows"][2]
+    assert (old["kind"], old["tookMs"], old["matched"], old["modified"], old["collection"], old["file"]) == (
+        "data migration", 12, 3, 2, "users", FILE)
+    assert found["total"] == 3 and found["shape"] is None
+    assert [r["id"] for r in sink.history("production", 1)["rows"]] == ["0003_half"]
+
+
+# ── Repeats under a unique index ───────────────────────────────────────────────────────────────────────────
+
+def _unique_name():
+    data = _data()
+    data["collections"]["users"]["indexes"]["name_1"] = {"keys": [{"field": "name", "order": 1}], "unique": True}
+    return data
+
+
+def _planned(sink, data):
+    return sink.plan(data, "production", FILE)
+
+
+def test_a_unique_index_on_documents_that_do_not_repeat_is_made_and_the_plan_says_none_does():
+    sink = _sink()
+    _sync(sink)
+    _db(sink)["users"].total = 40
+    plan = _planned(sink, _unique_name())
+    assert "create index users.name_1: no value repeats" in plan["plan"] and plan["problems"] == []
+    pipeline, millis, disk = _db(sink)["users"].aggregated[0]
+    assert millis == 10_000 and disk is True
+    assert "create index users.name_1" in _sync(sink, _unique_name())["note"]
+
+
+def test_a_unique_index_on_documents_that_repeat_stops_the_plan_before_any_step_and_says_counts_only():
+    sink = _sink()
+    _sync(sink)
+    users = _db(sink)["users"]
+    users.total = 40
+    users.repeating = [{"_id": None, "values": 3, "documents": 7, "missing": 0}]
+    plan = _planned(sink, _unique_name())
+    assert plan["problems"] == ["collection users: index name_1 is unique, and 3 values repeat, in 7 documents: "
+                                "remove the repeats, or drop unique from the index"]
+    assert not any("name_1" in step for step in plan["plan"])
+    before = list(_db(sink).log)
+    with pytest.raises(SchemaSyncError, match="3 values repeat, in 7 documents"):
+        _sync(sink, _unique_name())
+    assert _db(sink).log == before and "name_1" not in users.indexes         # nothing ran
+
+
+def test_a_missing_field_that_repeats_is_named_and_one_value_reads_in_the_singular():
+    sink = _sink()
+    _sync(sink)
+    users = _db(sink)["users"]
+    users.total = 40
+    users.repeating = [{"_id": None, "values": 1, "documents": 2, "missing": 1}]
+    assert _planned(sink, _unique_name())["problems"] == [
+        "collection users: index name_1 is unique, and 1 value repeats, in 2 documents (one of them is a missing name): "
+        "remove the repeats, or drop unique from the index"]
+
+
+def test_a_count_that_cannot_be_had_is_said_and_the_step_stays():
+    sink = _sink()
+    _sync(sink)
+    users = _db(sink)["users"]
+    users.total = 40
+    users.repeating = OSError("operation exceeded time limit")
+    plan = _planned(sink, _unique_name())
+    assert plan["problems"] == []
+    assert "create index users.name_1: could not count the repeats in 10 s" in plan["plan"]
+
+
+def test_an_empty_collection_one_the_file_makes_and_an_index_that_is_not_unique_are_not_counted():
+    sink = _sink()
+    _sync(sink)
+    users = _db(sink)["users"]
+    users.total = 0
+    assert "create index users.name_1" in _planned(sink, _unique_name())["plan"]
+    plain = _data()
+    plain["collections"]["users"]["indexes"]["name_1"] = {"keys": [{"field": "name", "order": 1}]}
+    users.total = 40
+    assert "create index users.name_1" in _planned(sink, plain)["plan"]
+    assert users.aggregated == []
+    fresh = _sink()
+    assert "create index users.name_1" in _planned(fresh, _unique_name())["plan"]
+    assert _db(fresh)["users"].aggregated == []
+
+
+def test_a_rebuild_that_makes_an_index_unique_is_counted_and_one_that_stays_unique_is_not():
+    sink = _sink()
+    first = _data()
+    first["collections"]["users"]["indexes"]["name_1"] = {"keys": [{"field": "name", "order": 1}]}
+    _sync(sink, first)
+    users = _db(sink)["users"]
+    users.total = 40
+    users.repeating = [{"_id": None, "values": 2, "documents": 5, "missing": 0}]
+    changed = _unique_name()
+    changed["collections"]["users"]["indexes"]["name_1"]["force"] = True
+    assert _planned(sink, changed)["problems"] == [
+        "collection users: index name_1 is unique, and 2 values repeat, in 5 documents: remove the repeats, or drop "
+        "unique from the index"]
+    users.repeating = []
+    plan = _planned(sink, changed)
+    assert "rebuild index users.name_1 (force): no value repeats" in plan["plan"]
+    users.aggregated.clear()
+    stays = _data()
+    stays["collections"]["users"]["indexes"]["email_1"].update(sparse=True, force=True)
+    _planned(sink, stays)
+    assert users.aggregated == []
+
+
+def test_the_pipeline_that_counts_repeats_groups_by_the_keys_and_reads_a_missing_field_as_null():
+    from app.pipeline.sinks.mongo_schema import _repeats_pipeline
+    plain = _repeats_pipeline(["a", "b.c"], sparse=False)
+    assert plain[0] == {"$project": {"k0": "$a", "k1": "$b.c"}}
+    assert plain[1:3] == [{"$unwind": {"path": "$k0", "preserveNullAndEmptyArrays": True}},
+                          {"$unwind": {"path": "$k1", "preserveNullAndEmptyArrays": True}}]
+    assert plain[3]["$group"]["_id"] == {"v": {"k0": {"$ifNull": ["$k0", None]}, "k1": {"$ifNull": ["$k1", None]}},
+                                         "d": "$_id"}
+    assert plain[5] == {"$match": {"n": {"$gt": 1}}}
+    sparse = _repeats_pipeline(["a", "b.c"], sparse=True)
+    assert sparse[0] == {"$match": {"$or": [{"a": {"$exists": True}}, {"b.c": {"$exists": True}}]}}
 
 
 # ── Size warnings ─────────────────────────────────────────────────────────────────────────────────────────

@@ -32,6 +32,9 @@ const REFUSED = 'gitea/redis-string';
 const DATABASE_RULES = ['gitea/sql-shop', 'gitea/mongo-schema'] as const;
 /** The rule that keeps config values in a table: its file is pushed in step 10. */
 const VALUES_RULE = 'gitea/sql-config';
+/** The rule that takes over a live database (step 11), and the one that keeps production behind staging (step 12). */
+const TAKEOVER_RULE = 'gitea/sql-legacy';
+const STAGED_RULE = 'gitea/sql-orders';
 
 interface Step {
   n: number;
@@ -239,8 +242,44 @@ const CHECKS: Record<number, Check> = {
     expect(sh(read).trim(), 'the row is written back, and the others are as they were').toBe(rows);
   },
 
-  // 11. Start over: documentation only, and it has to say how.
-  async 11(step) {
+  // 11. Take over a database that is already live: the migration it has is recorded as adopted, the next one runs, the customers stay.
+  async 11(step, { api }) {
+    const [count] = step.blocks[0].split('\n').filter(Boolean);
+    expect(sh(count).trim(), 'the database has its three customers before varTrack').toBe('3');
+    sh(step.blocks[1]);
+    const [history, customers] = step.blocks[2].split('\n').filter(Boolean);
+    // toPass, not poll: until the sync has run, the history table is not there and the command itself fails.
+    await expect(() => expect(sh(history).trim(), 'the first migration is adopted, the second ran').toBe('0001_customers|adopted\n0002_add_phone|ran')).toPass({
+      timeout: 60_000,
+    });
+    expect(sh(customers).trim(), 'the customers are still there').toBe('3');
+    await expect.poll(async () => (await api.rule(TAKEOVER_RULE)).targets.find(t => t.env === 'legacy')?.drift, { timeout: 60_000 }).toBe('in_sync');
+    // The environment's History view reads the database's own history from this route.
+    const kept = await api.databaseHistory(TAKEOVER_RULE, 'legacy');
+    expect(kept.supported).toBe(true);
+    expect(kept.rows.map(r => `${r.id}|${r.how}`).sort()).toEqual(['0001_customers|adopted', '0002_add_phone|ran']);
+  },
+
+  // 12. Staging first: production waits (and says what for), staging runs, and production follows by itself.
+  async 12(step, { api }) {
+    test.setTimeout(300_000);       // the Git poll is 30 seconds, and two syncs come before it
+    const environment = async (env: string) => (await api.rule(STAGED_RULE)).targets.find(t => t.env === env);
+    sh(step.blocks[0]);
+    await expect
+      .poll(async () => (await environment('production'))?.lastSync?.waiting ?? '', { timeout: 60_000, message: 'production says what it waits for' })
+      .toContain('waiting for staging: migration 0001_orders is not applied there yet');
+    sh(step.blocks[1]);
+    const [staging, production] = step.blocks[2].split('\n').filter(Boolean);
+    await expect(() => expect(sh(staging).trim(), 'staging ran the migration').toBe('0001_orders')).toPass({ timeout: 60_000 });
+    // The demo's Git poll is 30 seconds: production follows at the next pass, with nobody pushing to it.
+    await expect(() => expect(sh(production).trim(), 'production followed staging').toBe('0001_orders')).toPass({ timeout: 120_000 });
+    await expect
+      .poll(async () => (await environment('production'))?.lastSync?.waiting ?? '', { timeout: 30_000, message: 'it no longer waits' })
+      .toBe('');
+  },
+
+  // 13. Start over: documentation only, and it has to say how.
+  async 13(step) {
     expect(step.blocks, 'the way to start over is not run by the tour').toEqual([]);
     expect(step.fences.some(f => f.info === 'sh' && f.body.includes('docker compose down -v'))).toBe(true);
   },
@@ -250,14 +289,14 @@ test.describe('the demo tour', () => {
   test('every step of the README has a check, and every check a step', () => {
     expect(steps.map(s => s.n)).toEqual(Object.keys(CHECKS).map(Number).sort((a, b) => a - b));
     for (const step of steps) {
-      const expected = step.n === 1 || step.n === 8 || step.n === 11 ? 0 : 1;
+      const expected = step.n === 1 || step.n === 8 || step.n === 13 ? 0 : 1;
       expect(step.blocks.length >= expected, `step ${step.n} (${step.title}) has the command blocks its check runs`).toBe(true);
     }
   });
 
   test.describe.serial('as the administrator', () => {
     test.use(as('admin'));
-    for (const n of [1, 2, 3, 4, 5, 6, 7, 9, 10, 11]) {
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13]) {
       const step = steps.find(s => s.n === n);
       test(`step ${n}: ${step?.title ?? '(missing from the README)'}`, async ({ page, api }) => {
         await CHECKS[n](byNumber(n), { page, api } as Context);
@@ -279,7 +318,7 @@ test.describe('the demo tour', () => {
       test.use(as('outsider'));
       test('step 8: the Rules page is empty', async ({ page, api }) => {
         await page.goto('/rules');
-        for (const rule of [...RULES, REFUSED, ...DATABASE_RULES, VALUES_RULE]) await expect(page.getByText(rule, { exact: true })).toHaveCount(0);
+        for (const rule of [...RULES, REFUSED, ...DATABASE_RULES, VALUES_RULE, TAKEOVER_RULE, STAGED_RULE]) await expect(page.getByText(rule, { exact: true })).toHaveCount(0);
         expect(await api.rules()).toEqual([]);
       });
     });

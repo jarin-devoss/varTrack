@@ -3397,11 +3397,16 @@ SCHEMA_BRANCH = "e2e-db"                 # the branch of suite 31's rules (confi
 SCHEMA_BRANCH_NEXT = "e2e-db-next"       # the sql-pg rule's second environment, a database of its own
 SCHEMA_BRANCH_HELD = "e2e-db-held"       # a live database nothing has told the rule about
 SCHEMA_BRANCH_TAKEN = "e2e-db-taken"     # a live database the rule's adopt names (config.cue pins its shape)
+SCHEMA_BRANCH_HEALED = "e2e-db-healed"   # the sql-pg-healed rule: self_heal on
+SCHEMA_BRANCH_STAGE = "e2e-db-stage"     # the sql-pg-staged rule's staging, which production waits for (`after`)
+SCHEMA_BRANCH_PROD = "e2e-db-prod"
 SCHEMA_ENV = "live"
 PG_DATABASES = {"live": "e2e_schema_live", "next": "e2e_schema_next", "held": "e2e_schema_held",
-                "taken": "e2e_schema_taken"}      # the sql-pg rule's destination_template
+                "taken": "e2e_schema_taken", "healed": "e2e_schema_healed", "stage": "e2e_schema_stage",
+                "prod": "e2e_schema_prod"}      # the destination_template of the sql-pg rules
 SCHEMA_FILES = {"sql-pg": "e2e-db/postgres.yaml", "sql-mysql": "e2e-db/mysql.yaml",
-                "mongo-schema": "e2e-db/mongo.yaml"}
+                "mongo-schema": "e2e-db/mongo.yaml", "sql-pg-healed": "e2e-db/healed.yaml",
+                "sql-pg-staged": "e2e-db/staged.yaml"}
 SCHEMA_CUE = ("db/sql-schema.cue", "db/mongo-schema.cue", "db/users.cue")
 SCHEMA_DB = "e2e_schema_live"            # the Mongo rule's destination_template
 MIGRATION_HISTORY = "vartrack_schema_history"
@@ -3451,6 +3456,15 @@ PG_VIEW = PG_AFTER_HAND + """definitions:
 PG_VIEW_CHANGED = PG_AFTER_HAND + """definitions:
   active_emails:
     view: SELECT id, email, lower(email) AS lowered FROM users WHERE email <> ''
+"""
+
+# A view of the rule that has self_heal: changed by hand, a sync makes it again.
+PG_HEALED = PG_INIT + """definitions:
+  active_rows:
+    view: SELECT id, email FROM users WHERE email <> ''
+"""
+PG_CITY = PG_PHONE + """  "0003_add_city":
+    sql: ALTER TABLE users ADD COLUMN city varchar(64);
 """
 
 ADOPTED_SHAPE = "93384d4ff73ddb3a7adc94ed421e0869b9368f83130224e6669b2e07acc08e96"      # as config.cue's adopt has it
@@ -3544,6 +3558,26 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
         result.add_check(f"{label}: push accepted", task_id is not None, str(task_id))
         return wait_for_task(orchestrator, task_id) if task_id else None
 
+    def push_rule(rule: str, branch: str, content: str, label: str) -> tuple[str, TaskOutcome | None]:
+        """*content* as the file of *rule* on *branch*, delivered as the push it is: (the commit, what the task said)."""
+        path = SCHEMA_FILES[rule]
+        sha = gitea.push_file_on(CONFIG_REPO, path, content.encode(), f"e2e: {label}", branch)
+        task_id = trigger_push(orchestrator, rule, branch, sha, gitea_url, [path])
+        result.add_check(f"{label}: push accepted", task_id is not None, str(task_id))
+        return sha, (wait_for_task(orchestrator, task_id) if task_id else None)
+
+    ui_cache: list = []
+
+    def ui_get(path: str, **params) -> tuple[int, dict]:
+        """The web UI's API, as somebody signed in reads it: (status, body)."""
+        if not ui_cache:
+            ui_cache.append(ui_session(orchestrator, gitea_url))
+        resp = ui_cache[0].get(f"{orchestrator}/v1/ui/{path}", params=params or None, timeout=60)
+        try:
+            return resp.status_code, resp.json()
+        except ValueError:
+            return resp.status_code, {}
+
     try:
         hold_git_poll()                  # until the check that the poll does not try a failed migration again
         for database in PG_DATABASES.values():          # one for each environment of the rule: varTrack makes none
@@ -3551,7 +3585,8 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
             _sql("postgres", f"CREATE DATABASE {database}", "e2e_schema")
         _sql("mysql", f"DROP TABLE IF EXISTS users, {MIGRATION_HISTORY}")
         mongo.drop_database(SCHEMA_DB)
-        for branch in (SCHEMA_BRANCH, SCHEMA_BRANCH_NEXT, SCHEMA_BRANCH_HELD, SCHEMA_BRANCH_TAKEN):
+        for branch in (SCHEMA_BRANCH, SCHEMA_BRANCH_NEXT, SCHEMA_BRANCH_HELD, SCHEMA_BRANCH_TAKEN,
+                       SCHEMA_BRANCH_HEALED, SCHEMA_BRANCH_STAGE, SCHEMA_BRANCH_PROD):
             gitea.delete_branch(CONFIG_REPO, branch)
             gitea.ensure_branch(CONFIG_REPO, branch)
         for name in SCHEMA_CUE:
@@ -3635,6 +3670,59 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
                          _sql("postgres", "SELECT definition FROM pg_views WHERE viewname = 'active_emails'",
                               PG_DATABASES["next"])[0][0].find("lowered") >= 0, "")
 
+        # A view changed by hand is named, and the web UI says what changed in it, in the database's own words. sql-pg has
+        # no self_heal, so nothing puts it back by itself.
+        definition_path = "rules/gitea/sql-pg/targets/next/definitions/active_emails"
+        _, made = ui_get(definition_path)
+        _sql("postgres", "CREATE OR REPLACE VIEW active_emails AS SELECT id, email, lower(email) AS lowered FROM users WHERE id > 100",
+             PG_DATABASES["next"])
+        _, by_hand = ui_get(definition_path)
+        result.add_check("postgres, a view changed by hand: the web UI has the text as made and the text now",
+                         made.get("state") == "same" and by_hand.get("state") == "changed"
+                         and by_hand.get("madeAs") == made.get("madeAs") and "100" in (by_hand.get("now") or "")
+                         and "100" not in by_hand.get("madeAs", ""), str(by_hand)[:300])
+        result.add_check("postgres, a view changed by hand: Git's text is the one Git has, and sql-pg does not heal",
+                         "lowered" in by_hand.get("git", "") and by_hand.get("selfHeal") is False, str(by_hand)[:200])
+
+        def flagged() -> bool:
+            _, listed = ui_get("rules/gitea/sql-pg/targets/next/keys")
+            return any(k.get("key") == "active_emails" and k.get("detail") == "definition" and k.get("state") == "unmanaged"
+                       and k.get("kind") == "view" and "changed outside varTrack" in k.get("reason", "")
+                       for k in listed.get("keys", []))
+
+        result.add_check("postgres, a view changed by hand: the keys list it as not counted, and says it is a definition",
+                         _wait_until(flagged, 60), "")
+        status, _ = ui_get("rules/gitea/sql-pg/targets/next/definitions/users")
+        result.add_check("postgres, a view changed by hand: a name varTrack made no definition of is not found",
+                         status == 404, str(status))
+        _sql("postgres", f"CREATE OR REPLACE VIEW active_emails AS {made['madeAs']}", PG_DATABASES["next"])
+        _, back = ui_get(definition_path)
+        result.add_check("postgres, a view changed by hand: put back by hand, it reads as made again",
+                         back.get("state") == "same", str(back)[:200])
+
+        # A rule with self_heal makes it again at its next sync (the watcher starts none: a view changed by hand is
+        # shown and not counted as drift).
+        _, healed_first = push_rule("sql-pg-healed", SCHEMA_BRANCH_HEALED, PG_HEALED, "postgres, a view to heal")
+        if healed_first:
+            check_synced(result, healed_first, "postgres, a view to heal: ")
+            result.add_check("postgres, a view to heal: it is made", "created view active_rows" in note(healed_first),
+                             note(healed_first))
+        _sql("postgres", "CREATE OR REPLACE VIEW active_rows AS SELECT id, email FROM users WHERE false",
+             PG_DATABASES["healed"])
+        _, hand = ui_get("rules/gitea/sql-pg-healed/targets/healed/definitions/active_rows")
+        result.add_check("postgres, a view changed by hand and healed: the change is seen, and the rule would heal it",
+                         hand.get("state") == "changed" and hand.get("selfHeal") is True, str(hand)[:200])
+        healing = ui_sync(result, orchestrator, gitea_url, "sql-pg-healed", "healed", "postgres, a view changed by hand and healed: ")
+        result.add_check("postgres, a view changed by hand and healed: the sync made it again from Git",
+                         bool(healing) and "replaced view active_rows" in note(healing), note(healing) if healing else "")
+        _, healed_now = ui_get("rules/gitea/sql-pg-healed/targets/healed/definitions/active_rows")
+        result.add_check("postgres, a view changed by hand and healed: the database holds the text varTrack made",
+                         healed_now.get("state") == "same" and "false" not in (healed_now.get("now") or ""),
+                         str(healed_now)[:200])
+        result.add_check("postgres, a view changed by hand and healed: one row for the view, and no migration ran twice",
+                         _history("postgres", PG_DATABASES["healed"]) == ["0001_init", "definition:active_rows"],
+                         str(_history("postgres", PG_DATABASES["healed"])))
+
         # A live database nothing has told the rule about is refused, and says its shape; the same database, named in
         # adopt, is taken over.
         for name in ("held", "taken"):
@@ -3658,6 +3746,25 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
         result.add_check("postgres, adopted: the history says how each row came to be",
                          _sql("postgres", f"SELECT id, how FROM {MIGRATION_HISTORY} WHERE id <> '_fingerprint' ORDER BY id",
                               PG_DATABASES["taken"]) == [("0001_init", "adopted"), ("0002_add_phone", "ran")], "")
+        # What the web UI lists as the database's own history: each step, and how it came to be.
+        status, adopted = ui_get("rules/gitea/sql-pg/targets/taken/history")
+        rows = {r["id"]: r for r in adopted.get("rows", [])}
+        result.add_check("postgres, history: each step says how it came to be",
+                         status == 200 and adopted.get("supported") is True
+                         and (rows.get("0001_init", {}).get("how"), rows.get("0002_add_phone", {}).get("how"))
+                         == ("adopted", "ran") and adopted.get("total") == 2, f"{status} {str(adopted)[:300]}")
+        result.add_check("postgres, history: a step that ran says its commit, file and how long it took",
+                         bool(rows.get("0002_add_phone", {}).get("commit")) and rows["0002_add_phone"]["file"]
+                         == SCHEMA_FILES["sql-pg"] and rows["0002_add_phone"]["tookMs"] >= 0
+                         and bool(adopted.get("shape", {}) and adopted["shape"].get("commit")), str(rows)[:300])
+        _, with_view = ui_get("rules/gitea/sql-pg/targets/next/history")
+        kinds = {r["label"]: (r["kind"], r["how"]) for r in with_view.get("rows", [])}
+        result.add_check("postgres, history: a step found done and a view made are told apart",
+                         kinds.get("0002_email_index") == ("migration", "found")
+                         and kinds.get("view active_emails") == ("definition", "defined"), str(kinds)[:300])
+        status, _ = ui_get("rules/gitea/sql-pg/targets/nowhere/history")
+        result.add_check("postgres, history: an environment never synced is not found", status == 404, str(status))
+
         # So that no failed sync is left behind for the browser tests: the refused database is emptied, and built.
         _sql("postgres", "DROP TABLE users", PG_DATABASES["held"])
         built = push_to(SCHEMA_BRANCH_HELD, PG_LIVE, "postgres, the refused database, emptied")
@@ -3749,6 +3856,39 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
         result.add_check("mongo, validator: a validator removed by hand is put back by the watcher", put_back,
                          str(validator())[:200])
 
+        # ── MongoDB: a unique index over values that repeat is refused before anything is made ──
+        unique_name = MONGO_SCHEMA.replace(
+            "unique: true}\n", "unique: true}\n      name_1: {keys: [{field: name, order: 1}], unique: true}\n", 1)
+        sparse_name = MONGO_SCHEMA.replace(
+            "unique: true}\n", "unique: true}\n      name_1: {keys: [{field: name, order: 1}], unique: true, sparse: true}\n", 1)
+        users.insert_one({"email": "noname@example.com"})            # two documents now have no name
+        _, missing = push("mongo-schema", unique_name, "mongo, a unique index over documents without the field")
+        if missing:
+            check_rejected(result, missing, "index name_1 is unique, and", "mongo, unique index: ")
+            result.add_check("mongo, unique index: documents without the field are named as the repeat, with counts and no value",
+                             "(one of them is a missing name)" in (missing.message + str(missing.files))
+                             and "ada@example.com" not in (missing.message + str(missing.files)), missing.said())
+        users.insert_many([{"email": "dup1@example.com", "name": "dup"}, {"email": "dup2@example.com", "name": "dup"}])
+        _, repeated = push("mongo-schema", sparse_name, "mongo, a unique sparse index over values that repeat")
+        if repeated:
+            check_rejected(result, repeated, "1 value repeats, in 2 documents", "mongo, unique sparse index: ")
+        result.add_check("mongo, unique index: nothing was made", "name_1" not in users.index_information(),
+                         str(sorted(users.index_information())))
+        users.delete_one({"email": "dup2@example.com"})
+        _, unique_made = push("mongo-schema", sparse_name, "mongo, a unique sparse index once nothing repeats")
+        if unique_made:
+            check_synced(result, unique_made, "mongo, unique index, no repeats: ")
+            result.add_check("mongo, unique index, no repeats: the plan says none repeats and the index is made",
+                             "create index users.name_1: no value repeats" in note(unique_made)
+                             and users.index_information().get("name_1", {}).get("unique") is True, note(unique_made)[:200])
+        users.delete_many({"name": "dup"})
+        users.delete_one({"email": "noname@example.com"})
+        if "name_1" in users.index_information():
+            users.drop_index("name_1")
+        _, mongo_back = push("mongo-schema", MONGO_SCHEMA, "mongo, put back")
+        result.add_check("mongo, put back: the file as it was applies, and no failed sync is left",
+                         bool(mongo_back) and mongo_back.state == "SUCCEEDED", mongo_back.said() if mongo_back else "no task")
+
         # ── A local file never changes a database ──
         token = requests.post(f"{gitea_url}/api/v1/users/demo-admin/tokens", timeout=15,
                               auth=(gitea.auth[0], gitea.auth[1]),
@@ -3764,6 +3904,93 @@ def suite_31_database_schema(orchestrator, gitea, gitea_url):
             said = local.message + " ".join(str(f.get("error", "")) for f in local.files)
             result.add_check("vt sync of a local file: refused",
                              local.state == "FAILED" and "synced from Git only" in said, said[:200])
+
+        # ── A pull request's file, dry run from vt: what would run, and nothing changed ──
+        gateway = os.environ.get("GATEWAY_URL", "http://gateway:5657")
+
+        def vt_dry_run(rule: str, env: str, content: str, label: str) -> TaskOutcome | None:
+            resp = requests.post(f"{gateway}/v1/cli/sync", timeout=30,
+                                 headers={"Authorization": f"Bearer {token}", "X-Git-Platform": "gitea"},
+                                 json={"rule": rule, "env": env, "file_path": SCHEMA_FILES[rule], "content": content,
+                                       "tenant_id": DEMO_TENANT, "dry_run": True})
+            result.add_check(f"{label}: accepted as a task", resp.status_code == 202, f"{resp.status_code} {resp.text[:160]}")
+            return wait_for_task(orchestrator, resp.json()["task_id"]) if resp.status_code == 202 else None
+
+        ledger_before = ui_get("rules/gitea/sql-pg")[1]
+        dry = vt_dry_run("sql-pg", SCHEMA_ENV, PG_CITY, "vt dry run of a pull request's file")
+        if dry:
+            planned = [step for f in dry.files for step in (f.get("would_change") or {}).get("added", [])]
+            result.add_check("vt dry run of a pull request's file: it succeeded and says it is a dry run",
+                             dry.state == "SUCCEEDED" and dry.dry_run is True, dry.said())
+            result.add_check("vt dry run of a pull request's file: it lists the new migration, and only that",
+                             planned == ["apply migration 0003_add_city"], str(planned))
+        result.add_check("vt dry run of a pull request's file: the database and its history are unchanged",
+                         _history("postgres") == ["0001_init", "0002_add_phone"]
+                         and "city" not in _columns("postgres", "users"), str(_history("postgres")))
+        ledger_after = ui_get("rules/gitea/sql-pg")[1]
+
+        def sync_of(view: dict) -> list:
+            return [(t.get("env"), (t.get("lastSync") or {}).get("taskId")) for t in view.get("targets", [])]
+
+        result.add_check("vt dry run of a pull request's file: no environment has a new sync",
+                         sync_of(ledger_before) == sync_of(ledger_after) and bool(sync_of(ledger_after)),
+                         str(sync_of(ledger_after))[:200])
+        empty = vt_dry_run("sql-pg-staged", "stage", PG_INIT, "vt dry run against a database with no history yet")
+        if empty:
+            planned = [step for f in empty.files for step in (f.get("would_change") or {}).get("added", [])]
+            result.add_check("vt dry run against a database with no history yet: it would run the first migration",
+                             empty.state == "SUCCEEDED" and planned == ["apply migration 0001_init"], f"{empty.said()} {planned}")
+        result.add_check("vt dry run against a database with no history yet: it made no history table there",
+                         _sql("postgres", f"SELECT to_regclass('{MIGRATION_HISTORY}')", PG_DATABASES["stage"]) == [(None,)], "")
+
+        # ── Production waits for staging, is listed, then follows ──
+        waiting_why = "waiting for stage: migration 0001_init is not applied there yet"
+        prod_sha, held_back = push_rule("sql-pg-staged", SCHEMA_BRANCH_PROD, PG_INIT, "postgres, production before staging")
+
+        def prod_target() -> dict:
+            _, view = ui_get("rules/gitea/sql-pg-staged")
+            return next((t for t in view.get("targets", []) if t.get("env") == "prod"), {})
+
+        def wait_events() -> list[dict]:
+            _, listed = ui_get("events", rule="gitea/sql-pg-staged", limit=200)
+            return [e for e in listed.get("events", []) if e.get("reason") == "SyncWaiting" and e.get("env") == "prod"]
+
+        if held_back:
+            result.add_check("production waits: the task succeeds and writes nothing",
+                             held_back.state == "SUCCEEDED" and not any(f.get("written") for f in held_back.files),
+                             held_back.said())
+            result.add_check("production waits: the file says what staging lacks",
+                             any(f.get("waiting") == waiting_why for f in held_back.files),
+                             str([f.get("waiting") for f in held_back.files]))
+        result.add_check("production waits: no database table was made in it",
+                         _sql("postgres", f"SELECT to_regclass('{MIGRATION_HISTORY}')", PG_DATABASES["prod"]) == [(None,)], "")
+        target = prod_target()
+        result.add_check("production waits: the environment says so, which lists it under Needs attention",
+                         (target.get("lastSync") or {}).get("waiting") == waiting_why, str(target.get("lastSync"))[:300])
+        result.add_check("production waits: exactly one event says so", len(wait_events()) == 1, str(wait_events())[:300])
+        again = trigger_push(orchestrator, "sql-pg-staged", SCHEMA_BRANCH_PROD, prod_sha, gitea_url, [SCHEMA_FILES["sql-pg-staged"]])
+        retry = wait_for_task(orchestrator, again) if again else None
+        result.add_check("production waits: the retry finds the same thing missing, and adds no event",
+                         bool(retry) and any(f.get("waiting") == waiting_why for f in retry.files) and len(wait_events()) == 1,
+                         f"{retry.said() if retry else 'no task'} {len(wait_events())} event(s)")
+        _, staged = push_rule("sql-pg-staged", SCHEMA_BRANCH_STAGE, PG_INIT, "postgres, staging")
+        if staged:
+            check_synced(result, staged, "postgres, staging: ")
+        result.add_check("postgres, staging: its own database has the migration",
+                         _history("postgres", PG_DATABASES["stage"]) == ["0001_init"],
+                         str(_history("postgres", PG_DATABASES["stage"])))
+        result.add_check("postgres, staging: production still has none, until the poll brings it",
+                         _sql("postgres", f"SELECT to_regclass('{MIGRATION_HISTORY}')", PG_DATABASES["prod"]) == [(None,)], "")
+        release_git_poll()
+        followed = _wait_until(lambda: _sql("postgres", "SELECT to_regclass('vartrack_schema_history')",
+                                            PG_DATABASES["prod"]) != [(None,)]
+                               and _history("postgres", PG_DATABASES["prod"]) == ["0001_init"], 120)
+        hold_git_poll()
+        result.add_check("production follows staging by itself, with no push of its own to production", followed,
+                         str(_history("postgres", PG_DATABASES["prod"]) if followed else "still waiting"))
+        result.add_check("production follows staging: it is no longer waiting",
+                         _wait_until(lambda: not (prod_target().get("lastSync") or {}).get("waiting"), 60),
+                         str(prod_target().get("lastSync"))[:200])
 
         # ── A pull request never changes a database: the rule that says so is not loaded ──
         gitea.push_bundle([{"platform": "gitea", "datasource": "sql-pg", "pr_as_env": True,

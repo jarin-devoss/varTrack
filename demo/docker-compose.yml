@@ -54,7 +54,7 @@ services:
       timeout: 5s
       retries: 10
 
-  # The SQL database of the tour's steps 9 and 10.
+  # The SQL databases of the tour's steps 9 to 12.
   postgres:
     image: postgres:17
     networks: [vartrack]
@@ -64,6 +64,8 @@ services:
       POSTGRES_DB: shop
     volumes:
       - postgres-data:/var/lib/postgresql/data
+      # Run once, when the data is new: the database `legacy` (step 11 of the tour) and the two of `orders` (step 12).
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "vartrack", "-d", "shop"]
       interval: 5s

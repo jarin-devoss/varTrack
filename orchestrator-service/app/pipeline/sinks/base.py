@@ -163,9 +163,24 @@ class BaseSink(IFactory, ABC):
         never counted as drift. *keys* are the keys Git holds for the target, for a sink that looks only where they do."""
         return []
 
+    # {name: kind} of the definitions the last unmanaged() found changed or dropped by hand, for a view to say what they are.
+    changed_definitions: dict[str, str] = {}
+
+    def definition_change(self, env: str, name: str) -> Optional[dict[str, Any]]:
+        """A definition (a view, a function) of *env* that varTrack made, as {"kind", "state": changed | dropped | same,
+        "git", "madeAs", "now", "truncated"}: Git's text, the database's own text right after varTrack made it, and its
+        text now. None when varTrack made no definition of that name, or for a sink that has none. Read only."""
+        return None
+
     def contents(self, env: str) -> Optional[dict[str, str]]:
         """What *env* holds, as {"migration 0042_add_phone": "sha256 3fa1c2d9e0b4", …}: one entry for each object, the
         way the drift report names it. None for a sink that does not keep objects to compare. Read only."""
+        return None
+
+    def history(self, env: str, limit: int = 200) -> Optional[dict[str, Any]]:
+        """What the database of *env* says it has done, newest first, as {"rows": [{"id", "kind", "label", "how",
+        "commit", "appliedAt", "tookMs", "file", "sha256", ...}], "total": n, "shape": {...} | None}: one row for each
+        step. None for a sink that keeps no history. Read only."""
         return None
 
     def drift_note(self, env: str) -> str:
