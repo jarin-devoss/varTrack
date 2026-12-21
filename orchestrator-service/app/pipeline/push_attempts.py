@@ -116,6 +116,15 @@ def held(record: dict | None, *, sha: str, version: str, now: float, queued_for:
     return False
 
 
+def due(record: dict | None, *, sha: str, now: float) -> bool:
+    """Whether the head *sha*, which waited for another environment, is to be synced now: what it waited for synced
+    (the record says RETRY), or it has waited as long as it is held."""
+    if not record or record.get("sha") != sha:
+        return False
+    outcome = record.get("outcome")
+    return outcome == RETRY or (outcome == WAITING and now - float(record.get("at", 0)) >= WAITING_FOR_SECONDS)
+
+
 def release(*, tenant: str, datasources: list[str], client: Any = None) -> int:
     """An environment synced: the heads of these datasources that were waiting are tried again at the next poll pass.
     Returns how many were released."""

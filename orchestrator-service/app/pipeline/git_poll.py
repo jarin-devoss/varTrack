@@ -253,13 +253,18 @@ def run(interval: float, dispatch: Callable[[Head, str], None], client: Any = No
         heads = remote.get((head.repo_url, credential_for(head.rule, head.repo_url)))
         sha = (heads or {}).get(head.branch)        # no such branch: deleted, and what it wrote stays
         try:
-            if not sha or not is_behind(head, sha, redis):
+            if not sha:
+                continue
+            behind = is_behind(head, sha, redis)
+            record = push_attempts.read(tenant=head.tenant, datasource=head.datasource, repo_url=head.repo_url,
+                                        branch=head.branch, client=redis)
+            # A head that waited for another environment has written nothing, so it is never behind: it is due when
+            # what it waited for synced (RETRY), or when the hour it waits at most is over.
+            if not behind and not push_attempts.due(record, sha=sha, now=time.time()):
                 continue
             key = (head.tenant, head.platform, head.datasource)
             if key not in versions:
                 versions[key] = push_attempts.version_of(head.rule, head.tenant)
-            record = push_attempts.read(tenant=head.tenant, datasource=head.datasource, repo_url=head.repo_url,
-                                        branch=head.branch, client=redis)
             if push_attempts.held(record, sha=sha, version=versions[key], now=time.time(),
                                   queued_for=max(QUEUED_FOR_SECONDS, LATE_AFTER * interval)):
                 if record and record.get("outcome") in (push_attempts.FAILED, push_attempts.WAITING):
