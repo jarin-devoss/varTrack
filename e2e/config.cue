@@ -351,6 +351,36 @@ bundle: {
 			strict_validation: true
 			schema_map: [{match: "e2e-db/postgres.yaml", schema: "db/sql-schema.cue"}]
 		},
+		// A view changed by hand is made again by a sync of a rule with self_heal; sql-pg has none, so its hand changes stay.
+		{
+			platform:   "gitea"
+			datasource: "sql-pg"
+			name:       "sql-pg-healed"
+			repositories: ["vartrack-demo/demo-configs"]
+			update_strategy: "STRATEGY_SCHEMA"
+			file_name: "e2e-db/healed.yaml"
+			branch_map: {"e2e-db-healed": "healed"}
+			destination_template: "e2e_schema_{env}"
+			self_heal:         true
+			schema_shape:      "nested"
+			strict_validation: true
+			schema_map: [{match: "e2e-db/healed.yaml", schema: "db/sql-schema.cue"}]
+		},
+		// Production takes a change only after staging has it.
+		{
+			platform:   "gitea"
+			datasource: "sql-pg"
+			name:       "sql-pg-staged"
+			repositories: ["vartrack-demo/demo-configs"]
+			update_strategy: "STRATEGY_SCHEMA"
+			file_name: "e2e-db/staged.yaml"
+			branch_map: {"e2e-db-stage": "stage", "e2e-db-prod": "prod"}
+			destination_template: "e2e_schema_{env}"
+			after: {prod: "stage"}
+			schema_shape:      "nested"
+			strict_validation: true
+			schema_map: [{match: "e2e-db/staged.yaml", schema: "db/sql-schema.cue"}]
+		},
 		{
 			platform:   "gitea"
 			datasource: "sql-mysql"
