@@ -613,7 +613,7 @@ The value is an environment of this rule, or of the one other rule of the tenant
 **A waiting sync ends `SUCCEEDED` with nothing written.** The environment is behind Git, so:
 
 - **Needs attention** on the Home page lists it at once, with what staging lacks and the two ways out: bring the change to staging (merge it to staging's branch), or remove it from `after` in a reviewed pull request. It leaves the list when production syncs.
-- The environment shows `waiting for staging` and an event, *Waiting*, is recorded.
+- The environment shows `waiting for staging` and an event, *Waiting*, is recorded once when the wait begins: the retries that find the same thing missing add none, and a wait for something else, or one that begins again after a sync went through, is a new event.
 - It is released when the environment it waits for syncs successfully: the next Git poll pass syncs it. As a safety net the poll also tries a waiting head again after an hour. **The Git poll has to be on** (`GIT_POLL_INTERVAL` above `0`) for this.
 
 An urgent fix for production: remove the entry from `after` in `config.cue` in a reviewed pull request. No command skips it.

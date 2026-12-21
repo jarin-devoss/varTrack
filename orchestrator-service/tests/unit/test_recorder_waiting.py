@@ -97,3 +97,53 @@ def test_the_events_a_sink_names_are_recorded_for_the_environment():
         recorder.task_finished(task, tenant="acme", etl=etl, results=[result])
     reasons = [c.kwargs["reason"] for c in ledger.record_event.call_args_list]
     assert reasons == ["DatabaseAdopted", "SyncSucceeded"]
+
+
+def _waiting_task(why):
+    from types import SimpleNamespace
+
+    task = {"taskId": "t1", "state": "RUNNING", "message": "running", "trigger": "git_poll", "rule": "gitea/sql",
+            "datasource": "sql", "createdAt": "2026-12-18T10:00:00Z", "ref": "main", "revision": "abc",
+            "_platform": "gitea", "_repoUrl": "http://gitea/acme/db.git", "dryRun": False}
+    result = SimpleNamespace(file_path="db/schema.yaml", env="production", status="skipped", sync_mode="", written=0,
+                             pruned=0, unchanged=0, sync_note=why, waiting=why, events=[], root_key="", replaced=0,
+                             replaced_by="", key_space="", shared_with=None, error="", prune_pending=None,
+                             prune_skipped=[], prune_error="", let_go=None, validation="", schema="",
+                             schema_source="", schema_note="")
+    return task, result
+
+
+def _wait(ledger, why, before):
+    """One sync that waits, for an environment whose last sync was *before* (a dict, or None for a first)."""
+    task, result = _waiting_task(why)
+    ledger.get_target.return_value = None if before is None else {"lastSync": before}
+    ledger.now_iso.return_value = "2026-12-18T10:00:05Z"
+    recorder.task_finished(task, tenant="acme", etl=None, results=[result], note=why)
+    return [c.kwargs["reason"] for c in ledger.record_event.call_args_list]
+
+
+def test_a_wait_is_one_event_and_the_retry_that_finds_the_same_thing_missing_adds_none():
+    why = "waiting for staging: migration 0042_add_phone is not applied there yet"
+    with patch.object(recorder, "ledger") as ledger:
+        assert _wait(ledger, why, None) == ["SyncWaiting"]                        # as it begins
+    with patch.object(recorder, "ledger") as ledger:
+        assert _wait(ledger, why, {"state": "SUCCEEDED", "waiting": why}) == []   # the hourly retry
+        ledger.record_waiting.assert_called_once()                               # the environment still says it waits
+
+
+def test_a_wait_for_something_else_and_a_wait_after_a_sync_that_went_through_are_new_events():
+    why = "waiting for staging: migration 0042_add_phone is not applied there yet"
+    other = "waiting for staging: migration 0043_add_city is not applied there yet"
+    with patch.object(recorder, "ledger") as ledger:
+        assert _wait(ledger, other, {"state": "SUCCEEDED", "waiting": why}) == ["SyncWaiting"]
+    with patch.object(recorder, "ledger") as ledger:
+        assert _wait(ledger, why, {"state": "SUCCEEDED", "written": 2}) == ["SyncWaiting"]
+
+
+def test_an_environment_whose_last_sync_cannot_be_read_still_says_it_waits():
+    why = "waiting for staging: migration 0042_add_phone is not applied there yet"
+    with patch.object(recorder, "ledger") as ledger:
+        ledger.get_target.side_effect = ConnectionError("redis is down")
+        task, result = _waiting_task(why)
+        recorder.task_finished(task, tenant="acme", etl=None, results=[result], note=why)
+    assert [c.kwargs["reason"] for c in ledger.record_event.call_args_list] == ["SyncWaiting"]
