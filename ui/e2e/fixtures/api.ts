@@ -10,7 +10,7 @@ export interface ApiTarget {
   fedBy?: string;
   notFed?: string;
   keyCount: number;
-  lastSync?: { taskId: string; state: string; trigger?: string };
+  lastSync?: { taskId: string; state: string; trigger?: string; waiting?: string };
 }
 
 export interface ApiKey {
@@ -125,6 +125,9 @@ export class UiApi {
     const response = await this.request.delete(`/api/orchestrator/v1/ui/rules/${rule}/targets/${encodeURIComponent(env)}?tenant=${tenant}`);
     expect(response.status(), `forget ${env} of ${rule}: ${await response.text()}`).toBe(204);
   }
+  /** What a database rule's environment keeps in its own history table, newest first (the History view's top section). */
+  databaseHistory = (rule: string, env: string) =>
+    this.json<{ supported: boolean; rows: { id: string; how: string }[] }>(`/v1/ui/rules/${rule}/targets/${env}/history`);
   async events(query = ''): Promise<ApiEvent[]> {
     return (await this.json<{ events: ApiEvent[] }>(`/v1/ui/events?limit=400${query}`)).events;
   }

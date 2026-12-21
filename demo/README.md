@@ -5,7 +5,8 @@ Vault, an OCI registry, an SSH target, Postgres, the gateway, the orchestrator, 
 a config repository with one file, `app-settings.yaml`, eight rules that read it (MongoDB twice, ZooKeeper, Redis twice, an SSH
 file, S3 and an OCI registry), and a first sync of seven of them. The eighth is declared and **refused on purpose**: step 7 of the tour shows
 why, and fixes it. Two more rules keep a database's structure in Git, and wait for their files until step 9; a third keeps config values
-in a table of that Postgres, and waits for its file until step 10.
+in a table of that Postgres, and waits for its file until step 10. Two more take over a Postgres database somebody built by hand (step 11)
+and keep production behind staging (step 12).
 
 It runs no test. The regression and the browser suite live in [`../e2e`](../e2e), which is a stack of its own: the two share no file.
 
@@ -52,10 +53,10 @@ Four accounts exist, all with the password `VarTrack123`:
 | `demo-viewer` | can read the config repository: sees the rules, can dry-run, cannot sync |
 | `demo-outsider` | can read none of it (the config repository is private): sees no rule |
 
-Ten rules are declared in `config.cue`, all reading `main` into an environment called `default`. Eight read
+Thirteen rules are declared in `config.cue`, eleven of them reading `main` into an environment called `default`. Eight read
 `app-settings.yaml`. A datasource is a server, so the rules `gitea/mongo`, `gitea/mongo-file` and `gitea/mongo-schema` share
 the one MongoDB datasource `mongo`, each with its own `update_strategy` and its own collection or database, and
-`gitea/sql-shop` and `gitea/sql-config` share the one `sql-shop` server:
+`gitea/sql-shop`, `gitea/sql-config`, `gitea/sql-legacy` and `gitea/sql-orders` share the one `sql-shop` server:
 
 | Rule | Writes to | Self-heal |
 |---|---|---|
@@ -68,11 +69,13 @@ the one MongoDB datasource `mongo`, each with its own `update_strategy` and its 
 | `gitea/oci-config` | an OCI registry: the artifact `registry:5000/vartrack/demo-config:default`, holding `config/app-settings.yaml` | off |
 | `gitea/redis-string` | Redis database 3, one string per key | **refused** until step 7 |
 
-The other two read a database's structure:
+The others read a database's structure:
 
 | Rule | Reads | Writes to | Self-heal |
 |---|---|---|---|
 | `gitea/sql-shop` | `db/postgres.yaml` | the tables of the Postgres database `shop` | never |
+| `gitea/sql-legacy` | `db/legacy.yaml` | the tables of the Postgres database `legacy`, which exists before varTrack (step 11) | never |
+| `gitea/sql-orders` | `db/orders.yaml` | the tables of `orders_staging` (branch `develop`) and `orders_production` (branch `main`), production after staging (step 12) | never |
 | `gitea/mongo-schema` | `db/mongo.yaml` | the indexes and validators of the MongoDB database `shop` | on |
 
 `gitea/redis-string` is in `config.cue` and not in the tenant's `bundle.json` (the `schemas` repository), which says what each rule
@@ -82,14 +85,14 @@ The watcher looks every 10 seconds and the UI re-reads a store after 2, so every
 
 ## The tour
 
-Eleven short things to do. Each is something you do, then what you should see. The commands are for a shell in this folder
+Thirteen short things to do. Each is something you do, then what you should see. The commands are for a shell in this folder
 (`demo/`); a test runs every one of them on a fresh demo, so what is written here is what happens.
 
 ### 1. Sign in and look
 
 Open <http://localhost:8080> and sign in with Gitea as `demo-admin` (Gitea asks for consent the first time). The *Rules* page
 lists seven rules, each with its `default` environment in sync with Git, `gitea/redis-string` with a red *Refused* and the
-reason (step 7 is about it), and three database rules that have nothing to sync until steps 9 and 10. Open one: *Environments* shows
+reason (step 7 is about it), and five database rules that have nothing to sync until steps 9 to 12. Open one: *Environments* shows
 the desired state in Git next to the current state in the store, and
 *Keys* lists every key.
 
@@ -270,14 +273,78 @@ docker compose exec -T postgres psql -U vartrack -d shop -c "UPDATE vartrack_con
 The rule's `default` environment now reads *Out of sync*, and its *Keys* tab says the row was changed outside varTrack after varTrack
 last wrote it, and when. Press *Sync default*: only that row is written back, and the other rows are left alone.
 
-### 11. Start over
+### 11. Take over a database that is already live
+
+Somebody built the Postgres database `legacy` by hand before varTrack: it holds a `customers` table with three customers in it, and the
+file of its structure was never written. `gitea/sql-legacy` is for it. Its entry in `config.cue` says which migration the database already
+has, `adopt: {legacy: {through: "0001_customers", shape: "91cdbd…"}}`, and pins the shape that was looked at: a database that is not the
+one that was reviewed is not taken over.
+
+```sh tour
+docker compose exec -T postgres psql -U vartrack -d legacy -At -c "SELECT count(*) FROM customers"
+```
+
+Push the file: the migration the database has, and a new one after it.
+
+```sh tour
+API=http://localhost:3000/api/v1/repos/vartrack-demo/demo-configs/contents/db
+LEGACY=$(printf 'migrations:\n  "0001_customers":\n    sql: CREATE TABLE customers (id bigint PRIMARY KEY, name text NOT NULL, email text UNIQUE)\n    leaves: {tables: [customers], columns: [customers.id, customers.name, customers.email]}\n  "0002_add_phone":\n    sql: ALTER TABLE customers ADD COLUMN phone varchar(32)\n    leaves: {columns: [customers.phone]}\n' | base64 | tr -d '\n')
+curl -s -u demo-admin:VarTrack123 -X POST -H 'Content-Type: application/json' \
+  -d "{\"message\":\"legacy customers\",\"content\":\"$LEGACY\"}" "$API/legacy.yaml" > /dev/null
+```
+
+Within a few seconds the first migration is recorded as **adopted**, which ran nothing, and the second one ran. The three customers are
+still there:
+
+```sh tour
+docker compose exec -T postgres psql -U vartrack -d legacy -At -c "SELECT id, how FROM vartrack_schema_history WHERE id <> '_fingerprint' ORDER BY id"
+docker compose exec -T postgres psql -U vartrack -d legacy -At -c "SELECT count(*) FROM customers"
+```
+
+Open the rule in the web UI and the *History* of its `legacy` environment: the database's own history is at the top, one row for each
+migration, with how it came to be (*adopted*, *ran*), when, the commit, and how long it took.
+
+### 12. Staging first
+
+`gitea/sql-orders` has two environments: `staging` (the branch `develop`, the database `orders_staging`) and `production` (the branch
+`main`, the database `orders_production`), and `production` takes a change only after `staging` has it. Push the file to `main`,
+and not to `develop` yet:
+
+```sh tour
+API=http://localhost:3000/api/v1/repos/vartrack-demo/demo-configs/contents/db
+ORDERS=$(printf 'migrations:\n  "0001_orders":\n    sql: CREATE TABLE orders (id bigserial PRIMARY KEY, total numeric(10,2) NOT NULL)\n' | base64 | tr -d '\n')
+curl -s -u demo-admin:VarTrack123 -X POST -H 'Content-Type: application/json' \
+  -d "{\"message\":\"orders\",\"content\":\"$ORDERS\"}" "$API/orders.yaml" > /dev/null
+```
+
+The sync ends without an error and writes nothing: `orders_production` has no table yet, and the *Rules* page lists the environment under
+*Needs attention* with `waiting for staging: migration 0001_orders is not applied there yet`. Now push the same file to `develop`:
+
+```sh tour
+API=http://localhost:3000/api/v1/repos/vartrack-demo/demo-configs/contents/db
+ORDERS=$(printf 'migrations:\n  "0001_orders":\n    sql: CREATE TABLE orders (id bigserial PRIMARY KEY, total numeric(10,2) NOT NULL)\n' | base64 | tr -d '\n')
+curl -s -u demo-admin:VarTrack123 -X POST -H 'Content-Type: application/json' \
+  -d "{\"message\":\"orders\",\"branch\":\"develop\",\"content\":\"$ORDERS\"}" "$API/orders.yaml" > /dev/null
+```
+
+`staging` runs the migration within seconds. `production` follows by itself at the next Git poll (the demo polls every 30 seconds), with
+nobody pushing to it:
+
+```sh tour
+docker compose exec -T postgres psql -U vartrack -d orders_staging -At -c "SELECT id FROM vartrack_schema_history WHERE id <> '_fingerprint'"
+docker compose exec -T postgres psql -U vartrack -d orders_production -At -c "SELECT id FROM vartrack_schema_history WHERE id <> '_fingerprint'"
+```
+
+### 13. Start over
 
 ```sh
 docker compose down -v
 ```
 
 `docker compose down` alone stops the demo and keeps its data: the next start finds it seeded and leaves what you pushed.
-`down -v` removes the data too, and the next start seeds again from nothing (`./run.sh reset` does the same).
+`down -v` removes the data too, and the next start seeds again from nothing (`./run.sh reset` does the same). A demo started before
+steps 11 and 12 existed has no `legacy` database: Postgres makes it, with the two for `orders`, from `postgres/init.sql` only when its
+data is new, so run `./run.sh reset` once.
 
 ## More
 

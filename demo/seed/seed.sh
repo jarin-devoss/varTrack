@@ -122,8 +122,8 @@ ready() {
     echo -e "  Gitea    → http://localhost:3000   ${GITEA_USER} / ${GITEA_PASS}  (the config repository is ${GITEA_ORG}/${CONFIG_REPO})"
     echo -e "  Accounts → demo-admin (everything), demo-writer (pushes, not to main), demo-viewer (reads, dry runs),"
     echo -e "             demo-outsider (sees nothing). Every password is VarTrack123."
-    echo -e "  Rules    → seven sync; gitea/redis-string is refused on purpose (step 7 of the tour); two database rules"
-    echo -e "             wait for their files (step 9)."
+    echo -e "  Rules    → seven sync; gitea/redis-string is refused on purpose (step 7 of the tour); five database rules"
+    echo -e "             wait for their files (steps 9 to 12)."
     echo -e "  Next     → demo/README.md: the tour, and how to stop and reset it."
 }
 
@@ -176,6 +176,11 @@ step "Pushing config file: app-settings.yaml → $CONFIG_REPO"
 CONFIG_B64=$(base64 -w 0 /demo/configs/app-settings.yaml)
 push_file "$CONFIG_REPO" "app-settings.yaml" "$CONFIG_B64" "Add app settings" \
     && ok "app-settings.yaml pushed" || warn "File push returned non-200 (may still work)"
+
+step "Making the develop branch of $CONFIG_REPO (staging of the rule sql-orders, step 12 of the tour)"
+gitea_api POST "/repos/${GITEA_ORG}/${CONFIG_REPO}/branches" \
+    -d '{"new_branch_name":"develop","old_branch_name":"main"}' >/dev/null \
+    && ok "develop made from main" || { err "the develop branch was not made"; exit 1; }
 
 step "Pushing schema: bundle.json → $SCHEMA_REPO"
 BUNDLE_B64=$(base64 -w 0 /demo/schemas/bundle.json)
@@ -268,8 +273,8 @@ done
 
 # ── PHASE 4: Webhooks, so a push to the config repository syncs it ───────────
 banner "PHASE 4: Webhooks"
-# The database rules have nothing to sync yet: their files come with steps 9 and 10 of the tour.
-for datasource in $DATASOURCES sql-shop sql-config mongo-schema; do
+# The database rules have nothing to sync yet: their files come with steps 9 to 12 of the tour.
+for datasource in $DATASOURCES sql-shop sql-config sql-legacy sql-orders mongo-schema; do
     url="${GATEWAY}/webhooks/${datasource}"
     hook="{\"type\":\"gitea\",\"active\":true,\"events\":[\"push\"],\"config\":{\"url\":\"${url}\",\"content_type\":\"json\"}}"
     if gitea_api POST "/repos/${GITEA_ORG}/${CONFIG_REPO}/hooks" -d "$hook" >/dev/null; then
