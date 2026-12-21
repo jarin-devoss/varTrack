@@ -51,7 +51,7 @@ describe('A definition changed by hand', () => {
 
   it('says what to do: self-heal puts it back, and without it a sync does not', async () => {
     panel(vi.fn().mockResolvedValue(change({ selfHeal: true })), true);
-    expect(await screen.findByText(/Self-heal puts it back from Git at the watcher's next check/)).toBeTruthy();
+    expect(await screen.findByText(/Self-heal puts it back from Git at the next sync of live/)).toBeTruthy();
     cleanup();
     panel(vi.fn().mockResolvedValue(change()), false);
     expect(await screen.findByText(/Sync live does not put it back while self-heal is off/)).toBeTruthy();

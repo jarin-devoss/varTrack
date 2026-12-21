@@ -529,7 +529,7 @@ On a rule for this sink these two settings act **on definitions only**, never on
 
 | Setting | A definition... |
 |---|---|
-| `self_heal` | changed by hand is made again from Git |
+| `self_heal` | changed by hand is made again from Git at the next sync of the environment (a push, or **Sync**). A definition changed by hand is shown and not counted as drift, so the watcher does not start a sync for it |
 | `prune` | that Git no longer has is dropped. Never with `CASCADE`: if something still depends on it, the sync fails and names it. `prune.protection` patterns match the definition's name |
 
 Without `prune` a definition removed from Git stays in the database, and the result says so.

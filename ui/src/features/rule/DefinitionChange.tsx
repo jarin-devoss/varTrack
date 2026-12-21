@@ -10,8 +10,9 @@ type Shown = 'change' | 'git';
 export function whatToDo(selfHeal: boolean, env: string, state: Change['state']): string {
   if (state === 'same') return '';
   const how = state === 'dropped' ? 'makes it again' : 'puts it back';
+  // A definition changed by hand is shown and not counted as drift, so the watcher starts no sync for it: it waits for the next one.
   return selfHeal
-    ? `Self-heal ${how} from Git at the watcher's next check.`
+    ? `Self-heal ${how} from Git at the next sync of ${env} (a push, or Sync ${env}); the watcher does not start one for it.`
     : `Sync ${env} does not ${state === 'dropped' ? 'make it again' : 'put it back'} while self-heal is off: turn self_heal on in config.cue, or change the definition in Git.`;
 }
 
