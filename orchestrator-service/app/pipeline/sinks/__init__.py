@@ -51,6 +51,19 @@ def sink_class(datasource: str) -> type[BaseSink] | None:
     return SINK_REGISTRY[kind] if kind else None
 
 
+def rule_sink_class(rule_config: dict, datasource: str) -> type[BaseSink] | None:
+    """The sink class a rule's sync uses: the datasource's, and for STRATEGY_SCHEMA the sink of the database's
+    structure, which is not another way of writing values but a sink of its own."""
+    from app.pipeline.sinks.settings import server_of
+
+    cls = sink_class(server_of(rule_config, datasource))
+    if cls is MongoSink and strategy_of(rule_config) == STRATEGY:
+        cls = MongoSchemaSink
+    if cls is SqlSink and strategy_of(rule_config) == STRATEGY:
+        cls = SqlSchemaSink
+    return cls
+
+
 def create_sink(datasource: str, rule_config: dict, tenant_id: str) -> BaseSink:
     """
     Instantiate the right sink class for the given datasource name.
@@ -91,7 +104,7 @@ def create_sink(datasource: str, rule_config: dict, tenant_id: str) -> BaseSink:
 
     # The pipeline names a rule by its name; the datasource it writes to is the rule's own field.
     datasource = server_of(rule_config, datasource)
-    cls = sink_class(datasource)
+    cls = rule_sink_class(rule_config, datasource)
     if cls is None:
         raise ValueError(
             f"No sink registered for datasource {datasource!r}. "
@@ -101,9 +114,4 @@ def create_sink(datasource: str, rule_config: dict, tenant_id: str) -> BaseSink:
     # protos) and the rule's own options; the two do not overlap.
     from app.pipeline.sinks.settings import for_rule
     settings = for_rule(rule_config, datasource)
-    # STRATEGY_SCHEMA is not another way of writing values: it is a sink of its own.
-    if cls is MongoSink and strategy_of(rule_config) == STRATEGY:
-        cls = MongoSchemaSink
-    if cls is SqlSink and strategy_of(rule_config) == STRATEGY:
-        cls = SqlSchemaSink
     return cls(settings=settings, rule_config=rule_config, tenant_id=tenant_id)

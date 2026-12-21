@@ -420,9 +420,9 @@ def test_the_rules_that_wait_for_an_environment_are_the_ones_released(monkeypatc
 
 def _waiting_head(outcome):
     """An environment that waited for another: its target is in the ledger, and nothing was ever written for it."""
-    ledger.record_target(tenant="default", platform=RULE["platform"], datasource=RULE["datasource"], env="production",
-                         repo_url=REPO, ref="main", revision=NEW, file_path="app.yaml", flat_data={},
-                         secret_fields=[], commit_message="", author="", sync={})
+    ledger.record_waiting(tenant="default", platform=RULE["platform"], datasource=RULE["datasource"], env="production",
+                          repo_url=REPO, ref="main", revision=NEW, commit_message="", author="",
+                          sync={"waiting": "waiting for staging: migration 0001_init is not applied there yet"})
     push_attempts.note(tenant="default", datasource="mongo", repo_url=REPO, branch="main", sha=NEW, outcome=outcome,
                        version="v1")
 

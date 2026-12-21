@@ -171,14 +171,18 @@ def heads_to_ask(rules: list[dict]) -> list[Head]:
             target = ledger.get_target(tenant, datasource, env) or {}
             if target.get("platform") not in (None, "", platform):
                 continue
-            for entry_name, entry in ledger.entries_of(target).items():
-                name = ledger.entry_repo(entry_name, entry) or ledger.repo_name(str(target.get("repoUrl") or ""))
+            files = [(ledger.entry_repo(n, e) or ledger.repo_name(str(target.get("repoUrl") or "")),
+                      ledger.entry_file(n, e)) for n, e in ledger.entries_of(target).items()]
+            if not files and (target.get("lastSync") or {}).get("waiting"):
+                # An environment that waits for another has written nothing, and still has a branch to be synced from.
+                files = [(ledger.repo_name(str(target.get("repoUrl") or "")), str(rule.get("file_name") or ""))]
+            for name, file_path in files:
                 url = _repo_url(rule, target, name)
                 if not url or name == "local" or not _covers(rule, name, tenant, skipped):
                     continue
                 for branch in branches_feeding(rule, env, target):
                     key = (tenant, platform, datasource, url, branch)
-                    wanted.setdefault(key, []).append((env, ledger.entry_file(entry_name, entry)))
+                    wanted.setdefault(key, []).append((env, file_path))
                     rule_of[key] = rule
     for why in sorted(skipped):
         logger.info("git poll: not polled: %s", why)
