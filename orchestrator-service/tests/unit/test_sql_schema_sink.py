@@ -60,10 +60,9 @@ class FakeDatabase:
         self.defs: dict[tuple[str, str], str] = {}  # {(kind, name): the database's own text of a view or function}
         self.row_counts: dict[str, int] = {}        # {table: the server's estimate of its rows}
         self.seen: dict[str, str] = {}              # {definition id: seen_sha256}
+        self.seen_text: dict[str, str] = {}         # {definition id: seen_text}
         self.used: dict[str, str] = {}              # {definition: what depends on it, which a drop refuses}
         self.fail_once: dict[str, Exception] = {}   # as fail, for the first statement only
-        self.history_columns = {"id", "sha256", "sql_text", "commit_sha", "applied_at", "duration_ms", "rule", "file",
-                                "how", "seen_sha256"}
         self.lock_free = True
         self.connected: list[dict] = []
 
@@ -147,10 +146,6 @@ class FakeCursor:
             self._answer([(name,) for name in sorted(db.views)])
         elif "vartrack: " in query:
             self._answer(db.shape_rows(query.split("vartrack: ")[1].split(" */")[0]))
-        elif query.startswith("SELECT column_name FROM information_schema.columns"):
-            self._answer([(name,) for name in sorted(db.history_columns)])
-        elif query.startswith("ALTER TABLE") and "seen_sha256" in query:
-            db.history_columns |= {"how", "seen_sha256"}
         elif "pg_tables" in query or "information_schema.tables" in query:
             self._answer([(1,)] if db.history is not None else [])
         elif query.startswith("CREATE TABLE IF NOT EXISTS"):
@@ -159,8 +154,11 @@ class FakeCursor:
             self._answer([(r[0], r[1], r[2], r[6], r[7] if len(r) > 7 else None) for r in db.history.values()])
         elif query.startswith("SELECT id, seen_sha256"):
             self._answer([(i, db.seen[i]) for i in db.history if i in db.seen and db.history[i][7] == "defined"])
+        elif query.startswith("SELECT sql_text, seen_text"):
+            row = db.history.get(args[0])
+            self._answer([(row[2], db.seen_text.get(args[0]))] if row and row[7] == "defined" else [])
         elif query.startswith("UPDATE") and "seen_sha256" in query:
-            db.seen[args[1]] = args[0]
+            db.seen[args[2]], db.seen_text[args[2]] = args[0], args[1]
         elif query.startswith("INSERT INTO"):
             assert args[0] not in db.history, "duplicate key"
             db.history[args[0]] = args
@@ -471,20 +469,6 @@ def test_a_fingerprint_an_older_release_kept_is_replaced_without_a_report(databa
     assert _sync(_sink(engine))["note"] == ""
     assert _sink(engine).unmanaged("production") == []
     assert database.history["_fingerprint"][2] == sql_shape.canonical(database.shape)
-
-
-@pytest.mark.parametrize("engine", ENGINES)
-def test_a_history_table_an_older_release_made_gets_the_new_columns_before_anything_else(database, engine):
-    _sync(_sink(engine))
-    database.history_columns -= {"how", "seen_sha256"}
-    database.said.clear()
-    _sync(_sink(engine))
-    alter = [q for q in database.said if q.startswith("ALTER TABLE")]
-    assert len(alter) == 1 and "how varchar(16) NOT NULL DEFAULT 'ran'" in alter[0] and "seen_sha256 char(64)" in alter[0]
-    assert ("IF NOT EXISTS" in alter[0]) == (engine == "postgres")
-    database.said.clear()
-    _sync(_sink(engine))
-    assert not [q for q in database.said if q.startswith("ALTER TABLE")]
 
 
 def test_a_dropped_view_or_an_extensions_table_is_not_in_the_shape(database):
@@ -1089,6 +1073,49 @@ def test_a_view_changed_by_hand_is_reported_and_left_alone_without_self_heal(dat
     result = _sync(_defined(), _data(VIEWS))
     assert (result["written"], database.ran) == (0, [])
     assert _drift(_defined(), _data(VIEWS)) == [("active_users", "view changed outside varTrack")]
+
+
+def test_a_definition_keeps_the_text_the_database_held_right_after_it_was_made(database):
+    _sync(_defined(), _data(VIEWS))
+    text = "<SELECT id, email FROM users WHERE deleted_at IS NULL>"
+    assert database.seen_text["definition:active_users"] == text
+    assert database.seen["definition:active_users"] == hashlib.sha256(text.encode()).hexdigest()
+
+
+def test_what_a_definition_was_when_made_and_is_now_says_whether_it_changed_or_was_dropped(database):
+    _sync(_defined(self_heal=False), _data(VIEWS))
+    same = _defined().definition_change("production", "active_users")
+    assert (same["state"], same["kind"], same["selfHeal"], same["truncated"]) == ("same", "view", False, False)
+    assert same["git"] == "SELECT id, email FROM users WHERE deleted_at IS NULL"
+    assert same["madeAs"] == same["now"] == "<SELECT id, email FROM users WHERE deleted_at IS NULL>"
+
+    database.defs[("view", "active_users")] = "<SELECT 1>"
+    changed = _defined(self_heal=True).definition_change("production", "active_users")
+    assert (changed["state"], changed["now"], changed["selfHeal"]) == ("changed", "<SELECT 1>", True)
+    assert changed["madeAs"] == "<SELECT id, email FROM users WHERE deleted_at IS NULL>"
+
+    del database.defs[("view", "active_users")]
+    dropped = _defined().definition_change("production", "active_users")
+    assert (dropped["state"], dropped["now"]) == ("dropped", None)
+
+
+def test_a_name_varTrack_made_no_definition_of_is_not_answered_and_a_long_text_is_cut(database):
+    _sync(_defined(), _data(VIEWS))
+    assert _defined().definition_change("production", "users") is None
+    database.defs[("view", "active_users")] = "x" * 250_000
+    long = _defined().definition_change("production", "active_users")
+    assert len(long["now"]) == 200_000 and long["truncated"] is True
+
+
+def test_the_definitions_found_changed_are_named_with_their_kind_for_the_web_ui(database):
+    _sync(_defined(), _data(VIEWS))
+    sink = _defined()
+    assert _drift(sink, _data(VIEWS)) == [] and sink.changed_definitions == {}
+    database.defs[("view", "active_users")] = "<SELECT 1>"
+    del database.defs[("view", "big_orders")]
+    sink = _defined()
+    _drift(sink, _data(VIEWS))
+    assert sink.changed_definitions == {"active_users": "view", "big_orders": "view"}
 
 
 def test_self_heal_makes_a_view_changed_by_hand_again_from_git(database):

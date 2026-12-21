@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import type { KeyEntry, KeyState, RuleView } from '../../api/types';
 import { EmptyState, ErrorState, LoadingRows, Notice, Segmented } from '../../components/common';
 import { Icon } from '../../components/Icon';
@@ -8,6 +8,7 @@ import { runRights } from '../../lib/rules';
 import { diffable } from '../../lib/status';
 import type { Tone } from '../../lib/status';
 import { useQuery } from '../../lib/useQuery';
+import { DefinitionChange } from './DefinitionChange';
 
 export type KeyFilter = 'all' | 'changed' | 'secrets' | 'protected';
 
@@ -134,14 +135,16 @@ export function KeysTab({ rule, env, onEnvChange, filter, onFilterChange, onSync
             {filter === 'changed' && !search ? 'The sink matches Git for this environment.' : 'Try another filter or search.'}
           </EmptyState>
         ) : (
-          <KeyTable keys={shown} protection={rule.prune.protection} />
+          <KeyTable keys={shown} protection={rule.prune.protection} rule={rule} env={env} />
         )}
       </div>
     </div>
   );
 }
 
-function KeyTable({ keys, protection }: { keys: KeyEntry[]; protection: string[] }) {
+function KeyTable({ keys, protection, rule, env }: { keys: KeyEntry[]; protection: string[]; rule: RuleView; env: string }) {
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const toggle = (key: string) => setOpen(was => { const now = new Set(was); if (!now.delete(key)) now.add(key); return now; });
   return (
     <div className="table-wrap">
       <table className="table table--compact">
@@ -157,8 +160,10 @@ function KeyTable({ keys, protection }: { keys: KeyEntry[]; protection: string[]
           {keys.map(k => {
             const s = STATE[k.state];
             const differs = CHANGED.includes(k.state);
+            const definition = k.detail === 'definition';
             return (
-              <tr key={k.key} className={k.state === 'drifted' ? 'row--drifted' : undefined}>
+              <Fragment key={k.key}>
+              <tr className={k.state === 'drifted' ? 'row--drifted' : undefined}>
                 <td>
                   <span className="row" style={{ gap: 6 }}>
                     <span className="mono">{k.key}</span>
@@ -185,8 +190,21 @@ function KeyTable({ keys, protection }: { keys: KeyEntry[]; protection: string[]
                       {k.sourceFile ? ` (${k.sourceFile})` : ''}
                     </div>
                   )}
+                  {definition && (
+                    <button type="button" className="btn btn--ghost btn--sm" aria-expanded={open.has(k.key)} onClick={() => toggle(k.key)}>
+                      {open.has(k.key) ? 'Hide the change' : 'Show the change'}
+                    </button>
+                  )}
                 </td>
               </tr>
+              {definition && open.has(k.key) && (
+                <tr>
+                  <td colSpan={4}>
+                    <DefinitionChange rule={rule} env={env} definition={k.key} />
+                  </td>
+                </tr>
+              )}
+              </Fragment>
             );
           })}
         </tbody>

@@ -161,3 +161,83 @@ def test_a_time_is_said_in_utc():
     assert _when(datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc)) == "2026-12-20T12:00:00Z"
     assert _when(None) == "" and _when("x") == "x"
 
+
+
+# ── a definition changed by hand ───────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("name", ["active_users", "keys", "history", "compare"])
+def test_the_definition_route_matches_before_the_routes_that_end_in_a_fixed_word(name):
+    route, params = _match(f"/ui/rules/gitea/sql-pg/targets/live/definitions/{name}")
+    assert route.endswith("/targets/{env:path}/definitions/{definition}") and params["definition"] == name
+    assert params["env"] == "live"
+
+
+class _Definitions(_Sink):
+    def __init__(self, found=None, fail=None):
+        super().__init__(found, fail)
+        self.named = []
+
+    def definition_change(self, env, name):
+        self.named.append((env, name))
+        if self.fail:
+            raise self.fail
+        return self.found
+
+
+def _definition(**more):
+    args = dict(request=None, platform="gitea", name="sql-pg", env="live", definition="active_users", tenant=None,
+                viewer=_Viewer())
+    return ui.definition_change(**{**args, **more})
+
+
+def test_the_definition_route_answers_with_the_texts_and_closes_the_sink(monkeypatch):
+    sink = _Definitions({"kind": "view", "state": "changed", "git": "g", "madeAs": "m", "now": "n", "truncated": False,
+                         "selfHeal": False})
+    _route(monkeypatch, sink)
+    assert _definition()["state"] == "changed"
+    assert sink.named == [("live", "active_users")] and sink.closed
+
+
+def test_a_definition_varTrack_did_not_make_is_not_found_and_a_values_rule_has_none(monkeypatch):
+    _route(monkeypatch, _Definitions(found=None))
+    with pytest.raises(HTTPException) as refused:
+        _definition(definition="users")
+    assert refused.value.status_code == 404 and "made no definition named users" in refused.value.detail
+    sink = _Definitions({"state": "same"})
+    _route(monkeypatch, sink, rule={"platform": "gitea", "datasource": "sql-pg"})
+    with pytest.raises(HTTPException) as refused:
+        _definition()
+    assert refused.value.status_code == 404 and sink.named == []
+
+
+def test_an_environment_not_visible_is_not_found_and_an_unreadable_database_is_a_bad_gateway(monkeypatch):
+    _route(monkeypatch, _Definitions({"state": "same"}))
+    with pytest.raises(HTTPException) as refused:
+        _definition(env="secret")
+    assert refused.value.status_code == 404
+    _route(monkeypatch, _Definitions(fail=OSError("down")))
+    with pytest.raises(HTTPException) as down:
+        _definition()
+    assert down.value.status_code == 502 and "down" in down.value.detail
+
+
+def test_a_key_row_of_a_definition_changed_by_hand_says_so(monkeypatch):
+    from app.ui import views
+
+    class Changed(BaseSink):
+        def unmanaged(self, env, keys=()):
+            self.changed_definitions = {"active_users": "view"}
+            return [("active_users", "view changed outside varTrack"), ("users.tmp", "table added outside varTrack")]
+
+        def close(self):
+            pass
+
+        def _write(self, **kwargs):                                              # pragma: no cover
+            raise NotImplementedError
+
+    monkeypatch.setattr("app.pipeline.sinks.create_sink", lambda **k: Changed())
+    monkeypatch.setattr("app.pipeline.sinks.sink_class", lambda name: Changed)
+    seen: dict = {}
+    assert views._unmanaged(RULE, "acme", "live", [], seen) == [
+        ("active_users", "view changed outside varTrack"), ("users.tmp", "table added outside varTrack")]
+    assert seen == {"active_users": "view"}

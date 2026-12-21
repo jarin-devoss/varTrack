@@ -435,7 +435,7 @@ The check is a pattern over the text, not a SQL parser: it catches the common st
 
 **A migration that fails stops the file.** The ones before it stay applied and recorded, and the result says where it stopped: `applied 2 of 4, failed at 0003_phone_index: …`. Nothing is rolled back and no later sync undoes it. The file is not retried until a new commit or **Sync**; a lost connection or a lock held by something else is retried.
 
-The **history table** holds `id`, `sha256`, `sql_text`, `commit_sha`, `applied_at`, `duration_ms`, `rule`, `file`, `how` and `seen_sha256`. `how` says how the row came to be (`ran` for a migration varTrack ran, `defined` for a [definition](#definitions)); `seen_sha256` is set for a definition only. A history table made by an older version gets the two columns at its next sync, inside the lock, and its old rows read as `ran`. Its row `_fingerprint` is the sink's own.
+The **history table** holds `id`, `sha256`, `sql_text`, `commit_sha`, `applied_at`, `duration_ms`, `rule`, `file`, `how`, `seen_sha256` and `seen_text`. `how` says how the row came to be (`ran` for a migration varTrack ran, `defined` for a [definition](#definitions)); `seen_sha256` and `seen_text` are set for a definition only. Its row `_fingerprint` is the sink's own. varTrack makes the table itself.
 
 The web UI lists the rows in the environment's **History** view, under *In the database*, newest first, with how each came to be (*Ran*, *Found done*, *Adopted*, *Made*), when, and how long it took. `GET /v1/ui/rules/{platform}/{name}/targets/{env}/history` answers the same.
 
@@ -519,7 +519,9 @@ The dry run lists them as `create view active_users`, `replace view active_users
 
 **A view whose columns change** is refused by Postgres when it is replaced. varTrack then drops it, and the definitions that `uses` it, and makes them again in order, in the same transaction. If something that is not a definition depends on the view, the sync fails and names it, and nothing was changed: add the definition to `uses`, or write a migration that moves it out of the way.
 
-Each definition is recorded as `definition:<name>` with `how = defined`: `sha256` is the hash of Git's text, and `seen_sha256` the hash of the text the database held right after varTrack made it (`pg_get_viewdef`, `pg_get_functiondef`, MySQL's `VIEW_DEFINITION`).
+Each definition is recorded as `definition:<name>` with `how = defined`: `sha256` is the hash of Git's text, and `seen_sha256` the hash of the text the database held right after varTrack made it (`pg_get_viewdef`, `pg_get_functiondef`, MySQL's `VIEW_DEFINITION`), with that text itself in `seen_text`. The database rewrites a view's text when it makes it (casing, aliases, casts, line breaks), so Git's text and the database's differ even when nothing changed; the text kept in `seen_text` is what the database's text now is compared with, in the same wording.
+
+The web UI's *Keys* tab shows a definition changed by hand as an *unmanaged* row with a **Show the change** button. It opens the lines that differ between the text as varTrack made it and the text now, with Git's text on its own tab, and says whether `self_heal` puts it back. `GET /v1/ui/rules/{platform}/{name}/targets/{env}/definitions/{definition}` answers the same (only a definition varTrack made; any other name is 404; each text is cut at 200,000 characters).
 
 ### `self_heal` and `prune`
 
