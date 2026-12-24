@@ -1,4 +1,4 @@
-FROM gitea/gitea:1.22@sha256:538658de667c5d098a274f2f63aa6ec891d88f670cdd5282cf27221ba747dda4
+FROM gitea/gitea:28.5@sha256:619803f3608fee9d3689e7747343f09ca341230a0c32122740802609b097fa3d
 
 # Override the gitea s6 run script so that gitea web is started in the
 # background first, admin user is created once the DB is ready, and then
