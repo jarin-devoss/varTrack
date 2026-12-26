@@ -6,7 +6,7 @@
 // validation_command, and moved into place in one rename, so a reader sees the
 // old file or the new one, never half of either.
 //
-// Webhook: https://<gateway>/webhooks/linux_server
+// Webhook: https://<gateway>/webhooks/platform/github
 bundle: {
 	platforms: [
 		{

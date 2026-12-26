@@ -1,8 +1,8 @@
 // Example 12: a production bundle — two Git platforms, MongoDB primary and DR,
 // ZooKeeper, a Redis config store, Vault, and the settings production needs.
 //
-//   GitHub  acme-corp/configs     → /webhooks/mongo-primary, /webhooks/mongo-dr, /webhooks/zookeeper
-//   Gitea   platform-team/configs → /webhooks/redis-config
+//   GitHub  acme-corp/configs     → /webhooks/platform/github
+//   Gitea   platform-team/configs → /webhooks/platform/gitea
 //
 // Run every service with APP_ENV=production, TLS and INTERNAL_AUTH_SECRET (see the
 // production checklist). With APP_ENV=production the gateway refuses to start
@@ -24,7 +24,7 @@ bundle: {
 		{
 			gitea: {
 				endpoint: "https://gitea.acme.internal"
-				// Its own secret: two platforms are never told apart by a shared one.
+				// Its own secret: a delivery is checked with the secret of the platform its URL names.
 				secret: {file: "/run/secrets/gitea-webhook-secret"}
 				token:  {ref: {path: "vartrack/gitea", key: "token"}}
 			}

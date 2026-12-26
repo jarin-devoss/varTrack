@@ -10,7 +10,7 @@
 //   unset                <prefix>/config.json with the flat keys
 // Without a destination_template the prefix is the datasource's `prefix` + "/<env>".
 //
-// Webhook: https://<gateway>/webhooks/s3
+// Webhook: https://<gateway>/webhooks/platform/github
 bundle: {
 	platforms: [
 		{

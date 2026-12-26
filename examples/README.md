@@ -16,7 +16,7 @@ A bundle is `config.cue`: the one file every service reads, at `CONFIG_PATH`. Ch
 | `04_redis_sink.cue` | Redis as the sink, in its own database next to the Celery broker; `prune.protection` |
 | `05_s3_sink.cue` | S3 or MinIO, with each file stored as a file (`STRATEGY_FILE`) |
 | `06_linux_server_sink.cue` | A file on a server over SSH: host keys, file mode, a reload after the write |
-| `07_multi_sink.cue` | One file into MongoDB, ZooKeeper and Redis: one rule and one webhook per datasource |
+| `07_multi_sink.cue` | One file into MongoDB, ZooKeeper and Redis: one rule per datasource, one webhook for the repository |
 | `08_dual_datasource_same_type.cue` | Two MongoDBs (primary and DR) told apart by `tag` |
 | `09_vault_secrets.cue` | Vault: `{ref: …}` credentials, and `@secret()` fields read through the file's schema |
 | `10_kubernetes_configmap_helm.cue` | A Kubernetes ConfigMap and a Helm release |
@@ -41,7 +41,7 @@ redis  {tag: "config"}     → "redis-config"     (tag "redis-config" would be "
 ```
 
 The name is what a rule's `datasource` says, what `celery_broker_datasource`, `gateway_nonce_datasource` and
-`watcher_leader_election_datasource` say, and the webhook URL on the gateway: `POST https://<gateway>/webhooks/<name>`.
+`watcher_leader_election_datasource` say, and nothing in a webhook URL: that names the platform (`POST https://<gateway>/webhooks/platform/<platform>`), never a rule.
 
 ### What every bundle here sets
 

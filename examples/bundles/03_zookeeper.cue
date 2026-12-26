@@ -5,7 +5,7 @@
 // base_path (the datasource's) comes first, then the rule's destination_template
 // ("/{tenant}/{env}" when the rule sets none).
 //
-// Webhook: https://<gateway>/webhooks/zookeeper
+// Webhook: https://<gateway>/webhooks/platform/github
 bundle: {
 	platforms: [
 		{

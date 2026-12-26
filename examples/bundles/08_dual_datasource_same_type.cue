@@ -5,8 +5,7 @@
 //   tag "primary"  → "mongo-primary"
 //   tag "dr"       → "mongo-dr"
 // The name is the webhook URL and what a rule's `datasource` says. Register both:
-//   https://<gateway>/webhooks/mongo-primary
-//   https://<gateway>/webhooks/mongo-dr
+//   https://<gateway>/webhooks/platform/github   (one hook syncs both rules)
 // Each is synced, and checked for drift, on its own.
 //
 // The same holds for two destinations in one database: a rule is named by its

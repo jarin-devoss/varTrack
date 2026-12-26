@@ -1,11 +1,10 @@
 // Example 07: one file into three sinks: MongoDB, ZooKeeper and Redis.
 //
-// A rule is named by its platform and datasource, so each sink has its own rule
-// and its own webhook URL. Register one webhook per datasource in the repository:
-//   https://<gateway>/webhooks/mongo
-//   https://<gateway>/webhooks/zookeeper
-//   https://<gateway>/webhooks/redis-config
-// Each delivery is synced on its own; one failing does not stop the others.
+// A rule is named by its platform and datasource, so each sink has its own rule.
+// The repository has one webhook, whatever number of rules read it:
+//   https://<gateway>/webhooks/platform/github
+// Each push queues one sync per rule, and each is synced on its own; one failing
+// does not stop the others.
 bundle: {
 	platforms: [
 		{

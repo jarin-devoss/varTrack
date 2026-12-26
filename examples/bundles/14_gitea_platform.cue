@@ -7,7 +7,7 @@
 //
 // WEBHOOK SETUP IN GITEA
 //   Settings → Webhooks → Add Webhook → Gitea
-//   Target URL:   https://<gateway>/webhooks/mongo
+//   Target URL:   https://<gateway>/webhooks/platform/gitea
 //   Content type: application/json
 //   Secret:       the platform's `secret` below
 //   Trigger on:   Push Events (and Pull Request Events with pr_as_env)
