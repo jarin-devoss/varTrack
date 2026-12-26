@@ -112,6 +112,59 @@ def _loaded_rule(mgr, platform: str, datasource: str) -> dict | None:
                  if r is not None), None)
 
 
+def rules_on_platform(platform: str) -> list[dict]:
+    """
+    Every rule of *platform*, whichever registered tenant has it (layered as rule_layers layers it), and
+    config.cue's rules no tenant's bundle.json names. A push names no rule: the rules that read the repository it
+    came from are picked out of these.
+
+    A tenant whose schema repository is not loaded yet (nothing is cloned after a restart until something asks)
+    is loaded first, at most every _RELOAD_EVERY_SECONDS, so the first pushes after a restart reach its rules.
+    """
+    from app.pipeline.rule_layers import cue_rules, rule_name
+    from app.schema_registry.manager import get_schema_manager
+
+    mgr = get_schema_manager()
+    for tid in _unloaded_tenants(mgr):
+        if not _reload_due(tid):
+            continue
+        try:
+            mgr.get_or_clone(tid)
+        except Exception:
+            pass
+
+    found = _loaded_rules(mgr, platform)
+    for cue in cue_rules():
+        if cue.get("platform") == platform:
+            rule = _unclaimed_rule(mgr, platform, rule_name(cue))
+            if rule is not None:
+                found.append(rule)
+
+    # One rule per tenant and name: the same rule reached by two routes is queued once.
+    unique: dict[tuple[str, str], dict] = {}
+    for rule in found:
+        unique.setdefault((str(rule.get("tenant_id") or ""), rule_name(rule)), rule)
+    return list(unique.values())
+
+
+def _unloaded_tenants(mgr) -> list[str]:
+    with mgr._lock:
+        loaded = {e.tenant_id for e in mgr._entries.values()}
+    return [tid for tid in mgr.list_tenant_ids() if tid not in loaded]
+
+
+def _loaded_rules(mgr, platform: str) -> list[dict]:
+    from app.pipeline.rule_layers import rule_for, rule_name
+
+    with mgr._lock:
+        found = [(rule, rule.get("tenant_id") or entry.tenant_id)
+                 for entry in mgr._entries.values() for rule in entry.rules
+                 if rule.get("platform") == platform]
+    claimed = _claimed(mgr)
+    layered = (rule_for(platform, rule_name(rule), rule, tid, claimed) for rule, tid in found)
+    return [r for r in layered if r is not None]
+
+
 def _claimed(mgr) -> set[tuple]:
     # The (tenant, platform, rule name) of the loaded bundle.json rules.
     from app.pipeline.rule_layers import rule_name

@@ -111,6 +111,21 @@ def matches(repo: str, pattern_list: Iterable[str]) -> bool:
     return any(fnmatch.fnmatchcase(repo.lower(), p.lower()) for p in pattern_list)
 
 
+def reads_repository(rule: dict, payload: Any) -> bool:
+    """True when *rule* reads the repository *payload* names: it names (or, by its repo_url, implies) the
+    repositories it covers, and every repository the payload names is one of them and not excluded. A push
+    names no rule, so unlike check_repository a rule with nothing to compare against reads nothing here: it
+    would otherwise read every push of its platform."""
+    include, _ = patterns(rule)
+    if not include:
+        return False
+    try:
+        check_repository(rule, payload)
+    except RepositoryNotAllowed:
+        return False
+    return True
+
+
 def pushed_repositories(payload: Any) -> list[str]:
     """Every repository name a webhook payload claims, as 'owner/name'.
 

@@ -489,6 +489,7 @@ class TestGrpcInterceptor:
         from app.grpc_server.auth_interceptor import audience_for
         assert audience_for("/vartrack.v1.Watcher/ListWatchTargets") == "watch"
         assert audience_for("/vartrack.v1.Orchestrator/ProcessWebhook") == "sync"
+        assert audience_for("/vartrack.v1.Orchestrator/ProcessPush") == "sync"
         assert audience_for("/vartrack.v1.CLIService/SyncFile") == "sync"
         assert audience_for("/unknown.Service/Method") == "sync"
 
