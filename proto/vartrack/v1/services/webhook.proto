@@ -22,6 +22,16 @@ service Orchestrator {
     };
   }
 
+  // ProcessPush sends a push event, as one platform delivered it, to the backend. The sender names no
+  // rule: the backend finds every rule of the platform that reads the pushed repository and queues one
+  // sync for each. A push no rule reads queues nothing and says so.
+  rpc ProcessPush(ProcessPushRequest) returns (ProcessPushResponse) {
+    option (google.api.http) = {
+      post: "/v1/webhooks/platform/{platform}"
+      body: "*"
+    };
+  }
+
   // ProcessSchemaWebhook handles webhook events from the schema registry repo.
   // The orchestrator should re-pull the schema repo when this is called.
   rpc ProcessSchemaWebhook(ProcessSchemaWebhookRequest) returns (ProcessSchemaWebhookResponse) {
@@ -94,6 +104,66 @@ message ProcessWebhookResponse {
 
   // gRPC-level error detail (populated on partial failures or warnings).
   google.rpc.Status status = 3 [
+    (google.api.field_behavior) = OUTPUT_ONLY
+  ];
+}
+
+// ────────────────────────────────────────────
+// Pushes, one hook per repository
+// ────────────────────────────────────────────
+
+// A push carries no rule and no tenant, on purpose: the repository it came from decides both. The
+// grant that travels with the call names the platform only.
+message ProcessPushRequest {
+  // The git platform name (e.g., "github"), as the webhook's URL names it
+  string platform = 1 [
+    (buf.validate.field).string.min_len = 1,
+    (google.api.field_behavior) = REQUIRED
+  ];
+
+  // The unparsed body of the webhook, already verified by the gateway
+  string raw_payload = 2 [
+    (buf.validate.field).string.min_len = 1,
+    (google.api.field_behavior) = REQUIRED
+  ];
+
+  // HTTP headers containing metadata such as event types and signatures
+  map<string, string> headers = 3 [
+    (google.api.field_behavior) = OPTIONAL
+  ];
+
+  // When the gateway received this webhook (set by the gateway, not the caller).
+  google.protobuf.Timestamp received_at = 4 [
+    (google.api.field_behavior) = OUTPUT_ONLY
+  ];
+}
+
+// One sync a push queued.
+message QueuedSync {
+  // The rule's name
+  string rule = 1 [
+    (google.api.field_behavior) = OUTPUT_ONLY
+  ];
+
+  // The tenant the push belongs to for that rule
+  string tenant_id = 2 [
+    (google.api.field_behavior) = OUTPUT_ONLY
+  ];
+
+  // The ID of the task created in the backend
+  string task_id = 3 [
+    (google.api.field_behavior) = OUTPUT_ONLY
+  ];
+}
+
+message ProcessPushResponse {
+  // One entry per rule that reads the pushed repository; empty when none does
+  repeated QueuedSync queued = 1 [
+    (google.api.field_behavior) = OUTPUT_ONLY
+  ];
+
+  // A descriptive message about the operation status ("no rule reads org/repo" when queued is empty)
+  string message = 2 [
     (google.api.field_behavior) = OUTPUT_ONLY
   ];
 }
