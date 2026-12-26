@@ -22,6 +22,7 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	Authz_Identify_FullMethodName      = "/vartrack.v1.Authz/Identify"
 	Authz_Decide_FullMethodName        = "/vartrack.v1.Authz/Decide"
+	Authz_DecideMany_FullMethodName    = "/vartrack.v1.Authz/DecideMany"
 	Authz_ReadableRules_FullMethodName = "/vartrack.v1.Authz/ReadableRules"
 	Authz_Forget_FullMethodName        = "/vartrack.v1.Authz/Forget"
 )
@@ -50,6 +51,10 @@ type AuthzClient interface {
 	Identify(ctx context.Context, in *IdentifyRequest, opts ...grpc.CallOption) (*Who, error)
 	// Decide answers one question: may this caller take this action on this rule?
 	Decide(ctx context.Context, in *DecideRequest, opts ...grpc.CallOption) (*Decision, error)
+	// DecideMany answers several questions about one rule for one caller in one call: the answers
+	// Decide would give, in the order of the questions. A page that shows the environments of a rule
+	// asks once instead of once per environment.
+	DecideMany(ctx context.Context, in *DecideManyRequest, opts ...grpc.CallOption) (*DecideManyResponse, error)
 	// ReadableRules judges many rules at once for one caller: the rules they may
 	// read, with what they may do. The caller filters its lists by this set before
 	// it counts a page.
@@ -81,6 +86,16 @@ func (c *authzClient) Decide(ctx context.Context, in *DecideRequest, opts ...grp
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Decision)
 	err := c.cc.Invoke(ctx, Authz_Decide_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *authzClient) DecideMany(ctx context.Context, in *DecideManyRequest, opts ...grpc.CallOption) (*DecideManyResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DecideManyResponse)
+	err := c.cc.Invoke(ctx, Authz_DecideMany_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -131,6 +146,10 @@ type AuthzServer interface {
 	Identify(context.Context, *IdentifyRequest) (*Who, error)
 	// Decide answers one question: may this caller take this action on this rule?
 	Decide(context.Context, *DecideRequest) (*Decision, error)
+	// DecideMany answers several questions about one rule for one caller in one call: the answers
+	// Decide would give, in the order of the questions. A page that shows the environments of a rule
+	// asks once instead of once per environment.
+	DecideMany(context.Context, *DecideManyRequest) (*DecideManyResponse, error)
 	// ReadableRules judges many rules at once for one caller: the rules they may
 	// read, with what they may do. The caller filters its lists by this set before
 	// it counts a page.
@@ -152,6 +171,9 @@ func (UnimplementedAuthzServer) Identify(context.Context, *IdentifyRequest) (*Wh
 }
 func (UnimplementedAuthzServer) Decide(context.Context, *DecideRequest) (*Decision, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Decide not implemented")
+}
+func (UnimplementedAuthzServer) DecideMany(context.Context, *DecideManyRequest) (*DecideManyResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DecideMany not implemented")
 }
 func (UnimplementedAuthzServer) ReadableRules(context.Context, *ReadableRulesRequest) (*ReadableRulesResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ReadableRules not implemented")
@@ -215,6 +237,24 @@ func _Authz_Decide_Handler(srv interface{}, ctx context.Context, dec func(interf
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Authz_DecideMany_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DecideManyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AuthzServer).DecideMany(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Authz_DecideMany_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AuthzServer).DecideMany(ctx, req.(*DecideManyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Authz_ReadableRules_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ReadableRulesRequest)
 	if err := dec(in); err != nil {
@@ -265,6 +305,10 @@ var Authz_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Decide",
 			Handler:    _Authz_Decide_Handler,
+		},
+		{
+			MethodName: "DecideMany",
+			Handler:    _Authz_DecideMany_Handler,
 		},
 		{
 			MethodName: "ReadableRules",
