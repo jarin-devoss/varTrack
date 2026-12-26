@@ -119,6 +119,21 @@ message Bundle {
   // Limits on how many syncs write at once to a group of datasources, across all workers. A datasource
   // that no limit names has none. Only the orchestrator's worker reads it.
   repeated SyncLimit sync_limits = 19 [(google.api.field_behavior) = OPTIONAL];
+
+  // How the orchestrator's API (the web UI's reads and the gRPC the gateway calls) runs. Every value here is a
+  // default: the environment (VARTRACK_API_*) overrides it. Only the orchestrator's API reads it.
+  optional ApiConfig api = 20 [(google.api.field_behavior) = OPTIONAL];
+}
+
+message ApiConfig {
+  // Processes that serve the API's HTTP, 1 to 64. Default 1. More than one lets the web UI's reads use more
+  // than one core; the gRPC server and the background loops run in the first.
+  optional uint32 processes = 1 [(buf.validate.field).uint32 = {gte: 1, lte: 64}];
+
+  // Requests one process answers at once. A request that arrives while this many are in flight is
+  // refused at once with 503 and "Retry-After: 1", so a burst is shed and not queued until it times out.
+  // 1 to 10000. Default 64. Health checks and metrics are never refused.
+  optional uint32 max_in_flight = 2 [(buf.validate.field).uint32 = {gte: 1, lte: 10000}];
 }
 
 message SyncLimit {
