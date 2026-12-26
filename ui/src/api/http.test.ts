@@ -51,3 +51,50 @@ describe('other statuses', () => {
     expect(error.message).toBe('permission denied: wes may not push to main');
   });
 });
+
+describe('a read the server refused for want of room', () => {
+  const busy = () => new Response(JSON.stringify({ detail: 'this process is answering as many requests as it may' }), {
+    status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '1' } });
+
+  afterEach(() => vi.useRealTimers());
+
+  it('is asked once more after the wait the server named', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn().mockResolvedValueOnce(busy()).mockResolvedValueOnce(new Response('{"ok":true}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const result = requestJson<{ ok: boolean }>('/x');
+    await vi.advanceTimersByTimeAsync(999);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2);
+    expect((await result).body.ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails as it did when the second ask is refused too', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn().mockImplementation(async () => busy());
+    vi.stubGlobal('fetch', fetchMock);
+    const result = requestJson('/x').catch(e => e);
+    await vi.advanceTimersByTimeAsync(1500);
+    const error = await result;
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error.status).toBe(503);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('is never asked twice when it is a write', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => busy());
+    vi.stubGlobal('fetch', fetchMock);
+    const error = await requestJson('/x', { method: 'POST', body: {} }).catch(e => e);
+    expect(error.status).toBe(503);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not asked again when the 503 names no wait (a service that is down)', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => new Response(JSON.stringify({ detail: 'permissions are unavailable' }), { status: 503 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const error = await requestJson('/x').catch(e => e);
+    expect(error.status).toBe(503);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

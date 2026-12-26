@@ -3,6 +3,8 @@ export class ApiError extends Error {
     message: string,
     readonly status: number,
     readonly endpoint: string,
+    /** How long the server asked to wait before asking again (Retry-After), in milliseconds. */
+    readonly retryAfterMs?: number,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -50,7 +52,33 @@ export interface JsonResponse<T> {
   body: T;
 }
 
+/** The longest a refused read waits before it asks once more. */
+const MAX_RETRY_WAIT_MS = 5000;
+
+/**
+ * One request; a read the server refused with 503 and a Retry-After (the orchestrator answering as many requests as it may)
+ * is asked once more after that wait, and then fails as it does today. A write is never asked twice.
+ */
 export async function requestJson<T>(url: string, opts: RequestOptions = {}): Promise<JsonResponse<T>> {
+  try {
+    return await requestOnce<T>(url, opts);
+  } catch (err) {
+    const wait = err instanceof ApiError ? err.retryAfterMs : undefined;
+    if (err instanceof ApiError && err.status === 503 && wait !== undefined && (opts.method ?? 'GET') === 'GET') {
+      await new Promise(resolve => setTimeout(resolve, Math.min(wait, MAX_RETRY_WAIT_MS)));
+      return requestOnce<T>(url, opts);
+    }
+    throw err;
+  }
+}
+
+/** Seconds in a Retry-After header as milliseconds; undefined when it has none or says a date. */
+function retryAfter(res: Response): number | undefined {
+  const seconds = Number(res.headers.get('Retry-After'));
+  return res.headers.get('Retry-After') && Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : undefined;
+}
+
+async function requestOnce<T>(url: string, opts: RequestOptions): Promise<JsonResponse<T>> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 15000);
   const headers: Record<string, string> = { Accept: 'application/json' };
@@ -99,9 +127,9 @@ export async function requestJson<T>(url: string, opts: RequestOptions = {}): Pr
   const detail = errorMessage(body);
   if (!detail && res.status >= 500) {
     // A proxy in front of a stopped service answers 5xx with no body.
-    throw new ApiError(`no usable response from ${url} (HTTP ${res.status}) — is the service running?`, res.status, url);
+    throw new ApiError(`no usable response from ${url} (HTTP ${res.status}) — is the service running?`, res.status, url, retryAfter(res));
   }
-  throw new ApiError(detail || `HTTP ${res.status}`, res.status, url);
+  throw new ApiError(detail || `HTTP ${res.status}`, res.status, url, retryAfter(res));
 }
 
 function errorMessage(body: unknown): string {
