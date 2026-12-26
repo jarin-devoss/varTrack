@@ -194,6 +194,9 @@ services:
       ORCHESTRATOR_HTTP_ADDR: "0.0.0.0:8000"
       # The web UI re-reads a sink after 2 s here (10 s by default), so a page shows a change within seconds.
       UI_COMPARE_TTL_SECONDS: "2"
+      # The permission engine's answers are kept 15 s per session by default; the failure specs stop the gateway and
+      # expect the very next page to say so, so none are kept here.
+      UI_PERMISSION_CACHE_SECONDS: "0"
       ADMIN_HOST: "0.0.0.0"
       ADMIN_PORT: "9093"
       # The web UI asks the gateway's permission engine what a signed-in user may see and do.
