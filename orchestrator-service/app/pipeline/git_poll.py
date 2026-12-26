@@ -162,13 +162,17 @@ def heads_to_ask(rules: list[dict]) -> list[Head]:
     wanted: dict[Key, list[tuple[str, str]]] = {}
     rule_of: dict[Key, dict] = {}
     skipped: set[str] = set()
+    # What the ledger holds, read once per tenant for the whole pass; and what a rule's repository checks said.
+    held: dict[str, dict[str, dict[str, dict]]] = {}
+    covered: dict[tuple[str, str, str, str], bool] = {}
     for rule in rules:
         if rule.get("suspend"):
             continue
         tenant = rule.get("tenant_id") or "default"
         platform, datasource = str(rule.get("platform") or ""), rule_name(rule)
-        for env in ledger.list_envs(tenant, datasource):
-            target = ledger.get_target(tenant, datasource, env) or {}
+        if tenant not in held:
+            held[tenant] = ledger.targets_by_datasource(tenant)
+        for env, target in sorted(held[tenant].get(datasource, {}).items()):
             if target.get("platform") not in (None, "", platform):
                 continue
             files = [(ledger.entry_repo(n, e) or ledger.repo_name(str(target.get("repoUrl") or "")),
@@ -178,7 +182,11 @@ def heads_to_ask(rules: list[dict]) -> list[Head]:
                 files = [(ledger.repo_name(str(target.get("repoUrl") or "")), str(rule.get("file_name") or ""))]
             for name, file_path in files:
                 url = _repo_url(rule, target, name)
-                if not url or name == "local" or not _covers(rule, name, tenant, skipped):
+                if not url or name == "local":
+                    continue
+                if (ask := (tenant, platform, datasource, name)) not in covered:
+                    covered[ask] = _covers(rule, name, tenant, skipped)
+                if not covered[ask]:
                     continue
                 for branch in branches_feeding(rule, env, target):
                     key = (tenant, platform, datasource, url, branch)

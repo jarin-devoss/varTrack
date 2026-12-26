@@ -86,6 +86,10 @@ class FakeRedis:
         self._check()
         return self.values.get(key)
 
+    def mget(self, keys: list[str]) -> list[str | None]:
+        self._check()
+        return [self.values.get(key) for key in keys]
+
     def delete(self, key: str) -> int:
         self._check()
         return 1 if self.values.pop(key, None) is not None else 0
