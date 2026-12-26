@@ -12,6 +12,7 @@ turns a Git permission into a decision.
 
   identify        who a token belongs to on its platform, and whether they are an admin
   decide          one question: may this caller take this action on this rule?
+  decide_many     several questions about one rule, in one call
   readable_rules  many rules at once: the ones the caller may read, and what they may do
   forget          drop what the engine remembers of a caller's tokens
 
@@ -199,10 +200,19 @@ class Client:
         )
         if rule is not None:
             request.rule.CopyFrom(rule_facts(rule, envs))
-        got = self._call("Decide", request)
-        return Decision(allowed=got.allowed, reason=got.reason, denied_by=got.denied_by, login=got.login,
-                        platform=got.platform, admin=got.admin, permission=got.permission or "none",
-                        branch=got.branch, tenant=got.tenant)
+        return _decision(self._call("Decide", request))
+
+    def decide_many(self, identities: Sequence[Identity], rule: dict, questions: Sequence[dict], *, envs: Iterable[str] = (),
+                    tenant: str = "", via: str = "ui") -> list[Decision]:
+        """One decision per question, in order, for one caller and one rule, in one call: what decide would answer for each.
+        A question is {"action": ..., "env": ..., "source_repo": ..., "file_path": ...}, the last three optional."""
+        from vartrack.v1.services import authz_pb2  # type: ignore
+        request = authz_pb2.DecideManyRequest(
+            identities=_identities(identities), rule=rule_facts(rule, envs), tenant_id=tenant, via=via,
+            questions=[authz_pb2.Question(action=q["action"], env=q.get("env", ""), source_repo=q.get("source_repo", ""),
+                                          file_path=q.get("file_path", "")) for q in questions],
+        )
+        return [_decision(d) for d in self._call("DecideMany", request).decisions]
 
     def readable_rules(self, identities: Sequence[Identity], rules: Sequence[dict],
                        envs: Optional[Sequence[Iterable[str]]] = None,
@@ -222,6 +232,12 @@ class Client:
     def forget(self, identities: Sequence[Identity]) -> None:
         from vartrack.v1.services import authz_pb2  # type: ignore
         self._call("Forget", authz_pb2.ForgetRequest(identities=_identities(identities)))
+
+
+def _decision(got: Any) -> Decision:
+    return Decision(allowed=got.allowed, reason=got.reason, denied_by=got.denied_by, login=got.login,
+                    platform=got.platform, admin=got.admin, permission=got.permission or "none",
+                    branch=got.branch, tenant=got.tenant)
 
 
 def _translate(exc) -> AuthzError:

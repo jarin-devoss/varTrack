@@ -340,11 +340,12 @@ def _say_what_feeds(viewer: access.Viewer, rule: dict, tenant: str, targets: lis
     The ledger keeps every environment a rule ever wrote. After the rule changes (branch_as_env turned off, a
     branch_map entry removed) some are fed by nothing any more; the UI shows them, with their keys and history, but
     cannot offer to sync them. The answer is the permission engine's own, so what the UI shows is what a sync would do."""
+    try:
+        decisions = viewer.decide_many(rule, "dry_run", [target.get("env", "") for target in targets], tenant)
+    except HTTPException:
+        return              # permissions are unavailable: the rule view still shows, without the marks
     for target in targets:
-        try:
-            decision = viewer.decide(rule, "dry_run", target.get("env", ""), tenant)
-        except HTTPException:
-            return          # permissions are unavailable: the rule view still shows, without the marks
+        decision = decisions[target.get("env", "")]
         if decision.branch:
             target["fedBy"] = decision.branch
         elif decision.denied_by == "rule":

@@ -60,9 +60,9 @@ import pytest  # noqa: E402
 @pytest.fixture(autouse=True)
 def _nothing_held_between_tests():
     """What the API holds of the ledger (app/ui/snapshot.py) and of the rule views belongs to one test."""
-    from app.ui import snapshot, views
-    snapshot.forget()
-    views.forget_views()
+    from app.ui import access, snapshot, views
+    for held in (snapshot.forget, views.forget_views, access.forget_answers):
+        held()
     yield
-    snapshot.forget()
-    views.forget_views()
+    for held in (snapshot.forget, views.forget_views, access.forget_answers):
+        held()

@@ -146,6 +146,15 @@ class FakeEngine:
             allowed=ok, reason="" if ok else (reason or "permission denied: nothing was granted"),
             branch=self.branches.get((self.key(rule), env), "main"), admin=admin)
 
+    def decide_many(self, identities, rule, questions, *, envs=(), tenant="", via="ui"):
+        """What decide answers for each question, asked in one call (it is one entry of the calls)."""
+        calls = len(self.calls)
+        decisions = [self.decide(identities, q["action"], rule=rule, env=q.get("env", ""), source_repo=q.get("source_repo", ""),
+                                 tenant=tenant) for q in questions]
+        del self.calls[calls:]
+        self.calls.append(("decide_many", [q.get("env", "") for q in questions]))
+        return decisions
+
     def forget(self, identities):
         self.forgotten.append(list(identities))
 
@@ -734,6 +743,7 @@ class TestApi:
         engine.grant("tok-alice", MONGO, "write", can_sync=True)
         engine.refused[(engine.key(MONGO), "production", "sync")] = (
             "permission denied: alice on gitea may not push to main of acme/configs (the branch that feeds production)")
+        access.forget_answers()          # the first answer is kept for the session for a few seconds
         resp = client.post("/v1/ui/rules/gitea/mongo/sync", json={"envs": [], "dryRun": False})
         assert resp.status_code == 403 and "may not push to main" in resp.json()["detail"]
         assert queued == []
@@ -1058,7 +1068,7 @@ class TestWhatFeedsAnEnvironment:
         from app.api.routers.ui import _say_what_feeds
 
         class Down:
-            def decide(self, *a, **k):
+            def decide_many(self, *a, **k):
                 raise HTTPException(status_code=503, detail="permissions are unavailable")
 
         targets = [{"env": "staging"}]
