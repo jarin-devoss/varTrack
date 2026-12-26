@@ -82,8 +82,8 @@ func TestCLICallerAndTenantBecomeClaimsAndTheRawHeadersAreDropped(t *testing.T) 
 	}
 }
 
-func TestWebhookCallsAreSignedByTheGatewayForTheirPlatformAndDatasource(t *testing.T) {
-	got, err := invoke(t, context.Background(), &pb.ProcessWebhookRequest{Platform: "github", Rule: "redis"})
+func TestCallsAreSignedByTheGatewayForTheirPlatformAndDatasource(t *testing.T) {
+	got, err := invoke(t, context.Background(), &pb.SyncFileRequest{Platform: "github", Rule: "redis"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestWebhookCallsAreSignedByTheGatewayForTheirPlatformAndDatasource(t *testi
 		t.Fatalf("claims = %v", c)
 	}
 	if _, ok := c["tenant"]; ok {
-		t.Fatalf("a webhook grant must not invent a tenant: %v", c)
+		t.Fatalf("a grant must not invent a tenant: %v", c)
 	}
 }
 

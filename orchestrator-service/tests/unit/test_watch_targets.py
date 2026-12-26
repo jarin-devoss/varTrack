@@ -85,7 +85,7 @@ def test_a_tenant_whose_schema_repo_cannot_be_refreshed_still_answers_with_its_l
 def test_the_rpc_answers_with_platform_datasource_and_tenant(manager):
     manager({"acme": [_rule("gitea-team", "mongo-primary", self_heal=True)]})
 
-    resp = OrchestratorServicer({}).ListWatchTargets(MagicMock(), MagicMock())
+    resp = OrchestratorServicer().ListWatchTargets(MagicMock(), MagicMock())
 
     assert [(t.platform, t.rule, t.tenant_id) for t in resp.targets] == [("gitea-team", "mongo-primary", "acme")]
 
@@ -93,4 +93,4 @@ def test_the_rpc_answers_with_platform_datasource_and_tenant(manager):
 def test_the_rpc_answers_an_empty_list_when_nothing_self_heals(manager):
     manager({"default": [_rule("github", "mongo")]})
 
-    assert list(OrchestratorServicer({}).ListWatchTargets(MagicMock(), MagicMock()).targets) == []
+    assert list(OrchestratorServicer().ListWatchTargets(MagicMock(), MagicMock()).targets) == []

@@ -51,12 +51,12 @@ func TestE2E_ReplayAttack_DuplicateDeliveryID_Rejected(t *testing.T) {
 			"X-GitHub-Delivery": "replay-test-uuid-12345",
 		}
 
-		resp1, body1 := doRequest(t, "POST", base+"/webhooks/mongo", headers, []byte(payload))
+		resp1, body1 := doRequest(t, "POST", base+"/webhooks/platform/github", headers, []byte(payload))
 		if resp1.StatusCode != http.StatusAccepted {
 			t.Fatalf("first delivery: expected 202, got %d: %s", resp1.StatusCode, body1)
 		}
 
-		resp2, body2 := doRequest(t, "POST", base+"/webhooks/mongo", headers, []byte(payload))
+		resp2, body2 := doRequest(t, "POST", base+"/webhooks/platform/github", headers, []byte(payload))
 		if resp2.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("replay: expected 401, got %d: %s", resp2.StatusCode, body2)
 		}
@@ -68,7 +68,7 @@ func TestE2E_DifferentDeliveryIDs_BothAccepted(t *testing.T) {
 	withGateway(t, func(base string, _ *fakeOrchestratorServer) {
 		payload := `{"ref":"refs/heads/main","repository":{"full_name":"my-org/my-repo"}}`
 		for i, id := range []string{"unique-id-aaa", "unique-id-bbb"} {
-			resp, body := doRequest(t, "POST", base+"/webhooks/mongo", map[string]string{
+			resp, body := doRequest(t, "POST", base+"/webhooks/platform/github", map[string]string{
 				"Content-Type":      "application/json",
 				"X-GitHub-Event":    "push",
 				"X-GitHub-Delivery": id,
@@ -90,7 +90,7 @@ func TestE2E_WebhookBodyTooLarge_Rejected(t *testing.T) {
 		padding := make([]byte, (10<<20)+1)
 		body := append(prefix, padding...)
 
-		resp, _ := doRequest(t, "POST", base+"/webhooks/mongo", map[string]string{
+		resp, _ := doRequest(t, "POST", base+"/webhooks/platform/github", map[string]string{
 			"Content-Type":   "application/json",
 			"X-GitHub-Event": "push",
 		}, body)
@@ -201,7 +201,7 @@ func TestE2E_WebhookPayloadValidation(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			withGateway(t, func(base string, _ *fakeOrchestratorServer) {
-				resp, body := doRequest(t, "POST", base+"/webhooks/mongo", map[string]string{
+				resp, body := doRequest(t, "POST", base+"/webhooks/platform/github", map[string]string{
 					"Content-Type":      "application/json",
 					"X-GitHub-Event":    tc.event,
 					"X-GitHub-Delivery": "validation-test-" + tc.name,
@@ -283,9 +283,9 @@ func TestE2E_WebhookMethodEnforcement(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.method, func(t *testing.T) {
 			withGateway(t, func(base string, _ *fakeOrchestratorServer) {
-				resp, _ := doRequest(t, tc.method, base+"/webhooks/mongo", nil, nil)
+				resp, _ := doRequest(t, tc.method, base+"/webhooks/platform/github", nil, nil)
 				if resp.StatusCode != http.StatusMethodNotAllowed {
-					t.Errorf("%s /webhooks/mongo: status = %d, want 405", tc.method, resp.StatusCode)
+					t.Errorf("%s /webhooks/platform/github: status = %d, want 405", tc.method, resp.StatusCode)
 				}
 			})
 		})
@@ -361,7 +361,7 @@ func TestE2E_ConcurrentWebhooks_AllSucceed(t *testing.T) {
 			go func(i int) {
 				defer wg.Done()
 				payload := `{"ref":"refs/heads/main","repository":{"full_name":"my-org/my-repo"}}`
-				resp, _ := doRequest(t, "POST", base+"/webhooks/mongo", map[string]string{
+				resp, _ := doRequest(t, "POST", base+"/webhooks/platform/github", map[string]string{
 					"Content-Type":      "application/json",
 					"X-GitHub-Event":    "push",
 					"X-GitHub-Delivery": fmt.Sprintf("concurrent-uuid-%d", i),
@@ -384,7 +384,7 @@ func TestE2E_ConcurrentWebhooks_AllSucceed(t *testing.T) {
 func TestE2E_gRPC_ReceivedAt_Set(t *testing.T) {
 	withGateway(t, func(base string, grpc *fakeOrchestratorServer) {
 		payload := `{"ref":"refs/heads/main","repository":{"full_name":"my-org/my-repo"}}`
-		resp, _ := doRequest(t, "POST", base+"/webhooks/mongo", map[string]string{
+		resp, _ := doRequest(t, "POST", base+"/webhooks/platform/github", map[string]string{
 			"Content-Type":      "application/json",
 			"X-GitHub-Event":    "push",
 			"X-GitHub-Delivery": "received-at-test-uuid",
@@ -393,10 +393,10 @@ func TestE2E_gRPC_ReceivedAt_Set(t *testing.T) {
 		if resp.StatusCode != http.StatusAccepted {
 			t.Fatalf("expected 202, got %d", resp.StatusCode)
 		}
-		if len(grpc.webhookCalls) == 0 {
+		if len(grpc.pushCalls) == 0 {
 			t.Fatal("expected at least 1 gRPC call")
 		}
-		call := grpc.webhookCalls[len(grpc.webhookCalls)-1]
+		call := grpc.pushCalls[len(grpc.pushCalls)-1]
 		if call.ReceivedAt == nil {
 			t.Error("ReceivedAt must be set in the gRPC request")
 		}
@@ -406,7 +406,7 @@ func TestE2E_gRPC_ReceivedAt_Set(t *testing.T) {
 func TestE2E_gRPC_Headers_Forwarded(t *testing.T) {
 	withGateway(t, func(base string, grpc *fakeOrchestratorServer) {
 		payload := `{"ref":"refs/heads/main","repository":{"full_name":"my-org/my-repo"}}`
-		resp, _ := doRequest(t, "POST", base+"/webhooks/mongo", map[string]string{
+		resp, _ := doRequest(t, "POST", base+"/webhooks/platform/github", map[string]string{
 			"Content-Type":      "application/json",
 			"X-GitHub-Event":    "push",
 			"X-GitHub-Delivery": "headers-forward-uuid",
@@ -415,7 +415,7 @@ func TestE2E_gRPC_Headers_Forwarded(t *testing.T) {
 		if resp.StatusCode != http.StatusAccepted {
 			t.Fatalf("expected 202, got %d", resp.StatusCode)
 		}
-		call := grpc.webhookCalls[len(grpc.webhookCalls)-1]
+		call := grpc.pushCalls[len(grpc.pushCalls)-1]
 		if len(call.Headers) == 0 {
 			t.Error("request headers must be forwarded in the gRPC request")
 		}

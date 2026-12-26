@@ -60,7 +60,7 @@ type GatewayMetrics struct {
 
 	// ── Orchestrator (gRPC upstream) ─────────────────────────────────────────
 
-	// orchestratorRequestsTotal counts outbound ProcessWebhook calls.
+	// orchestratorRequestsTotal counts outbound ProcessPush calls.
 	// Labels: rpc_method, status
 	orchestratorRequestsTotal *prometheus.CounterVec
 

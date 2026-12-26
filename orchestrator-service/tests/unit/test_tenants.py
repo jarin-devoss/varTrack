@@ -454,25 +454,25 @@ def _grpc_webhook(rule, repo):
         def set_details(self, details):
             self.details = details
 
-    request = MagicMock(platform="github", rule="mongo", raw_payload=_body(repo).decode(), headers={},
-                        received_at=None)
-    servicer = OrchestratorServicer({"github:mongo": rule})
+    request = MagicMock(platform="github", raw_payload=_body(repo).decode(), headers={}, received_at=None)
+    servicer = OrchestratorServicer(platform_rules=lambda platform: [rule])
     ctx = Context()
     with patch("app.tasks.etl.process_webhook_task") as task:
         task.apply_async.return_value = MagicMock(id="t-1")
-        servicer.ProcessWebhook(request, ctx)
+        servicer.ProcessPush(request, ctx)
     return ctx, task
 
 
 def test_the_grpc_push_goes_to_the_tenant_of_the_pushed_repository(declared):
-    _, task = _grpc_webhook({"platform": "github", "datasource": "mongo", "tenant_id": "search"}, "pay-org/api")
+    _, task = _grpc_webhook({"platform": "github", "datasource": "mongo", "tenant_id": "search", "repositories": ["*/*"]},
+                            "pay-org/api")
     assert task.apply_async.call_args.kwargs["kwargs"]["tenant_id"] == "payments"   # not the rule's own
 
 
-def test_the_grpc_push_from_a_repository_nobody_owns_is_refused(declared):
-    import grpc
-    ctx, task = _grpc_webhook({"platform": "github", "datasource": "mongo", "tenant_id": "search"}, "evil-org/x")
-    assert ctx.code == grpc.StatusCode.PERMISSION_DENIED and "no declared tenant owns" in ctx.details
+def test_the_grpc_push_from_a_repository_nobody_owns_queues_nothing(declared):
+    ctx, task = _grpc_webhook({"platform": "github", "datasource": "mongo", "tenant_id": "search", "repositories": ["*/*"]},
+                              "evil-org/x")
+    assert ctx.code is None      # answered, not refused: the sender has nothing to retry
     task.apply_async.assert_not_called()
 
 

@@ -20,7 +20,6 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	Orchestrator_ProcessWebhook_FullMethodName       = "/vartrack.v1.Orchestrator/ProcessWebhook"
 	Orchestrator_ProcessPush_FullMethodName          = "/vartrack.v1.Orchestrator/ProcessPush"
 	Orchestrator_ProcessSchemaWebhook_FullMethodName = "/vartrack.v1.Orchestrator/ProcessSchemaWebhook"
 	Orchestrator_GetWebhookTask_FullMethodName       = "/vartrack.v1.Orchestrator/GetWebhookTask"
@@ -34,8 +33,6 @@ const (
 // Orchestrator defines the core synchronization logic for varTrack.
 // It receives data from entry points (like the Go gateway) and manages the sync lifecycle.
 type OrchestratorClient interface {
-	// ProcessWebhook sends a raw webhook payload to the backend for processing.
-	ProcessWebhook(ctx context.Context, in *ProcessWebhookRequest, opts ...grpc.CallOption) (*ProcessWebhookResponse, error)
 	// ProcessPush sends a push event, as one platform delivered it, to the backend. The sender names no
 	// rule: the backend finds every rule of the platform that reads the pushed repository and queues one
 	// sync for each. A push no rule reads queues nothing and says so.
@@ -55,16 +52,6 @@ type orchestratorClient struct {
 
 func NewOrchestratorClient(cc grpc.ClientConnInterface) OrchestratorClient {
 	return &orchestratorClient{cc}
-}
-
-func (c *orchestratorClient) ProcessWebhook(ctx context.Context, in *ProcessWebhookRequest, opts ...grpc.CallOption) (*ProcessWebhookResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(ProcessWebhookResponse)
-	err := c.cc.Invoke(ctx, Orchestrator_ProcessWebhook_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 func (c *orchestratorClient) ProcessPush(ctx context.Context, in *ProcessPushRequest, opts ...grpc.CallOption) (*ProcessPushResponse, error) {
@@ -114,8 +101,6 @@ func (c *orchestratorClient) Ping(ctx context.Context, in *emptypb.Empty, opts .
 // Orchestrator defines the core synchronization logic for varTrack.
 // It receives data from entry points (like the Go gateway) and manages the sync lifecycle.
 type OrchestratorServer interface {
-	// ProcessWebhook sends a raw webhook payload to the backend for processing.
-	ProcessWebhook(context.Context, *ProcessWebhookRequest) (*ProcessWebhookResponse, error)
 	// ProcessPush sends a push event, as one platform delivered it, to the backend. The sender names no
 	// rule: the backend finds every rule of the platform that reads the pushed repository and queues one
 	// sync for each. A push no rule reads queues nothing and says so.
@@ -136,9 +121,6 @@ type OrchestratorServer interface {
 // pointer dereference when methods are called.
 type UnimplementedOrchestratorServer struct{}
 
-func (UnimplementedOrchestratorServer) ProcessWebhook(context.Context, *ProcessWebhookRequest) (*ProcessWebhookResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ProcessWebhook not implemented")
-}
 func (UnimplementedOrchestratorServer) ProcessPush(context.Context, *ProcessPushRequest) (*ProcessPushResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ProcessPush not implemented")
 }
@@ -169,24 +151,6 @@ func RegisterOrchestratorServer(s grpc.ServiceRegistrar, srv OrchestratorServer)
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&Orchestrator_ServiceDesc, srv)
-}
-
-func _Orchestrator_ProcessWebhook_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ProcessWebhookRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(OrchestratorServer).ProcessWebhook(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: Orchestrator_ProcessWebhook_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(OrchestratorServer).ProcessWebhook(ctx, req.(*ProcessWebhookRequest))
-	}
-	return interceptor(ctx, in, info, handler)
 }
 
 func _Orchestrator_ProcessPush_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -268,10 +232,6 @@ var Orchestrator_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "vartrack.v1.Orchestrator",
 	HandlerType: (*OrchestratorServer)(nil),
 	Methods: []grpc.MethodDesc{
-		{
-			MethodName: "ProcessWebhook",
-			Handler:    _Orchestrator_ProcessWebhook_Handler,
-		},
 		{
 			MethodName: "ProcessPush",
 			Handler:    _Orchestrator_ProcessPush_Handler,

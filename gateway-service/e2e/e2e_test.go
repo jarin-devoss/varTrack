@@ -37,13 +37,16 @@ import (
 type fakeOrchestratorServer struct {
 	pb.UnimplementedOrchestratorServer
 
-	webhookCalls       []*pb.ProcessWebhookRequest
+	pushCalls          []*pb.ProcessPushRequest
 	schemaWebhookCalls []*pb.ProcessSchemaWebhookRequest
 }
 
-func (f *fakeOrchestratorServer) ProcessWebhook(_ context.Context, req *pb.ProcessWebhookRequest) (*pb.ProcessWebhookResponse, error) {
-	f.webhookCalls = append(f.webhookCalls, req)
-	return &pb.ProcessWebhookResponse{TaskId: "task-123", Message: "accepted"}, nil
+func (f *fakeOrchestratorServer) ProcessPush(_ context.Context, req *pb.ProcessPushRequest) (*pb.ProcessPushResponse, error) {
+	f.pushCalls = append(f.pushCalls, req)
+	return &pb.ProcessPushResponse{
+		Queued:  []*pb.QueuedSync{{Rule: "mongo", TenantId: "default", TaskId: "task-123"}},
+		Message: "accepted",
+	}, nil
 }
 
 func (f *fakeOrchestratorServer) ProcessSchemaWebhook(_ context.Context, req *pb.ProcessSchemaWebhookRequest) (*pb.ProcessSchemaWebhookResponse, error) {
@@ -253,7 +256,7 @@ func TestE2E_WebhookPush_Success(t *testing.T) {
 	env := setupTestEnv(t)
 
 	payload := `{"ref":"refs/heads/main","repository":{"full_name":"my-org/my-repo"}}`
-	resp, body := doRequest(t, "POST", env.baseURL+"/webhooks/mongo", map[string]string{
+	resp, body := doRequest(t, "POST", env.baseURL+"/webhooks/platform/github", map[string]string{
 		"Content-Type":   "application/json",
 		"X-GitHub-Event": "push",
 	}, []byte(payload))
@@ -262,16 +265,13 @@ func TestE2E_WebhookPush_Success(t *testing.T) {
 		t.Fatalf("expected 202, got %d: %s", resp.StatusCode, string(body))
 	}
 
-	if len(env.grpcSrv.webhookCalls) != 1 {
-		t.Fatalf("expected 1 gRPC call, got %d", len(env.grpcSrv.webhookCalls))
+	if len(env.grpcSrv.pushCalls) != 1 {
+		t.Fatalf("expected 1 gRPC call, got %d", len(env.grpcSrv.pushCalls))
 	}
 
-	call := env.grpcSrv.webhookCalls[0]
+	call := env.grpcSrv.pushCalls[0]
 	if call.Platform != "github" {
 		t.Errorf("expected platform 'github', got %q", call.Platform)
-	}
-	if call.Rule != "mongo" {
-		t.Errorf("expected datasource 'mongo', got %q", call.Rule)
 	}
 	if call.RawPayload != payload {
 		t.Errorf("payload mismatch:\n  got:  %s\n  want: %s", call.RawPayload, payload)
@@ -282,7 +282,7 @@ func TestE2E_WebhookPR_Success(t *testing.T) {
 	env := setupTestEnv(t)
 
 	payload := `{"action":"opened","pull_request":{"title":"test"},"repository":{"full_name":"my-org/my-repo"}}`
-	resp, body := doRequest(t, "POST", env.baseURL+"/webhooks/mongo", map[string]string{
+	resp, body := doRequest(t, "POST", env.baseURL+"/webhooks/platform/github", map[string]string{
 		"Content-Type":   "application/json",
 		"X-GitHub-Event": "pull_request",
 	}, []byte(payload))
@@ -291,15 +291,15 @@ func TestE2E_WebhookPR_Success(t *testing.T) {
 		t.Fatalf("expected 202, got %d: %s", resp.StatusCode, string(body))
 	}
 
-	if len(env.grpcSrv.webhookCalls) != 1 {
-		t.Fatalf("expected 1 gRPC call, got %d", len(env.grpcSrv.webhookCalls))
+	if len(env.grpcSrv.pushCalls) != 1 {
+		t.Fatalf("expected 1 gRPC call, got %d", len(env.grpcSrv.pushCalls))
 	}
 }
 
 func TestE2E_WebhookIgnoredEvent(t *testing.T) {
 	env := setupTestEnv(t)
 
-	resp, _ := doRequest(t, "POST", env.baseURL+"/webhooks/mongo", map[string]string{
+	resp, _ := doRequest(t, "POST", env.baseURL+"/webhooks/platform/github", map[string]string{
 		"Content-Type":   "application/json",
 		"X-GitHub-Event": "ping",
 	}, []byte(`{"zen":"Keep it logically awesome."}`))
@@ -309,15 +309,15 @@ func TestE2E_WebhookIgnoredEvent(t *testing.T) {
 	}
 
 	// Ignored events should NOT reach the orchestrator.
-	if len(env.grpcSrv.webhookCalls) != 0 {
-		t.Errorf("expected 0 gRPC calls for ignored event, got %d", len(env.grpcSrv.webhookCalls))
+	if len(env.grpcSrv.pushCalls) != 0 {
+		t.Errorf("expected 0 gRPC calls for ignored event, got %d", len(env.grpcSrv.pushCalls))
 	}
 }
 
-func TestE2E_WebhookDatasourceNotFound(t *testing.T) {
+func TestE2E_WebhookPlatformNotFound(t *testing.T) {
 	env := setupTestEnv(t)
 
-	resp, body := doRequest(t, "POST", env.baseURL+"/webhooks/nonexistent", map[string]string{
+	resp, body := doRequest(t, "POST", env.baseURL+"/webhooks/platform/nonexistent", map[string]string{
 		"Content-Type":   "application/json",
 		"X-GitHub-Event": "push",
 	}, []byte(`{"ref":"refs/heads/main"}`))
@@ -330,15 +330,15 @@ func TestE2E_WebhookDatasourceNotFound(t *testing.T) {
 	if err := json.Unmarshal(body, &errResp); err != nil {
 		t.Fatalf("unmarshal error response: %v", err)
 	}
-	if errResp.Code != "GW_DATASOURCE_NOT_FOUND" {
-		t.Errorf("expected code GW_DATASOURCE_NOT_FOUND, got %q", errResp.Code)
+	if errResp.Code != "GW_PLATFORM_NOT_FOUND" {
+		t.Errorf("expected code GW_PLATFORM_NOT_FOUND, got %q", errResp.Code)
 	}
 }
 
 func TestE2E_WebhookInvalidContentType(t *testing.T) {
 	env := setupTestEnv(t)
 
-	resp, body := doRequest(t, "POST", env.baseURL+"/webhooks/mongo", map[string]string{
+	resp, body := doRequest(t, "POST", env.baseURL+"/webhooks/platform/github", map[string]string{
 		"Content-Type":   "text/plain",
 		"X-GitHub-Event": "push",
 	}, []byte(`hello`))
@@ -359,7 +359,7 @@ func TestE2E_WebhookInvalidContentType(t *testing.T) {
 func TestE2E_WebhookMissingEventHeader(t *testing.T) {
 	env := setupTestEnv(t)
 
-	resp, body := doRequest(t, "POST", env.baseURL+"/webhooks/mongo", map[string]string{
+	resp, body := doRequest(t, "POST", env.baseURL+"/webhooks/platform/github", map[string]string{
 		"Content-Type": "application/json",
 		// No X-GitHub-Event header.
 	}, []byte(`{"ref":"refs/heads/main"}`))
@@ -380,7 +380,7 @@ func TestE2E_WebhookMissingEventHeader(t *testing.T) {
 func TestE2E_WebhookInvalidJSON(t *testing.T) {
 	env := setupTestEnv(t)
 
-	resp, body := doRequest(t, "POST", env.baseURL+"/webhooks/mongo", map[string]string{
+	resp, body := doRequest(t, "POST", env.baseURL+"/webhooks/platform/github", map[string]string{
 		"Content-Type":   "application/json",
 		"X-GitHub-Event": "push",
 	}, []byte(`{broken json`))
@@ -474,7 +474,7 @@ func TestE2E_RequestIDHeader(t *testing.T) {
 func TestE2E_MethodNotAllowed(t *testing.T) {
 	env := setupTestEnv(t)
 
-	resp, _ := doRequest(t, "GET", env.baseURL+"/webhooks/mongo", map[string]string{
+	resp, _ := doRequest(t, "GET", env.baseURL+"/webhooks/platform/github", map[string]string{
 		"Content-Type": "application/json",
 	}, nil)
 

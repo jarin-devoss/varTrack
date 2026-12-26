@@ -109,6 +109,14 @@ def test_a_rule_whose_tenants_own_nothing_of_the_push_is_skipped():
     assert [q.rule for q in response.queued] == ["mongo"]
 
 
+def test_a_push_a_rule_reads_but_no_tenant_owns_says_who_it_lacks():
+    with patch("app.tenants.tenant_of_push", return_value=None):
+        response, ctx, task, _ = _push([_rule("mongo", ["acme/*"])])
+    task.apply_async.assert_not_called()
+    assert "no declared tenant owns acme/configs" in response.message
+    ctx.set_code.assert_not_called()
+
+
 def test_a_rule_listed_twice_is_queued_once():
     rule = _rule("mongo", ["acme/*"])
     response, _, task, _ = _push([rule, dict(rule)])

@@ -54,35 +54,8 @@ def rule_from_bundle(platform: str, datasource: str, tenant_id: str) -> dict | N
         logger.exception("rule lookup failed tenant=%s platform=%s datasource=%s", tenant_id, platform, datasource)
         return None
 
-def rule_from_any_tenant(platform: str, datasource: str) -> dict | None:
-    """
-    The rule for (platform, datasource) from whichever registered tenant has it
-    (and may layer it), else config.cue's rule for them as its owner's
-    (rule_layers).
 
-    Used by the gRPC server, whose webhook requests carry no tenant. Nothing is
-    cloned after a restart until something asks for it, so on a miss the
-    registered tenants' schema repos are cloned and searched again — otherwise
-    the first pushes after a restart are rejected as "no rule configured".
-    """
-    from app.schema_registry.manager import get_schema_manager
-    mgr = get_schema_manager()
-    rule = _loaded_rule(mgr, platform, datasource)
-    if rule is None:
-        for tid in mgr.list_tenant_ids():
-            if not _reload_due(tid):
-                continue
-            try:
-                mgr.get_or_clone(tid)
-            except Exception:
-                pass
-        rule = _loaded_rule(mgr, platform, datasource)
-    if rule is None:
-        rule = _unclaimed_rule(mgr, platform, datasource)
-    return rule
-
-
-# Webhooks for a datasource no rule names (or a tenant whose clone keeps
+# Pushes for a platform no rule uses (or a tenant whose clone keeps
 # failing) would otherwise reach git on every request.
 _RELOAD_EVERY_SECONDS = 30.0
 _reloaded_at: dict[str, float] = {}
@@ -96,20 +69,6 @@ def _reload_due(tenant_id: str) -> bool:
             return False
         _reloaded_at[tenant_id] = now
         return True
-
-
-def _loaded_rule(mgr, platform: str, datasource: str) -> dict | None:
-    # Entries are keyed "tenant_id:slug"; scan every tenant already loaded,
-    # skipping a bundle.json rule its tenant may not layer (rule_layers).
-    from app.pipeline.rule_layers import rule_for, rule_name
-
-    with mgr._lock:
-        found = [(rule, rule.get("tenant_id") or entry.tenant_id)
-                 for entry in mgr._entries.values() for rule in entry.rules
-                 if rule.get("platform") == platform and rule_name(rule) == datasource]
-    claimed = _claimed(mgr)
-    return next((r for r in (rule_for(platform, datasource, rule, tid, claimed) for rule, tid in found)
-                 if r is not None), None)
 
 
 def rules_on_platform(platform: str) -> list[dict]:

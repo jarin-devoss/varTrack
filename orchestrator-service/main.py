@@ -51,19 +51,6 @@ logger = logging.getLogger(__name__)
 app = create_app()
 
 
-def _grpc_rule_resolver(platform: str, datasource: str):
-    """Lazy rule resolver for the gRPC server.
-
-    Searches all registered tenants for a matching rule.  The gRPC path does not
-    carry a tenant header, so we scan every tenant and return the first match.
-    """
-    try:
-        from app.pipeline.schema_utils import rule_from_any_tenant
-        return rule_from_any_tenant(platform, datasource)
-    except Exception:
-        return None
-
-
 def _start_grpc_server() -> None:
     """Launch the gRPC server in a daemon thread.
 
@@ -77,7 +64,7 @@ def _start_grpc_server() -> None:
         grpc_port = int(os.environ.get("GRPC_PORT", "50051"))
         thread = threading.Thread(
             target=run_server,
-            kwargs={"port": grpc_port, "rule_registry": _grpc_rule_resolver},
+            kwargs={"port": grpc_port},
             daemon=True,           # Killed automatically when master exits
             name="grpc-server",
         )

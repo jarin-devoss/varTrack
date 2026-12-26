@@ -14,14 +14,6 @@ import "google/rpc/status.proto";
 // Orchestrator defines the core synchronization logic for varTrack.
 // It receives data from entry points (like the Go gateway) and manages the sync lifecycle.
 service Orchestrator {
-  // ProcessWebhook sends a raw webhook payload to the backend for processing.
-  rpc ProcessWebhook(ProcessWebhookRequest) returns (ProcessWebhookResponse) {
-    option (google.api.http) = {
-      post: "/v1/webhooks/{rule}"
-      body: "*"
-    };
-  }
-
   // ProcessPush sends a push event, as one platform delivered it, to the backend. The sender names no
   // rule: the backend finds every rule of the platform that reads the pushed repository and queues one
   // sync for each. A push no rule reads queues nothing and says so.
@@ -55,57 +47,6 @@ service Orchestrator {
     };
   }
 
-}
-
-// ────────────────────────────────────────────
-// Datasource webhooks
-// ────────────────────────────────────────────
-
-message ProcessWebhookRequest {
-  // The git platform name (e.g., "github")
-  string platform = 1 [
-    (buf.validate.field).string.min_len = 1,
-    (google.api.field_behavior) = REQUIRED
-  ];
-
-  // The rule's name: its datasource ("mongo") unless the rule has a name of its own ("mongo-kv")
-  string rule = 2 [
-    (buf.validate.field).string.min_len = 1,
-    (google.api.field_behavior) = REQUIRED
-  ];
-
-  // The unparsed body of the webhook used for signature verification
-  string raw_payload = 3 [
-    (buf.validate.field).string.min_len = 1,
-    (google.api.field_behavior) = REQUIRED
-  ];
-
-  // HTTP headers containing metadata such as event types and signatures
-  map<string, string> headers = 4 [
-    (google.api.field_behavior) = OPTIONAL
-  ];
-
-  // When the gateway received this webhook (set by the gateway, not the caller).
-  google.protobuf.Timestamp received_at = 5 [
-    (google.api.field_behavior) = OUTPUT_ONLY
-  ];
-}
-
-message ProcessWebhookResponse {
-  // The ID of the task created in the backend (e.g., Celery task ID)
-  string task_id = 1 [
-    (google.api.field_behavior) = OUTPUT_ONLY
-  ];
-
-  // A descriptive message about the operation status
-  string message = 2 [
-    (google.api.field_behavior) = OUTPUT_ONLY
-  ];
-
-  // gRPC-level error detail (populated on partial failures or warnings).
-  google.rpc.Status status = 3 [
-    (google.api.field_behavior) = OUTPUT_ONLY
-  ];
 }
 
 // ────────────────────────────────────────────

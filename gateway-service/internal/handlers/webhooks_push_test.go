@@ -137,3 +137,54 @@ func TestPlatformsWhoseRulesNameDifferentSecretManagersAreRefused(t *testing.T) 
 		t.Fatalf("status = %d, orchestrator calls = %d: want a refusal, not a guess", status, len(orch.got))
 	}
 }
+
+func TestAGiteaPushIsReadAsGiteaEvenWhenItAlsoCarriesGitHubsHeader(t *testing.T) {
+	orch := &pusher{queued: []*pb.QueuedSync{{Rule: "mongo", TaskId: "t-1"}}}
+	bundle := bundleWith(rule("gitea-internal", "mongo"))
+
+	// Gitea sends GitHub's header for compatibility; the URL names the platform, so there is nothing to choose.
+	status, body := postPush(t, bundle, orch, false, "gitea-internal",
+		map[string]string{"X-Gitea-Event": "push", "X-GitHub-Event": "push"})
+
+	if status != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202 (%v)", status, body)
+	}
+	if len(orch.got) != 1 || orch.got[0].GetPlatform() != "gitea-internal" {
+		t.Fatalf("forwarded %v, want one push for gitea-internal", orch.got)
+	}
+}
+
+func TestAPushWithoutThePlatformsEventHeaderIsRefusedAndNamesIt(t *testing.T) {
+	orch := &pusher{}
+	status, body := postPush(t, bundleWith(rule("github", "mongo")), orch, false, "github",
+		map[string]string{"X-Gitea-Event": "push"})
+
+	if status != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 (%v)", status, body)
+	}
+	if detail, _ := json.Marshal(body); !strings.Contains(string(detail), "X-GitHub-Event") {
+		t.Errorf("response %s should name the header the platform sends", detail)
+	}
+	if len(orch.got) != 0 {
+		t.Error("a push from no known sender reached the orchestrator")
+	}
+}
+
+func TestAPushThatIsNotAPushOrPullRequestEventIsIgnored(t *testing.T) {
+	orch := &pusher{}
+	status, body := postPush(t, bundleWith(rule("github", "mongo")), orch, false, "github",
+		map[string]string{"X-GitHub-Event": "ping"})
+
+	if status != http.StatusOK || body["message"] != "event ignored" || len(orch.got) != 0 {
+		t.Fatalf("status = %d, body %v, orchestrator calls %d: want 200 and the event ignored", status, body, len(orch.got))
+	}
+}
+
+func TestAPlatformWithNoSecretTakesAnUnsignedDeliveryInProduction(t *testing.T) {
+	orch := &pusher{queued: []*pb.QueuedSync{{Rule: "mongo", TaskId: "t-1"}}}
+	status, _ := postPush(t, twoGitHubs("public-secret", ""), orch, true, "github-enterprise",
+		map[string]string{"X-GitHub-Event": "push", "X-GitHub-Delivery": "d-unsigned"})
+	if status != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202: a platform with no secret signs nothing", status)
+	}
+}
