@@ -105,6 +105,19 @@ export function TaskRow({ task: t, showTenant }: { task: Task; showTenant?: bool
   );
 }
 
+/** A wait in seconds, as a person reads it: "under 0.1 s", "2.4 s", "1 min 5 s". */
+export function formatWait(seconds: number): string {
+  if (seconds < 0.1) return 'under 0.1 s';
+  if (seconds < 60) return `${seconds.toFixed(1)} s`;
+  return `${Math.floor(seconds / 60)} min ${Math.round(seconds % 60)} s`;
+}
+
+const WAITS: [keyof NonNullable<Task['waited']>, string][] = [
+  ['queue', 'on the queue'],
+  ['lock', 'for the sync locks'],
+  ['slot', 'for a slot'],
+];
+
 export function TaskInline({ task: t }: { task: Task }) {
   const now = useNow(1000);
   return (
@@ -132,6 +145,16 @@ export function TaskInline({ task: t }: { task: Task }) {
           <dt>Duration</dt>
           <dd className="num">{t.createdAt ? formatDuration(t.createdAt, t.finishedAt, now) : '—'}</dd>
         </div>
+        {t.waited && (
+          <div>
+            <dt>Waited</dt>
+            <dd className="num" data-testid="task-waited">
+              {WAITS.filter(([key]) => t.waited?.[key] !== undefined)
+                .map(([key, what]) => `${formatWait(t.waited?.[key] ?? 0)} ${what}`)
+                .join(' · ')}
+            </dd>
+          </div>
+        )}
       </dl>
       {t.files.length > 0 && (
         <div className="table-wrap">

@@ -140,6 +140,20 @@ class OrchestratorMetrics:
             buckets=(0.1, 0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600),
             registry=self._registry,
         )
+        self._task_queue_wait_seconds = Histogram(
+            "vartrack_task_queue_wait_seconds",
+            "How long a sync task sat on the queue: from when it was queued to when a worker started it (a task that "
+            "came back from the queue for a slot is counted once, at its first start).",
+            buckets=(0.01, 0.05, 0.1, 0.5, 1, 2, 5, 10, 30, 60, 300),
+            registry=self._registry,
+        )
+        self._task_lock_wait_seconds = Histogram(
+            "vartrack_task_lock_wait_seconds",
+            "How long a sync task waited for the sync locks of the places it writes (a second sync of the same place "
+            "holds them), added up over its locks.",
+            buckets=(0.001, 0.01, 0.05, 0.1, 0.5, 1, 2, 5, 10, 30, 120, 300),
+            registry=self._registry,
+        )
         self._older_commit_skipped_total = Counter(
             "vartrack_older_commit_skipped_total",
             "Files a sync did not write because a newer commit of them was already written.",
@@ -393,6 +407,12 @@ class OrchestratorMetrics:
 
     def observe_sync_slot_wait(self, limit: str, seconds: float) -> None:
         self._sync_slot_wait_seconds.labels(limit).observe(seconds)
+
+    def observe_task_queue_wait(self, seconds: float) -> None:
+        self._task_queue_wait_seconds.observe(seconds)
+
+    def observe_task_lock_wait(self, seconds: float) -> None:
+        self._task_lock_wait_seconds.observe(seconds)
 
     def inc_older_commit_skipped(self, datasource: str) -> None:
         self._older_commit_skipped_total.labels(datasource).inc()
