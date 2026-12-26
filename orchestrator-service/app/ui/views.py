@@ -8,10 +8,13 @@ state read back from the sink compared with the desired state from Git.
 from __future__ import annotations
 
 import fnmatch
+import hashlib
+import json
 import logging
 import os
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Collection
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
@@ -607,10 +610,60 @@ def unsynced_target(rule: dict, tenant: str, env: str, branch: str) -> dict[str,
     }
 
 
+# A rule's built view is kept while nothing it was built from changed. The key is the rule, the tenant and the time of
+# the comparison of each environment; the entry holds the very records and tasks it was built from, and is used only for
+# the same ones (the snapshot hands out the same objects until a write), and for VIEW_SECONDS, since a task that has not
+# finished counts as stopped after a quarter of an hour.
+VIEW_SECONDS = 5.0
+VIEW_ENTRIES = 512
+_views: "OrderedDict[tuple, tuple[float, list, list, dict]]" = OrderedDict()
+_views_lock = threading.Lock()
+
+
+def forget_views() -> None:
+    with _views_lock:
+        _views.clear()
+
+
+def _kept_view(rule: dict, tenant: str, mine: list[dict], rule_tasks: list[dict]) -> tuple[tuple, dict | None]:
+    with _compare_lock:
+        read_at = tuple((rec.get("env"), (_compare_cache.get(_cache_key(rule, tenant, rec)) or (0.0,))[0]) for rec in mine)
+    key = (tenant, hashlib.sha1(json.dumps(rule, sort_keys=True, default=str).encode()).hexdigest(), read_at)
+    with _views_lock:
+        held = _views.get(key)
+        if held and time.monotonic() - held[0] < VIEW_SECONDS and len(held[1]) == len(mine) and len(held[2]) == len(rule_tasks) \
+                and all(a is b for a, b in zip(held[1], mine)) and all(a is b for a, b in zip(held[2], rule_tasks)):
+            _views.move_to_end(key)
+            return key, held[3]
+    return key, None
+
+
+def _keep_view(key: tuple, mine: list[dict], rule_tasks: list[dict], view: dict) -> None:
+    with _views_lock:
+        _views[key] = (time.monotonic(), mine, rule_tasks, view)
+        _views.move_to_end(key)
+        while len(_views) > VIEW_ENTRIES:
+            _views.popitem(last=False)
+
+
+def _copy_of(view: dict) -> dict:
+    """The view for one caller: the targets are theirs to mark (fedBy, notFed), the rest is shared."""
+    return {**view, "targets": [dict(target) for target in view["targets"]]}
+
+
 def rule_view(rule: dict, tenant: str, records: list[dict], tasks: list[dict]) -> dict[str, Any]:
     name = rule_name(rule)
     rule_tasks = [t for t in tasks if t.get("rule") == name]
     mine = [rec for rec in sorted(records, key=lambda r: r.get("env", "")) if rec.get("datasource") == _rule_identity(rule)]
+    key, kept = _kept_view(rule, tenant, mine, rule_tasks)
+    if kept is not None:
+        return _copy_of(kept)
+    view = _build_rule_view(rule, tenant, mine, rule_tasks)
+    _keep_view(key, mine, rule_tasks, view)
+    return _copy_of(view)
+
+
+def _build_rule_view(rule: dict, tenant: str, mine: list[dict], rule_tasks: list[dict]) -> dict[str, Any]:
     targets = []
     for rec in mine:
         # Every file it was synced from is one the rule no longer reads (its file_name changed since, with no push):
