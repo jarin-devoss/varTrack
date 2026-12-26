@@ -68,6 +68,8 @@ them different ports — the e2e stack uses `ADMIN_PORT=9093` and `PROM_PORT=909
 | `orch_task_duration_seconds` | histogram | `task_name`, `queue` | Task run time |
 | `orch_task_retries_total` | counter | `task_name` | Task retries |
 | `orch_task_queue_depth` | gauge | `queue` | Messages waiting per queue |
+| `vartrack_task_queue_wait_seconds` | histogram | — | How long a sync task sat on the queue: from being queued to a worker starting it (counted once, at its first start) |
+| `vartrack_task_lock_wait_seconds` | histogram | — | How long a sync task waited for the [sync locks](high-availability.md#orchestrator) of the places it writes |
 | `orch_etl_stage_duration_seconds` | histogram | `stage` | Each pipeline stage |
 | `orch_etl_files_total` | counter | `outcome` | Files processed |
 | `orch_etl_keys_total` | counter | — | Flat keys read |

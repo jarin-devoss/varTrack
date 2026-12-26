@@ -56,6 +56,22 @@ With a `202` and no task, or a task that synced nothing:
 
 ---
 
+## A sync is slow
+
+Open the task in the web UI: under *Duration* it says **Waited**, in three parts. Together with the duration they say where
+the time went:
+
+| Waited | Meaning | What to do |
+|---|---|---|
+| **on the queue** | The task sat in Celery's queue until a worker had a free process. A long queue wait with short syncs means there are too few worker processes for the pushes that arrive | Raise `workers.concurrency` or run more worker containers ([Workers](high-availability.md#workers-how-many-syncs-at-once)); `vartrack_task_queue_wait_seconds` shows it for every task |
+| **for the sync locks** | Another sync of the same place (the same environment of the same datasource) was running. Syncs of one place go one at a time | Nothing is wrong unless it is long: the earlier sync is slow, or pushes to one branch arrive faster than one sync can finish; `vartrack_task_lock_wait_seconds` |
+| **for a slot** | A [`sync_limits`](../configuration/bundle.md#sync_limits) limit of the datasource had no free slot | Raise the limit's `max_at_once`, or accept the wait |
+
+A task that waited for neither the locks nor a slot says 0 for both. The same numbers, for a run of commits at a fixed
+rate, come from `e2e/load/commit_to_live.py`.
+
+---
+
 ## A sync failed
 
 The task's error, and the `SyncFailed` or `ValidationFailed` event, say why:
