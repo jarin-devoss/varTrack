@@ -52,3 +52,15 @@ _STUBS = {
 
 for _name, _mock in _STUBS.items():
     sys.modules.setdefault(_name, _mock)
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _no_snapshot_between_tests():
+    """What the API holds of the ledger (app/ui/snapshot.py) belongs to one test."""
+    from app.ui import snapshot
+    snapshot.forget()
+    yield
+    snapshot.forget()

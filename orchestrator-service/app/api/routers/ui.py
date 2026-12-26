@@ -50,7 +50,7 @@ from pydantic import BaseModel, Field
 
 from app.pipeline import environment_compare as compare_report
 from app.pipeline.rule_layers import rule_name
-from app.ui import access, ledger, recorder, sessions, views
+from app.ui import access, ledger, recorder, sessions, snapshot, views
 
 logger = logging.getLogger(__name__)
 
@@ -195,7 +195,7 @@ def _visible_rule(viewer: access.Viewer, tenant: str, platform: str, datasource:
 
 def _visible(viewer: access.Viewer, tenant: str) -> tuple[list[tuple[dict, access.Access]], list[dict]]:
     """The rules the viewer can see (with what they may do) and the environments they can see."""
-    records = ledger.list_targets(tenant)
+    records = snapshot.list_targets(tenant)
     visible = viewer.visible_rules(_rules(tenant), records, tenant)
     by_datasource = {rule_name(rule): rule for rule, _ in visible}
     shown = [rec for rec in records if rec.get("datasource") in by_datasource
@@ -209,7 +209,7 @@ def _visible_names(viewer: access.Viewer, tenant: str) -> set[str] | None:
         return None
     from app.pipeline import rule_layers
 
-    names = {views.rule_name(rule) for rule, _ in viewer.visible_rules(_rules(tenant), ledger.list_targets(tenant), tenant)}
+    names = {views.rule_name(rule) for rule, _ in viewer.visible_rules(_rules(tenant), snapshot.list_targets(tenant), tenant)}
     # A refused rule is not loaded, but whoever may read it sees its events (the one that says it was refused).
     refused = [rule for rule, _ in rule_layers.refused_rules(tenant)]
     return names | {views.rule_name(rule) for rule, _ in viewer.visible_rules(refused, [], tenant)} if refused else names
@@ -239,7 +239,7 @@ def _resolve_rule(request: Request, viewer: access.Viewer, platform: str, dataso
     one that does not exist); 409 when several do, naming the tenants."""
     found = []
     for t in _tenants(request, tenant):
-        records = ledger.list_targets(t)
+        records = snapshot.list_targets(t)
         try:
             rule, perm = _visible_rule(viewer, t, platform, datasource, records)
         except HTTPException as exc:
@@ -287,7 +287,7 @@ def list_rules(request: Request, tenant: str | None = Query(None),
     tenants = _tenants(request, tenant)
     rules: list[dict] = []
     for t, visible, records in _visible_everywhere(viewer, tenants):
-        tasks = ledger.list_tasks(t, limit=200)
+        tasks = snapshot.list_tasks(t, limit=200)
         views.compare_all([rule for rule, _ in visible], t, records)
         rules += [{**views.rule_view(rule, t, records, tasks), "canSync": perm.can_sync} for rule, perm in visible]
     rules += _refused_views(viewer, tenants)
@@ -329,7 +329,7 @@ def get_rule(request: Request, platform: str, datasource: str, tenant: str | Non
         if fed:
             with ThreadPoolExecutor(max_workers=min(8, len(fed)), thread_name_prefix="ui_fresh") as pool:
                 list(pool.map(lambda rec: views.compare(rule, tenant, rec, fresh=True), fed))
-    view = views.rule_view(rule, tenant, records, ledger.list_tasks(tenant, limit=200))
+    view = views.rule_view(rule, tenant, records, snapshot.list_tasks(tenant, limit=200))
     _say_what_feeds(viewer, rule, tenant, view.get("targets") or [])
     return {**view, "canSync": perm.can_sync}
 
@@ -606,7 +606,7 @@ def list_events(request: Request, rule: str | None = None, limit: int = Query(20
                 tenant: str | None = Query(None), viewer: access.Viewer = Depends(_viewer)) -> dict[str, Any]:
     events: list[dict] = []
     for t in _tenants(request, tenant):
-        found = ledger.list_events(t, rule=rule, rules=_visible_names(viewer, t), limit=limit)
+        found = snapshot.list_events(t, rule=rule, rules=_visible_names(viewer, t), limit=limit)
         events += [{**e, "tenant": t} for e in found]
     events.sort(key=lambda e: e.get("time") or "", reverse=True)
     return {"events": events[:limit]}
@@ -617,7 +617,7 @@ def list_tasks(request: Request, rule: str | None = None, limit: int = Query(100
                tenant: str | None = Query(None), viewer: access.Viewer = Depends(_viewer)) -> dict[str, Any]:
     tasks: list[dict] = []
     for t in _tenants(request, tenant):
-        found = ledger.list_tasks(t, rule=rule, rules=_visible_names(viewer, t), limit=limit)
+        found = snapshot.list_tasks(t, rule=rule, rules=_visible_names(viewer, t), limit=limit)
         tasks += [{**views.public_task(task), "tenant": t} for task in found]
     tasks.sort(key=lambda task: task.get("createdAt") or "", reverse=True)
     return {"tasks": tasks[:limit]}

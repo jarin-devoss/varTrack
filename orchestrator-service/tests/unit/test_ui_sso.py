@@ -15,7 +15,7 @@ import pytest
 
 import app.tasks.etl  # noqa: F401 — the UI router imports it lazily
 from app import authz_client
-from app.ui import access, ledger, scm, sessions
+from app.ui import access, ledger, scm, sessions, snapshot
 
 
 class FakeRedis:
@@ -645,11 +645,11 @@ def client(cfg, gitea, engine, monkeypatch):
              {"taskId": "t2", "rule": "gitea/s3", "state": "SUCCEEDED", "tenant": "acme"}]
     monkeypatch.setattr(ui, "_rules", lambda tenant: RULES)
     monkeypatch.setattr(ui, "_tenants", lambda request, tenant=None: ["acme"])
-    monkeypatch.setattr(ledger, "list_targets", lambda tenant: records)
-    monkeypatch.setattr(ledger, "list_tasks", lambda tenant, rule=None, rules=None, limit=100: [
+    monkeypatch.setattr(snapshot, "list_targets", lambda tenant: records)
+    monkeypatch.setattr(snapshot, "list_tasks", lambda tenant, rule=None, rules=None, limit=100: [
         t for t in tasks if (not rule or t["rule"] == rule) and (rules is None or t["rule"] in rules)][:limit])
     monkeypatch.setattr(ledger, "get_task", lambda tid: next((t for t in tasks if t["taskId"] == tid), None))
-    monkeypatch.setattr(ledger, "list_events", lambda tenant, rule=None, rules=None, limit=200: [
+    monkeypatch.setattr(snapshot, "list_events", lambda tenant, rule=None, rules=None, limit=200: [
         e for e in [{"rule": "gitea/mongo", "reason": "SyncSucceeded"}, {"rule": "gitea/s3", "reason": "SyncSucceeded"}]
         if rules is None or e["rule"] in rules][:limit])
     monkeypatch.setattr(views, "compare_all", lambda *a: None)
@@ -891,12 +891,12 @@ def tenants(cfg, gitea, github, engine, monkeypatch):
                                                         {"name": "acme", "schema_repo": {"platform": "gitea", "repo": "acme/schemas", "branch": "main"}},
                                                         {"name": "corp", "schema_repo": {"platform": "gitea", "repo": "corp/schemas"}},
                                                     ]})
-    monkeypatch.setattr(ledger, "list_targets", lambda t: records[t])
+    monkeypatch.setattr(snapshot, "list_targets", lambda t: records[t])
     monkeypatch.setattr(ledger, "get_target", lambda t, ds, env: next(
         (r for r in records[t] if r["datasource"] == ds and r["env"] == env), None))
-    monkeypatch.setattr(ledger, "list_tasks", lambda t, rule=None, rules=None, limit=100: [
+    monkeypatch.setattr(snapshot, "list_tasks", lambda t, rule=None, rules=None, limit=100: [
         x for x in tasks[t] if (not rule or x["rule"] == rule) and (rules is None or x["rule"] in rules)][:limit])
-    monkeypatch.setattr(ledger, "list_events", lambda t, rule=None, rules=None, limit=200: [
+    monkeypatch.setattr(snapshot, "list_events", lambda t, rule=None, rules=None, limit=200: [
         e for e in events[t] if (not rule or e["rule"] == rule) and (rules is None or e["rule"] in rules)][:limit])
     monkeypatch.setattr(views, "compare_all", lambda *a: None)
     monkeypatch.setattr(views, "rule_view", lambda rule, tenant, recs, tks: {"name": views.rule_name(rule), "tenant": tenant})
@@ -1131,7 +1131,7 @@ class TestRefreshReadsTheSinksNow:
         from app.ui import ledger, views
         monkeypatch.setattr(sessions, "config", lambda: None)
         record = {"tenant": "acme", "datasource": "mongo", "env": "default", "repository": "acme/configs", "desired": {}, "lastSync": {}}
-        monkeypatch.setattr(ledger, "list_targets", lambda t: [record] if t == "acme" else [])
+        monkeypatch.setattr(snapshot, "list_targets", lambda t: [record] if t == "acme" else [])
         calls = []
         monkeypatch.setattr(views, "compare", lambda rule, tenant, rec, fresh=False: calls.append(fresh) or {
             "error": None, "keys": [], "differs": 0, "checkedAt": "t"})
