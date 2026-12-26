@@ -135,7 +135,7 @@ Priority order when resolving the environment from a webhook event:
 
 | RPC | Called by | Description |
 |---|---|---|
-| `ProcessWebhook` | gateway-service | Enqueue the ETL pipeline for a webhook |
+| `ProcessPush` | gateway-service | A push that names a platform and no rule: enqueue the ETL pipeline for every rule that reads the pushed repository |
 | `CLIService.SyncFile`, `ValidateFile`, `ValidateConfig`, `GetTask`, `ListTasks` | gateway-service | The CLI API (`vt`): sync a file, validate it, check a `vartrack.json` or `bundle.json`, read tasks |
 | `ListWatchTargets` | watcher-service | The rules to watch: `self_heal` on and not suspended, of every tenant |
 | `CheckDatasource` | watcher-service | Does a datasource still match Git? The orchestrator reads the sinks and compares them with its sync ledger |

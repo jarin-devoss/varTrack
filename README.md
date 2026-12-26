@@ -170,7 +170,7 @@ cp .env.example .env          # fill in MONGO_ROOT_PASSWORD at minimum
 docker compose up -d
 ```
 
-Register a webhook in your GitHub or Gitea repository pointing to `http://your-server:5657/webhooks/mongo` and push a config file: varTrack syncs it. The [Docker Compose guide](docs/deployment/docker-compose.md) has the full walkthrough, the `.env` reference and scaling.
+Register a webhook in your GitHub or Gitea repository pointing to `http://your-server:5657/webhooks/platform/github` and push a config file: varTrack syncs it. The [Docker Compose guide](docs/deployment/docker-compose.md) has the full walkthrough, the `.env` reference and scaling.
 
 **From source:** [Getting started, Option B](docs/getting-started.md#option-b--build-from-source). `.gitattributes` keeps the `.proto` files LF on every OS, so `buf generate` gives the same Go code on Windows and Linux; a checkout made before that needs `rm -rf proto && git checkout -- proto`.
 

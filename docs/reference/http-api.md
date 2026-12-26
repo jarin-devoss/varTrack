@@ -25,7 +25,7 @@ The credentials:
 
 | Method | Path | Needs | What |
 |---|---|---|---|
-| `POST` | `/webhooks/{rule}` | webhook signature | A push or pull request event for the rule of the sending platform named `{rule}` (its `name`, or its datasource when it has none). Answers `202` with `{"task_id": "…", "message": "…"}`; `413` for a body over `max_webhook_body_bytes`; `503` when the orchestrator or the replay store is unavailable |
+| `POST` | `/webhooks/platform/{platform}` | webhook signature | A push or pull request event from the platform named `{platform}`; it names no rule. Every rule of that platform that reads the pushed repository is synced. Answers `202` with `{"task_id": "…", "message": "…", "queued": [{"rule", "tenant_id", "task_id"}]}`, one entry per rule (`task_id` is the first's); `200` with `no rule reads <repository>` when none does; `404` for a platform the bundle does not have; `413` for a body over `max_webhook_body_bytes`; `503` when the orchestrator or the replay store is unavailable |
 | `POST` | `/webhooks/schema-registry` | webhook signature | A push to a tenant's schema repository: its rules are read again |
 | `GET` | `/health/liveness`, `/health/readiness` | nothing | Probes |
 | `POST` | `/v1/cli/sync` | Git token | `vt sync`: sync a file (or dry-run it) |
@@ -51,7 +51,7 @@ Keep it off the public network ([Production checklist](../operations/production-
 | Method | Path | Needs | What |
 |---|---|---|---|
 | `GET` | `/v1/health`, `/v1/health/liveness`, `/v1/health/readiness` | nothing | Probes; readiness names each dependency that is down or stale |
-| `POST` | `/v1/webhooks/{rule}` | `sync` grant | Queue a sync of a push, as the gateway does. Answers `{"task_id", "message", "received_at"}` |
+| `POST` | `/v1/webhooks/{rule}` | `sync` grant | Queue a sync of a push for the one rule named `{rule}`. Answers `{"task_id", "message", "received_at"}` |
 | `POST` | `/v1/webhooks/{rule}/dry-run` | `sync` grant | The same sync, writing nothing: what would be written and pruned, with `@secret` values masked. `?wait=true` (the default) answers with the report |
 | `POST` | `/v1/webhooks/schema-registry` | `sync` grant | Read a tenant's schema repository again |
 | `GET` | `/v1/tasks/{task_id}` | `sync` grant or session | A task's state (`PENDING`, `PROGRESS`, `RETRY`, `SUCCESS`) and, once it has finished, its result: `SUCCEEDED` or `FAILED`, the files and what happened to each. A task that raised answers `500` with the error |
@@ -77,7 +77,7 @@ A route not listed as open needs a grant: one added later is closed until someon
 
 | Service | Methods | Called by | Needs |
 |---|---|---|---|
-| `Orchestrator` | `ProcessWebhook`, `ProcessSchemaWebhook`, `GetWebhookTask`, `Ping` | the gateway | `sync` grant |
+| `Orchestrator` | `ProcessPush`, `ProcessSchemaWebhook`, `GetWebhookTask`, `Ping` | the gateway | `sync` grant |
 | `CLIService` | `SyncFile`, `ValidateFile`, `ValidateConfig`, `GetTask`, `ListTasks` | the gateway, for the CLI API | `sync` grant |
 | `Watcher` | `ListWatchTargets`, `CheckRule`, `SyncRule`, `Ping` | the watcher | `watch` grant |
 

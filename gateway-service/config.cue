@@ -2,7 +2,7 @@
 //
 // Usage:
 //   go run ./cmd/...
-//   curl -X POST http://127.0.0.1:5657/webhooks/mongo \
+//   curl -X POST http://127.0.0.1:5657/webhooks/platform/github \
 //     -H "Content-Type: application/json" \
 //     -H "X-GitHub-Event: push" \
 //     -d '{"ref":"refs/heads/main","repository":{"full_name":"my-org/my-repo"}}'

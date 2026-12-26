@@ -177,7 +177,7 @@ With sign-in set up (the bundle's `ui.auth` block), every `/v1/ui/*` endpoint ne
 
 | RPC | Called by | Description |
 |---|---|---|
-| `ProcessWebhook` | gateway-service | Enqueue ETL pipeline |
+| `ProcessPush` | gateway-service | A push that names a platform and no rule: enqueue one ETL task for every rule of the platform that reads the pushed repository, for the tenant that owns it |
 | `CheckRule` | watcher-service | Does the rule's datasource still match Git? `in_sync`, `drifted`, `syncing` or `unknown`, per environment |
 | `SyncRule` | watcher-service | Re-sync one rule from Git on drift (self-heal) |
 | `CLIService.SyncFile` | gateway-service | `vt sync`: run a file's content through the pipeline for the rule of its datasource |

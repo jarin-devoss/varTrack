@@ -1,6 +1,6 @@
 # gateway-service
 
-The **gateway-service** is the HTTP ingress layer of the VarTrack platform. It receives SCM webhooks (GitHub, GitLab, Bitbucket) over HTTPS, routes them to the correct datasource rule, and forwards them to the **orchestrator-service** via gRPC.
+The **gateway-service** is the HTTP ingress layer of the VarTrack platform. It receives SCM webhooks (GitHub, GitLab, Bitbucket) over HTTPS, verifies them with the secret of the platform their URL names, and forwards them to the **orchestrator-service** via gRPC.
 
 ```
 Webhook source  ──HTTPS──►  gateway-service  ──gRPC──►  orchestrator-service
@@ -15,23 +15,22 @@ Webhook source  ──HTTPS──►  gateway-service  ──gRPC──►  orch
 ## What it does
 
 - Receives `push` and `pull_request` events from GitHub (and compatible SCM platforms)
-- Looks up the matching rule in the CUE bundle based on the `{datasource}` path segment
+- Looks up the platform named by the `{platform}` path segment in the CUE bundle, and verifies the delivery with its secret
 - Verifies the webhook signature and forwards the payload to the orchestrator via gRPC
 - Returns `202 Accepted` immediately — processing is async
 
 ### Routing
 
-Each webhook URL maps to a named datasource in your bundle:
+One webhook per repository. The URL names the platform the delivery comes from, and no rule:
 
 ```
-POST /webhooks/mongo       → routes to rules with datasource: "mongo"
-POST /webhooks/redis       → routes to rules with datasource: "redis"
-POST /webhooks/zookeeper   → routes to rules with datasource: "zookeeper"
+POST /webhooks/platform/github
+POST /webhooks/platform/gitea-team
 ```
 
-The gateway reads the `config.cue` bundle to know which platforms, datasources, and rules are active. No code changes needed to add a new datasource — just update the bundle.
+The gateway reads the `config.cue` bundle to know which platforms are active, checks the delivery with the named platform's secret, and forwards it. The orchestrator queues one sync for every rule of that platform whose `repositories` cover the pushed repository, so adding a rule needs no new webhook. A push no rule reads is answered `200` with `no rule reads <repository>`. Two platforms of the same type are two URLs, each with its own `secret`.
 
-A rule is identified by its platform and datasource, and a bundle with two rules for the same pair is refused at startup. Rules on **different** platforms may write to one datasource: the webhook says which sent it by its event header (`X-Gitea-Event`, `X-GitHub-Event`; Gitea also sends GitHub's, so the more specific one wins). Two platforms of the **same** type are told apart by the webhook secret that signed the body, so give each its own `secret`.
+**Rate limits.** The global limit (`gateway.rate_limit` in `config.cue`: 500 a second, burst 1000, by default) counts every delivery. The per-address limit counts only the deliveries that fail verification, so a busy organisation whose pushes verify is never slowed by it, and a sender that keeps sending bad signatures is blocked.
 
 ### CLI API
 
@@ -104,10 +103,10 @@ bundle: {
 ### Webhook ingestion
 
 ```
-POST /webhooks/{datasource}
+POST /webhooks/platform/{platform}
 ```
 
-Accepts a JSON webhook from a configured platform for the named datasource.
+Accepts a JSON webhook from the named platform; it names no rule.
 
 **Required headers:**
 - `Content-Type: application/json`
@@ -117,23 +116,23 @@ Accepts a JSON webhook from a configured platform for the named datasource.
 
 | Status | Code | Description |
 |---|---|---|
-| `202 Accepted` | — | Webhook accepted and forwarded |
-| `200 OK` | — | Event type not handled (e.g. `ping`) — ignored |
+| `202 Accepted` | — | Webhook accepted and forwarded; the body lists the syncs queued, one per rule that reads the repository |
+| `200 OK` | — | Event type not handled (e.g. `ping`) — ignored; or no rule reads the repository |
 | `400 Bad Request` | `GW_PLATFORM_MISMATCH` | Missing platform event header |
 | `400 Bad Request` | `GW_INVALID_JSON` | Body is not valid JSON |
 | `400 Bad Request` | `GW_PAYLOAD_VALIDATION` | Missing required fields |
 | `401 Unauthorized` | `GW_SIGNATURE_INVALID` | HMAC signature mismatch |
 | `401 Unauthorized` | `GW_REPLAY_DETECTED` | Duplicate delivery or stale timestamp |
-| `404 Not Found` | `GW_DATASOURCE_NOT_FOUND` | No rule has the name in the URL (its `name`, or its datasource when it has none) |
-| `429 Too Many Requests` | — | Rate limit exceeded |
+| `404 Not Found` | `GW_PLATFORM_NOT_FOUND` | No platform has the name in the URL |
+| `429 Too Many Requests` | — | Global limit exceeded, or the sender is blocked for deliveries that failed verification |
 | `502 Bad Gateway` | `GW_ORCHESTRATOR_ERROR` | gRPC call to orchestrator failed |
 | `503 Service Unavailable` | `GW_ORCHESTRATOR_UNAVAILABLE` | Circuit breaker is open |
 
 **Error response body:**
 ```json
 {
-  "code":    "GW_DATASOURCE_NOT_FOUND",
-  "message": "no rule named \"redis\"",
+  "code":    "GW_PLATFORM_NOT_FOUND",
+  "message": "no platform named \"gitlab\"",
   "status":  404
 }
 ```
@@ -186,7 +185,7 @@ go test ./e2e/...
 go test ./...
 ```
 
-End-to-end scenarios covered: push events, ignored event types, unknown datasources, missing headers, invalid JSON, oversized bodies, replay attacks, signature verification, concurrent requests, and all health probe branches.
+End-to-end scenarios covered: push events, ignored event types, unknown platforms, missing headers, invalid JSON, oversized bodies, replay attacks, signature verification, concurrent requests, and all health probe branches.
 
 ---
 
@@ -234,8 +233,7 @@ internal/
     request_id.go       # X-Request-ID generation
     correlation.go      # X-Correlation-ID propagation
     replay_protection.go# Nonce tracking + timestamp windows
-    rate_limit.go       # Per-IP rate limiting
-    keyed_rate_limit.go # Per IP:datasource rate limiting
+    rate_limit.go       # Global limit, and per-IP back-off for deliveries that fail verification
     circuit_breaker.go  # Orchestrator fault isolation
     security_headers.go # Defensive HTTP headers
     recovery.go         # Panic recovery

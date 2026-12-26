@@ -145,7 +145,7 @@ flowchart LR
     WATCH["watcher-service\nGo · :9091"]
 
     GIT -->|"webhook\n(push / PR)"| GW
-    GW -->|"gRPC\nProcessWebhook"| ORCH
+    GW -->|"gRPC\nProcessPush"| ORCH
 
     ORCH -->|write| MONGO["MongoDB"]
     ORCH -->|write| REDIS["Redis"]

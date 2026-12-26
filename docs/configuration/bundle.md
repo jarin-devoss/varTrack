@@ -156,7 +156,7 @@ For all datasource options see the individual [sink pages](../sinks/index.md).
 
 Rules map a platform + file combination to a datasource and define how data is written. They are the first of the [layers a rule is built from](schema-registry.md#how-a-rule-is-built): a tenant's `bundle.json` and a repository's `vartrack.json` can change some of their settings, and `force` pins the ones they may not.
 
-A datasource is a server, and a rule says what is stored there, where, and in what shape. A rule is identified by its `platform` and its `name`; the name is the rule's `datasource` unless the rule sets `name`, so a config with one rule for each datasource needs no names. varTrack refuses to start when two rules share a platform and a name. Several rules may write to one datasource when each has a name: two rules on one MongoDB, one storing a document for each key and the other a document for each file, each in a collection of its own. Webhook URLs, the web UI, events and `vt` name the rule (`/v1/webhooks/mongo-kv`); a tenant's `destinations`, the sync limits and a sink's connection settings are per datasource, the server. Rules on **different** platforms may share a name: a webhook is then told apart by the event header of the platform that sent it (`X-Gitea-Event`, `X-GitHub-Event`), and `vt sync` and `vt validate` need `--platform` to say which rule they mean.
+A datasource is a server, and a rule says what is stored there, where, and in what shape. A rule is identified by its `platform` and its `name`; the name is the rule's `datasource` unless the rule sets `name`, so a config with one rule for each datasource needs no names. varTrack refuses to start when two rules share a platform and a name. Several rules may write to one datasource when each has a name: two rules on one MongoDB, one storing a document for each key and the other a document for each file, each in a collection of its own. The web UI, events and `vt` name the rule (so does the orchestrator's own `/v1/webhooks/mongo-kv`); a webhook names the platform, never a rule; a tenant's `destinations`, the sync limits and a sink's connection settings are per datasource, the server. Rules on **different** platforms may share a name: `vt sync` and `vt validate` then need `--platform` to say which rule they mean.
 
 Two platforms of the **same type** (say two GitHub hosts) send the same headers, so the webhook secret tells them apart: the gateway checks the signature of the delivery against each candidate platform's `secret` and uses the one that signed it. Give each of them its own `secret`. A delivery signed by none of them is refused (`401`); when two share a secret, or none has one, or signatures are not checked (a non-production gateway), the webhook is refused as ambiguous (`400`).
 
@@ -656,3 +656,16 @@ bundle: {
 | Any positive integer | Limit in bytes |
 
 Raise this if you receive large monorepo push payloads. Lower it to reduce memory pressure on high-traffic gateways.
+
+### `gateway.rate_limit`
+
+The gateway's global limit on webhook deliveries. A delivery past it is answered `429`.
+
+```cue
+gateway: rate_limit: {
+  per_second: 500    // deliveries accepted per second, 1 to 100000 (default 500)
+  burst:      1000   // deliveries accepted at once after a quiet moment, 1 to 1000000 (default 1000)
+}
+```
+
+The limit counts every delivery, verified or not. A sender whose deliveries fail verification (a wrong signature, a replay, an unknown platform) is limited on top of this, per address, and that limit is not configurable: a sender whose deliveries verify is never held back by it. Both keys are optional, and a value outside its range is refused when the file is loaded, with the key named. Each gateway replica counts for itself.

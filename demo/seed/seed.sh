@@ -37,7 +37,7 @@ SEEDED="${DEMO_STATE:-/demo-state}/seeded"
 # config.cue); the others do not.
 DATASOURCES="mongo mongo-file zookeeper redis-hash linux_server s3 oci-config"
 
-# A push to the config repository syncs it, through a Gitea webhook per rule (created in the last phase), to the gateway.
+# A push to the config repository syncs it, through a Gitea webhook on the repository (created in the last phase), to the gateway.
 GATEWAY=${GATEWAY_URL:-http://gateway:5657}
 
 # The orchestrator accepts a call only with a signed grant (INTERNAL_AUTH_SECRET): this script plays the
