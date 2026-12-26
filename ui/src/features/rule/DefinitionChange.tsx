@@ -62,7 +62,7 @@ function ChangeLines({ data, all, onAll }: { data: Change; all: boolean; onAll: 
   if (!diff) {
     return (
       <>
-        <p className="secondary">Too long to compare here: the text as varTrack made it, then now.</p>
+        <p className="secondary">Too long, or too many changes, to show line by line: the text as varTrack made it, then now.</p>
         <Text text={data.madeAs} caption="As varTrack made it" />
         <Text text={data.now ?? ''} caption="Now" />
       </>

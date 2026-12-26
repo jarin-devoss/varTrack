@@ -447,3 +447,46 @@ def test_a_head_that_wrote_nothing_and_does_not_wait_is_left_alone(redis):
     _waiting_head(push_attempts.DONE)
     dispatched, _, _ = _run()
     assert dispatched == []
+
+
+# ── what one pass reads from the ledger ──────────────────────────────────────
+
+def _many_rules(count: int) -> list[dict]:
+    return [{**RULE, "datasource": f"ds{i}", "repo_url": f"https://git.example/acme/configs{i % 10}.git"}
+            for i in range(count)]
+
+
+def test_a_pass_reads_the_ledger_once_per_tenant_however_many_rules_and_environments_there_are(redis):
+    rules = _many_rules(60)
+    for rule in rules:
+        _synced(rule=rule, repo=rule["repo_url"])
+    with patch.object(redis, "smembers", wraps=redis.smembers) as smembers, \
+            patch.object(redis, "mget", wraps=redis.mget) as mget, \
+            patch.object(redis, "get", wraps=redis.get) as get:
+        heads = git_poll.heads_to_ask(rules)
+    assert len(heads) == 60
+    assert smembers.call_count == 1 and mget.call_count == 1 and get.call_count == 0
+
+
+def test_each_tenant_of_a_pass_is_read_once(redis):
+    rules = [{**RULE, "tenant_id": "default"}, {**RULE, "datasource": "redis", "tenant_id": "acme"},
+             {**RULE, "datasource": "s3", "tenant_id": "acme"}]
+    with patch.object(redis, "smembers", wraps=redis.smembers) as smembers:
+        git_poll.heads_to_ask(rules)
+    assert smembers.call_count == 2          # default and acme, not three rules
+
+
+def test_the_environments_of_a_rule_are_those_of_its_own_datasource_and_platform(redis):
+    other = {**RULE, "datasource": "other"}
+    _synced(env="production")
+    _synced(env="staging", rule=other)
+    heads = git_poll.heads_to_ask([RULE])
+    assert [(h.datasource, h.files) for h in heads] == [("mongo", (("production", "app.yaml"),))]
+
+
+def test_a_repository_a_rule_does_not_cover_is_checked_once_per_rule_not_once_per_environment(redis):
+    _synced(env="production")
+    _synced(env="staging")
+    with patch.object(git_poll, "_covers", wraps=git_poll._covers) as covers:
+        git_poll.heads_to_ask([RULE])
+    assert covers.call_count == 1

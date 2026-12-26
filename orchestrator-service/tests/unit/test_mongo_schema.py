@@ -856,15 +856,20 @@ def test_a_rebuild_that_makes_an_index_unique_is_counted_and_one_that_stays_uniq
     assert users.aggregated == []
 
 
-def test_the_pipeline_that_counts_repeats_groups_by_the_keys_and_reads_a_missing_field_as_null():
+def test_the_pipeline_that_counts_repeats_makes_each_array_a_set_and_groups_once_by_the_keys():
     from app.pipeline.sinks.mongo_schema import _repeats_pipeline
+
+    def as_set(field):
+        return {"$cond": [{"$isArray": f"${field}"}, {"$setUnion": [f"${field}", []]}, f"${field}"]}
+
     plain = _repeats_pipeline(["a", "b.c"], sparse=False)
-    assert plain[0] == {"$project": {"k0": "$a", "k1": "$b.c"}}
+    assert plain[0] == {"$project": {"k0": as_set("a"), "k1": as_set("b.c")}}
     assert plain[1:3] == [{"$unwind": {"path": "$k0", "preserveNullAndEmptyArrays": True}},
                           {"$unwind": {"path": "$k1", "preserveNullAndEmptyArrays": True}}]
-    assert plain[3]["$group"]["_id"] == {"v": {"k0": {"$ifNull": ["$k0", None]}, "k1": {"$ifNull": ["$k1", None]}},
-                                         "d": "$_id"}
-    assert plain[5] == {"$match": {"n": {"$gt": 1}}}
+    assert plain[3] == {"$group": {"_id": {"k0": {"$ifNull": ["$k0", None]}, "k1": {"$ifNull": ["$k1", None]}},
+                                   "n": {"$sum": 1}}}
+    assert plain[4] == {"$match": {"n": {"$gt": 1}}}
+    assert sum("$group" in stage for stage in plain) == 2
     sparse = _repeats_pipeline(["a", "b.c"], sparse=True)
     assert sparse[0] == {"$match": {"$or": [{"a": {"$exists": True}}, {"b.c": {"$exists": True}}]}}
 

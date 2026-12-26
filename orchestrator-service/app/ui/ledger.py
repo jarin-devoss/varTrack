@@ -466,6 +466,20 @@ def list_targets(tenant: str) -> list[dict[str, Any]]:
     return [json.loads(raw) for raw in r.mget(keys) if raw]
 
 
+def targets_by_datasource(tenant: str) -> dict[str, dict[str, dict[str, Any]]]:
+    """Every target of a tenant, as {datasource: {env: target}}: one SMEMBERS and one MGET however many there are. What a
+    caller that walks all the rules wants, instead of list_envs and get_target once per rule and environment."""
+    r = _redis()
+    parts = [m.split("|", 1) for m in sorted(r.smembers(_key("targets", tenant)))]
+    found: dict[str, dict[str, dict[str, Any]]] = {}
+    if not parts:
+        return found
+    for (datasource, env), raw in zip(parts, r.mget([_key("target", tenant, *p) for p in parts])):
+        if raw:
+            found.setdefault(datasource, {})[env] = json.loads(raw)
+    return found
+
+
 def list_envs(tenant: str, datasource: str) -> list[str]:
     """The environments a datasource has been synced to."""
     members = _redis().smembers(_key("targets", tenant))
