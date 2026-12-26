@@ -233,12 +233,6 @@ func setupTestEnv(t *testing.T, extraOpts ...internal.RouterOption) *testEnv {
 			BackoffDecayInterval: time.Hour,
 			IPCleanupInterval:    time.Hour,
 		}),
-		internal.WithKeyedRateLimiterConfig(middlewares.KeyedRateLimiterConfig{
-			Rate:            1000,
-			Burst:           1000,
-			CleanupInterval: time.Hour,
-			MaxIdleAge:      time.Hour,
-		}),
 	}
 	opts = append(opts, extraOpts...)
 	router := internal.NewRouter(bundle, grpcClient, conn, opts...)

@@ -58,6 +58,15 @@ func (h *WebhookHandler) HandlePush(w http.ResponseWriter, r *http.Request) {
 	var spanErr error
 	defer func() { span.End(spanErr) }()
 
+	// The rate limiter counts a delivery against its sender when it did not pass verification. Where signatures
+	// are not checked (outside production) none passes it, so every delivery counts.
+	verified := false
+	defer func() {
+		if !verified || h.skipValidation {
+			middlewares.MarkUnverified(r.Context())
+		}
+	}()
+
 	platform, err := h.bundleService.PlatformByName(ctx, platformName)
 	if err != nil {
 		spanErr = err
@@ -80,6 +89,7 @@ func (h *WebhookHandler) HandlePush(w http.ResponseWriter, r *http.Request) {
 		spanErr = fmt.Errorf("webhook verification failed")
 		return
 	}
+	verified = true
 	span.SetAttr("webhook.event_type", eventType)
 
 	if !platform.IsPushEvent(eventType) && !platform.IsPREvent(eventType) {

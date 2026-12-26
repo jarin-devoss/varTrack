@@ -294,6 +294,14 @@ func (h *WebhookHandler) HandleSchemaRegistry(w http.ResponseWriter, r *http.Req
 	defer cancel()
 	ctx = injectCorrelationID(ctx, cid)
 
+	// Counted against the sender's per-IP limit unless the delivery verifies (see HandlePush).
+	verified := false
+	defer func() {
+		if !verified || h.skipValidation {
+			middlewares.MarkUnverified(r.Context())
+		}
+	}()
+
 	managerName := schemaRegistry.GetSecretManager()
 	platform, err := h.bundleService.GetPlatform(ctx, platformName, managerName)
 	if err != nil {
@@ -310,6 +318,7 @@ func (h *WebhookHandler) HandleSchemaRegistry(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
+	verified = true
 
 	if !platform.IsPushEvent(eventType) {
 		slog.Info("schema registry: ignoring non-push event",

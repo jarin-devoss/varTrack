@@ -149,11 +149,6 @@ func setupSignedTestEnv(t *testing.T) *testEnv {
 			BackoffDecayInterval: time.Hour,
 			IPCleanupInterval:    time.Hour,
 		}),
-		internal.WithKeyedRateLimiterConfig(middlewares.KeyedRateLimiterConfig{
-			Rate: 1000, Burst: 1000,
-			CleanupInterval: time.Hour,
-			MaxIdleAge:      time.Hour,
-		}),
 	)
 
 	httpAddr := startHTTPServer(t, router)

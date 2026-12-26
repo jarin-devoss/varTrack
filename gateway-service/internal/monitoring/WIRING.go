@@ -40,14 +40,11 @@ package monitoring
 	m := monitoring.DefaultMetrics()
 
 	// Replace the plain middleware wrapping in setupRoutes with instrumented ones:
-	instrumentedLimiter    := monitoring.NewInstrumentedRateLimiter(r.limiter, m)
-	instrumentedKeyedLimiter := monitoring.NewInstrumentedKeyedRateLimiter(r.keyedLimiter, m)
+	instrumentedLimiter := monitoring.NewInstrumentedRateLimiter(r.limiter, m)
 
 	r.mux.Handle("/webhooks/", http.StripPrefix("/webhooks",
 		instrumentedLimiter.Middleware(
-			instrumentedKeyedLimiter.Middleware(
-				routes.WebhookRoutes(r.bundleService, r.grpcClient, r.instrumentedBreaker),
-			),
+			routes.WebhookRoutes(r.bundleService, r.grpcClient, r.instrumentedBreaker),
 		),
 	))
 
