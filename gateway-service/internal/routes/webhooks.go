@@ -11,7 +11,7 @@ import (
 )
 
 // WebhookRoutes mounts all webhook endpoints under the /webhooks/ prefix.
-// Fixed paths (like schema-registry) are registered before the wildcard
+// Fixed paths (like schema-registry and platform/{platform}) are registered before the wildcard
 // so Go's ServeMux matches them first.
 //
 // The circuit breaker is threaded from the router through to the handler
@@ -32,6 +32,9 @@ func WebhookRoutes(
 
 	// Fixed path — matched before the wildcard
 	mux.HandleFunc("POST /schema-registry", h.HandleSchemaRegistry)
+
+	// One hook per repository: the platform signs it, and the orchestrator finds the rules that read it
+	mux.HandleFunc("POST /platform/{platform}", h.HandlePush)
 
 	// Wildcard — regular datasource webhooks
 	mux.HandleFunc("POST /{rule}", h.Handle)

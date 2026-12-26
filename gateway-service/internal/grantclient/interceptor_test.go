@@ -96,6 +96,20 @@ func TestWebhookCallsAreSignedByTheGatewayForTheirPlatformAndDatasource(t *testi
 	}
 }
 
+func TestPushCallsAreSignedForTheirPlatformAndNoDatasource(t *testing.T) {
+	got, err := invoke(t, context.Background(), &pb.ProcessPushRequest{Platform: "github"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := claimsOf(t, got.md)
+	if c["sub"] != "gateway" || c["platform"] != "github" || c["aud"] != "sync" {
+		t.Fatalf("claims = %v", c)
+	}
+	if _, ok := c["datasource"]; ok {
+		t.Fatalf("a push names no rule, so its grant must not either: %v", c)
+	}
+}
+
 func TestTheRequestsTenantIsNeverCopiedIntoTheGrant(t *testing.T) {
 	got, _ := invoke(t, context.Background(), &pb.ListCliTasksRequest{TenantId: "acme"})
 	if _, ok := claimsOf(t, got.md)["tenant"]; ok {

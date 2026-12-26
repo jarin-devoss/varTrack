@@ -126,6 +126,37 @@ func (s *Bundle) GetPlatformForRule(ctx context.Context, platformName, datasourc
 	return s.GetPlatform(ctx, platformName, managerName)
 }
 
+// ErrUnknownPlatform: the bundle has no platform of that name.
+var ErrUnknownPlatform = errors.New("no such platform")
+
+// PlatformByName resolves the platform a push webhook names in its URL. The platform's secret is read through
+// the secret manager its rules name; rules of one platform that name different managers cannot be told apart
+// by a delivery that names no rule, so that is refused instead of guessing one.
+func (s *Bundle) PlatformByName(ctx context.Context, name string) (Platform, error) {
+	known := false
+	for _, p := range s.bundle.Platforms {
+		if PlatformName(p) == name {
+			known = true
+			break
+		}
+	}
+	if !known {
+		return nil, fmt.Errorf("%w: %q", ErrUnknownPlatform, name)
+	}
+	manager := ""
+	for _, r := range s.bundle.Rules {
+		m := r.GetSecretManager()
+		if r.Platform != name || m == "" || m == manager {
+			continue
+		}
+		if manager != "" {
+			return nil, fmt.Errorf("the rules of platform %q name different secret managers (%s, %s): a push names no rule, so none of them can be chosen", name, manager, m)
+		}
+		manager = m
+	}
+	return s.GetPlatform(ctx, name, manager)
+}
+
 // GetSecretManager returns a cached or newly created secret manager.
 func (s *Bundle) GetSecretManager(ctx context.Context, name string) (SecretManager, error) {
 	if name == "" {
