@@ -164,7 +164,10 @@ func run() error {
 	slog.Info("orchestrator connection ready")
 
 	// 4. Wire router.
-	routerOpts := []internal.RouterOption{internal.WithProduction(env.IsProduction())}
+	routerOpts := []internal.RouterOption{
+		internal.WithProduction(env.IsProduction()),
+		internal.WithRateLimiterConfig(rateLimiterConfig(bundleService.GetBundle())),
+	}
 	nonceStore, err := nonceStoreFor(ctx, bundleService, env.IsProduction())
 	if err != nil {
 		return err
