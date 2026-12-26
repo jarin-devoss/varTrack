@@ -6,6 +6,7 @@ FastAPI application factory.
 from __future__ import annotations
 
 import logging
+import os
 import time
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
@@ -158,6 +159,10 @@ def create_app() -> FastAPI:
     app.add_middleware(RequestIDMiddleware)
     app.add_middleware(CorrelationIDMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
+    # Outermost: a request this process has no room for is refused before anything else is spent on it.
+    from app.api import options
+    from app.api.middlewares.in_flight import InFlightMiddleware
+    app.add_middleware(InFlightMiddleware, limit=options.resolve(os.environ, settings.API).max_in_flight.value)
 
     # OTel auto-instrumentation — registered here (not in lifespan) so it is
     # part of the middleware stack before the first request arrives.
