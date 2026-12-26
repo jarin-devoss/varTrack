@@ -115,6 +115,88 @@ func TestTheServiceAnswersLikeTheEngine(t *testing.T) {
 	}
 }
 
+func TestDecideManyAnswersEachQuestionLikeDecide(t *testing.T) {
+	w := newWorld(t, "")
+	client := serve(t, w, authzSecret)
+	ctx := signed(t, grants.AudienceAuthz, authzSecret)
+	facts := &pb.RuleFacts{
+		Platform: "gitea", Name: "tenant-redis", Repositories: []string{"acme/configs"},
+		BranchMap: map[string]string{"main": "production", "develop": "staging"},
+	}
+	ids := []*pb.Identity{{Platform: "gitea", Token: "wes"}}
+
+	got, err := client.DecideMany(ctx, &pb.DecideManyRequest{Identities: ids, Rule: facts, Via: "ui", Questions: []*pb.Question{
+		{Action: "sync", Env: "production"}, {Action: "sync", Env: "staging"}, {Action: "dry_run", Env: "nowhere"}}})
+	if err != nil || len(got.GetDecisions()) != 3 {
+		t.Fatalf("DecideMany: %+v, %v", got, err)
+	}
+	for i, q := range []*pb.DecideRequest{
+		{Action: "sync", Env: "production"}, {Action: "sync", Env: "staging"}, {Action: "dry_run", Env: "nowhere"}} {
+		q.Identities, q.Rule, q.Via = ids, facts, "ui"
+		one, err := client.Decide(ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g := got.GetDecisions()[i]; g.GetAllowed() != one.GetAllowed() || g.GetBranch() != one.GetBranch() ||
+			g.GetDeniedBy() != one.GetDeniedBy() || g.GetReason() != one.GetReason() {
+			t.Errorf("question %d: many %+v, one %+v", i, g, one)
+		}
+	}
+	if d := got.GetDecisions()[0]; d.GetAllowed() || d.GetDeniedBy() != "git" {
+		t.Errorf("a writer syncs the protected branch: %+v", d)
+	}
+	if d := got.GetDecisions()[1]; !d.GetAllowed() || d.GetBranch() != "develop" {
+		t.Errorf("a writer syncs an unprotected branch: %+v", d)
+	}
+	if d := got.GetDecisions()[2]; d.GetAllowed() || d.GetDeniedBy() != "rule" {
+		t.Errorf("an environment nothing feeds: %+v", d)
+	}
+}
+
+func TestDecideManyAsksThePlatformOnceForWhatQuestionsShare(t *testing.T) {
+	w := newWorld(t, "")
+	client := serve(t, w, "")
+	facts := &pb.RuleFacts{Platform: "gitea", Name: "tenant-redis", Repositories: []string{"acme/configs"},
+		BranchMap: map[string]string{"main": "production"}}
+	one := func() int64 {
+		before := w.gitea.calls.Load()
+		qs := make([]*pb.Question, 0, 40)
+		for i := 0; i < 40; i++ {
+			qs = append(qs, &pb.Question{Action: "dry_run", Env: "production"})
+		}
+		if _, err := client.DecideMany(context.Background(), &pb.DecideManyRequest{
+			Identities: []*pb.Identity{{Platform: "gitea", Token: "rae"}}, Rule: facts, Questions: qs}); err != nil {
+			t.Fatal(err)
+		}
+		return w.gitea.calls.Load() - before
+	}
+	if first := one(); first > 6 {
+		t.Errorf("40 questions took %d calls to the platform", first)
+	}
+	if again := one(); again != 0 {
+		t.Errorf("the same 40 questions again took %d calls: the answers are remembered", again)
+	}
+}
+
+func TestDecideManyRefusesTooManyQuestionsAndKeepsErrorsMeaning(t *testing.T) {
+	client := serve(t, newWorld(t, ""), "")
+	ctx := context.Background()
+	ids := []*pb.Identity{{Platform: "gitea", Token: "wes"}}
+	facts := &pb.RuleFacts{Platform: "gitea", Name: "tenant-redis", Repositories: []string{"acme/configs"}}
+	if _, err := client.DecideMany(ctx, &pb.DecideManyRequest{Identities: ids, Rule: facts,
+		Questions: make([]*pb.Question, 257)}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("257 questions: %v", err)
+	}
+	if _, err := client.DecideMany(ctx, &pb.DecideManyRequest{Identities: []*pb.Identity{{Platform: "gitea", Token: "mallory"}},
+		Rule: facts, Questions: []*pb.Question{{Action: "read"}}}); status.Code(err) != codes.Unauthenticated {
+		t.Errorf("a rejected token: %v", err)
+	}
+	empty, err := client.DecideMany(ctx, &pb.DecideManyRequest{Identities: ids, Rule: facts})
+	if err != nil || len(empty.GetDecisions()) != 0 {
+		t.Errorf("no questions: %+v, %v", empty, err)
+	}
+}
+
 func TestForgetOverTheWire(t *testing.T) {
 	w := newWorld(t, "")
 	client := serve(t, w, "")

@@ -74,6 +74,22 @@ should hold, per file), the web UI's tasks and events, and the locks. Losing it 
 history and the inventory prune works from: the next sync of a target prunes nothing, as on a
 first sync. Run Redis with persistence (AOF) in production.
 
+**What the web UI's reads cost.** The API keeps what it read of the ledger (the environments, the newest tasks and events)
+and reads it again only when something was written: each write raises a count in Redis, and a request that finds the
+count it already holds answers from memory. A rule's page is built once for as long as nothing it shows changed, for at
+most five seconds. The permission engine's answers are kept for each signed-in session for `UI_PERMISSION_CACHE_SECONDS`
+(15), so a permission that was withdrawn works for at most that long on top of the engine's own 60 seconds; sign-out drops
+them, and a page asks for all of a rule's environments in one call. While Redis does not answer, a process that already
+holds the ledger keeps answering from it.
+
+**Several API processes.** One API process answers on one core, about 13 ms of it for a page of the web UI. Set
+`api.processes` ([`api`](../configuration/bundle.md#api), or `VARTRACK_API_PROCESSES`) and start the API with
+`python -m app.api` to serve HTTP from more. The first process runs the gRPC server on `GRPC_PORT`, the admin port
+(`/health` and `/metrics`) and the schema refresh; the others serve HTTP only, keep their own clones of the schemas under
+`SCHEMA_CACHE_DIR`, and are not scraped (the API's metrics are the first process's). When the first stops, the next
+process that starts takes its place. Each process refuses a request past `api.max_in_flight` (64) at once with `503` and
+`Retry-After: 1` (`vartrack_api_refused_total`), and the web UI asks a refused read once more.
+
 ## scheduler
 
 One per deployment: it queues the [Git poll](../services/orchestrator.md#the-scheduler-and-the-git-poll), and a worker

@@ -72,6 +72,9 @@ Set the same values on the API and on every Celery worker.
 | `SYNC_SLOT_MAX_WAIT_SECONDS` | `600` | Worker only. A sync that has waited this long in all for a slot fails, saying which limit and how many slots were in use |
 | `VARTRACK_WORKER_CONCURRENCY` | — | Worker only. Syncs one worker container runs at once (1 to 64). Over `config.cue`'s `workers.concurrency`, under the `--concurrency` flag; the default is 4. [`workers`](../configuration/bundle.md#workers) |
 | `VARTRACK_WORKER_MAX_TASKS_PER_CHILD` | — | Worker only. A pool process is replaced after this many syncs, `0` for never. Over `config.cue`'s `workers.max_tasks_per_child`; the default is 200 |
+| `VARTRACK_API_PROCESSES` | — | API only, started with `python -m app.api`. Processes that serve the API's HTTP (1 to 64). Over `config.cue`'s `api.processes`; the default is 1. [`api`](../configuration/bundle.md#api) |
+| `VARTRACK_API_MAX_IN_FLIGHT` | — | API only. Requests one process answers at once (1 to 10000); the next is refused with `503` and `Retry-After: 1`. Over `config.cue`'s `api.max_in_flight`; the default is 64 |
+| `UI_PERMISSION_CACHE_SECONDS` | `15` | API only. How long the permission engine's answers are kept for the session they were asked for. `0` keeps none |
 | `WORKER_CONCURRENCY` | — | **Deprecated**: the old name of `VARTRACK_WORKER_CONCURRENCY`, read for one release with a warning |
 | `SCHEMA_TENANT_<ID>_REPO`, `_BRANCH` (`main`), `_TOKEN` | — | **Deprecated**: registers tenant `<id>` and its schema repository, with a warning. Declare the tenant in `config.cue`'s [`tenants`](../configuration/bundle.md#tenants) instead — see [Add a tenant](../guides/add-a-tenant.md) |
 | `GIT_ALLOWED_HOSTS` | — | Comma-separated Git hosts a schema repository may be on although they resolve to a private or loopback address (e.g. `gitea` in Docker); others in those ranges are refused |

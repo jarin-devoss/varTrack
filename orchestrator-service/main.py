@@ -4,11 +4,11 @@ main.py  –  VarTrack Orchestrator entry point
 Development:
     python main.py
 
-Production (uvicorn):
-    uvicorn main:app --host 0.0.0.0 --port 8000 --workers 4
+Production (the processes come from VARTRACK_API_PROCESSES or config.cue's api.processes):
+    python -m app.api
 
-Production (gunicorn + uvicorn workers):
-    gunicorn main:app -k uvicorn.workers.UvicornWorker -w 4 -b 0.0.0.0:8000
+One process of your own:
+    uvicorn main:app --host 0.0.0.0 --port 8000
 
 Celery worker:
     python -m app.worker
@@ -23,7 +23,8 @@ gRPC server note
 ────────────────
 The Go gateway dials the gRPC port at startup and blocks until connectivity.Ready.
 We start the gRPC server in a daemon thread so it is alive before uvicorn starts
-accepting HTTP.
+accepting HTTP. With several API processes only the first one (app/api/leader.py)
+starts it: the others would share its port without anyone asking them to.
 
 daemon=True guarantees the thread is reaped automatically when the master process
 exits (uvicorn shutdown, SIGTERM, or crash) — no extra cleanup logic required.
@@ -34,8 +35,15 @@ import threading
 
 import uvicorn
 
-from app.api.app import create_app
-from app.config import settings
+from app.api import leader
+
+# Before the app is made: a process that is not the leader keeps its own clones of the schemas (the leader's directory is
+# the one the leader writes to, and a clone is not safe from two processes at once).
+if not leader.claim():
+    os.environ["SCHEMA_CACHE_DIR"] = os.path.join(os.environ.get("SCHEMA_CACHE_DIR", "/tmp/schema_registry"), f"api-{os.getpid()}")
+
+from app.api.app import create_app  # noqa: E402
+from app.config import settings  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -81,13 +89,13 @@ def _start_grpc_server() -> None:
         logger.exception("Failed to start gRPC server thread")
 
 
-# Start immediately at import time so gunicorn/uvicorn workers all have it.
-_start_grpc_server()
+# Start immediately at import time, in the leader process only.
+if leader.is_leader():
+    _start_grpc_server()
 
 
 if __name__ == "__main__":
-    from app.tls import build_ssl_context
-    ssl_ctx = build_ssl_context()
+    from app.tls import uvicorn_tls_options
 
     uvicorn.run(
         "main:app",
@@ -95,5 +103,5 @@ if __name__ == "__main__":
         port=settings.PORT,
         reload=settings.DEBUG,
         log_level="debug" if settings.DEBUG else "info",
-        ssl=ssl_ctx,
+        **uvicorn_tls_options(),
     )

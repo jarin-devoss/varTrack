@@ -91,6 +91,28 @@ def build_ssl_context() -> ssl.SSLContext | None:
     return ctx
 
 
+def uvicorn_tls_options() -> dict:
+    """
+    The TLS arguments uvicorn takes (it takes files, not a context, so that each of several processes can load them),
+    or {} for plain HTTP. The same certificate, key and client-CA rules as build_ssl_context.
+    """
+    import ssl as _ssl
+
+    from app.config import settings
+
+    if not settings.MTLS_ENABLED:
+        return {}
+    bundle = _resolve_bundle(settings)
+    if bundle is None:
+        _no_certificate("MTLS_ENABLED=true but no cert available — set TLS_CERT_FILE/TLS_KEY_FILE or TLS_SELF_SIGNED=true",
+                        "plain HTTP")
+        return {}
+    options: dict = {"ssl_certfile": bundle.cert_file, "ssl_keyfile": bundle.key_file}
+    if bundle.ca_file:
+        options.update(ssl_ca_certs=bundle.ca_file, ssl_cert_reqs=int(_ssl.CERT_REQUIRED))
+    return options
+
+
 def build_grpc_server_credentials():
     """
     Return grpc.ServerCredentials for the gRPC listener, or None for insecure.

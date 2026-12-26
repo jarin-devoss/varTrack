@@ -539,6 +539,32 @@ worker: concurrency=8 (config.cue workers.concurrency), max_tasks_per_child=200 
 
 ---
 
+## `api`
+
+How the orchestrator's API runs: the process that answers the web UI's reads and the gRPC calls of the gateway.
+
+```cue
+api: {
+  processes:     4     // processes that serve the API's HTTP, 1 to 64 (default 1)
+  max_in_flight: 128   // requests one process answers at once; more are refused with 503 (default 64)
+}
+```
+
+| Key | Meaning | Default | Allowed |
+|---|---|---|---|
+| `processes` | Processes that serve the API's HTTP. One process uses one core for Python; several let the web UI's reads use more | `1` | 1 to 64 |
+| `max_in_flight` | Requests one process answers at once. The next one is refused at once with `503` and `Retry-After: 1`, so a burst is shed and not queued until it times out. `/v1/health`, `/health/*` and `/metrics` are never refused | `64` | 1 to 10000 |
+
+Both keys are optional. A value outside its range is refused when the file is loaded, with the key named.
+
+**Both are defaults for the machine.** Each is read from the first of these that names it: the environment (`VARTRACK_API_PROCESSES`, `VARTRACK_API_MAX_IN_FLIGHT`), `config.cue`'s `api`, the default.
+
+**Start the API with `python -m app.api`** for these to apply. With more than one process, the first one to start runs the gRPC server on `GRPC_PORT`, the schema refresh and the first comparison of every sink; the others serve HTTP only. If the first one stops, the next process that starts takes its place. `uvicorn main:app` still starts one process of its own.
+
+The web UI's reads also keep what they read from the ledger for as long as nothing is written, and the permission engine's answers for each session for `UI_PERMISSION_CACHE_SECONDS` (15): see [High availability and scaling](../operations/high-availability.md).
+
+---
+
 ## `sync_limits`
 
 How many syncs may write to a store at once, **across all workers**. `workers.concurrency` is how many a worker container runs; a limit is how many a store takes, however many workers there are. Without `sync_limits` a datasource has no limit.

@@ -16,7 +16,7 @@ from app.api.routers import ui
 from app.pipeline import rule_layers, stage_etl
 from app.pipeline.models import ETLResult, PayloadContext
 from app.tasks import etl
-from app.ui import access, ledger, views
+from app.ui import access, ledger, snapshot, views
 
 
 def _ctx(branch="main", **rule):
@@ -103,7 +103,7 @@ def refused_rule(monkeypatch):
     rule_layers._refused["acme"] = {("gitea", "zookeeper"): (rule, why)}
     monkeypatch.setattr(ui, "_rules", lambda tenant: [])
     monkeypatch.setattr(ui, "_tenants", lambda request, tenant: ["acme"])
-    monkeypatch.setattr(ledger, "list_targets", lambda tenant: [])
+    monkeypatch.setattr(snapshot, "list_targets", lambda tenant: [])
     yield rule, why
     rule_layers._refused.clear()
 

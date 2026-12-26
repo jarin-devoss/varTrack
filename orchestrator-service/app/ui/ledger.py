@@ -19,6 +19,9 @@ Keys
   vt:ui:task:{task_id}                       JSON  task summary (7 days)
   vt:ui:tasks:{tenant}                       LIST  task ids, newest first
   vt:ui:events:{tenant}                      LIST  event JSON, newest first
+  vt:ui:gen:{tenant}                         HASH  how many times each part ("targets", "tasks", "events") was written;
+                                             every write below adds one after it, so a reader that keeps what it read
+                                             (app/ui/snapshot.py) knows when it is out of date
 """
 from __future__ import annotations
 
@@ -62,6 +65,24 @@ def _redis():
 
 def _key(*parts: str) -> str:
     return "vt:ui:" + ":".join(parts)
+
+
+def _bump(r, tenant: str, part: str) -> None:
+    """Count a write of *part* ("targets", "tasks" or "events") of the tenant's ledger. It comes after the write: a reader
+    that sees the new count then finds the new data, and one that read the data first only reads it once more. A count
+    that cannot be raised is logged and does not fail the write: the snapshot also drops what it holds after a while."""
+    try:
+        r.hincrby(_key("gen", tenant), part, 1)
+    except Exception:
+        logger.warning("ui ledger: the %s generation of %s could not be raised", part, tenant)
+
+
+def generations(tenant: str) -> dict[str, int]:
+    """How many times each part of the tenant's ledger was written: {"targets": n, "tasks": n, "events": n}."""
+    held = _redis().hgetall(_key("gen", tenant))
+    if not isinstance(held, dict):
+        raise TypeError("the ledger's generations were not a hash")
+    return {part: int(held.get(part) or 0) for part in ("targets", "tasks", "events")}
 
 
 def now_iso(ts: float | None = None) -> str:
@@ -275,6 +296,7 @@ def record_target(
             doc["keySpace"] = space
         r.set(key, json.dumps(doc))
         r.sadd(_key("targets", tenant), f"{datasource}|{env}")
+        _bump(r, tenant, "targets")
     except Exception:
         logger.warning("ui ledger: record_target failed", exc_info=True)
 
@@ -297,6 +319,7 @@ def record_waiting(*, tenant: str, platform: str, datasource: str, env: str, rep
                    "secretDigests": {}, "desiredByFile": {}, "pendingPrune": {}, "lastSync": sync}
             r.sadd(_key("targets", tenant), f"{datasource}|{env}")
         r.set(key, json.dumps(doc))
+        _bump(r, tenant, "targets")
     except Exception:
         logger.warning("ui ledger: record_waiting failed", exc_info=True)
 
@@ -347,6 +370,7 @@ def let_go(*, tenant: str, datasource: str, env: str, entries: dict[str, Iterabl
         else:
             doc.pop("letGo", None)
         r.set(key, json.dumps(doc))
+        _bump(r, tenant, "targets")
     except Exception:
         logger.warning("ui ledger: let_go failed", exc_info=True)
 
@@ -374,6 +398,7 @@ def settle_let_go(*, tenant: str, datasource: str, env: str, gone: Collection[st
         else:
             doc.pop("letGo", None)
         r.set(key, json.dumps(doc))
+        _bump(r, tenant, "targets")
     except Exception:
         logger.warning("ui ledger: settle_let_go failed", exc_info=True)
 
@@ -389,6 +414,7 @@ def update_target_sync(*, tenant: str, datasource: str, env: str, sync: dict[str
         doc = json.loads(raw)
         doc["lastSync"] = sync
         r.set(key, json.dumps(doc))
+        _bump(r, tenant, "targets")
     except Exception:
         logger.warning("ui ledger: update_target_sync failed", exc_info=True)
 
@@ -404,6 +430,7 @@ def record_task(task: dict[str, Any], *, tenant: str, new: bool = False) -> None
             r.lrem(lst, 0, task["taskId"])
             r.lpush(lst, task["taskId"])
             r.ltrim(lst, 0, MAX_TASKS - 1)
+        _bump(r, tenant, "tasks")
     except Exception:
         logger.warning("ui ledger: record_task failed", exc_info=True)
 
@@ -420,6 +447,7 @@ def record_task_if_absent(task: dict[str, Any], *, tenant: str, listed: bool = T
             r.lrem(lst, 0, task["taskId"])
             r.lpush(lst, task["taskId"])
             r.ltrim(lst, 0, MAX_TASKS - 1)
+        _bump(r, tenant, "tasks")
         return True
     except Exception:
         logger.warning("ui ledger: record_task_if_absent failed", exc_info=True)
@@ -451,6 +479,7 @@ def record_event(
         lst = _key("events", tenant)
         r.lpush(lst, json.dumps(event))
         r.ltrim(lst, 0, MAX_EVENTS - 1)
+        _bump(r, tenant, "events")
     except Exception:
         logger.warning("ui ledger: record_event failed", exc_info=True)
 
@@ -494,6 +523,7 @@ def forget_target(tenant: str, datasource: str, env: str) -> bool:
         removed = r.delete(_key("target", tenant, datasource, env))
         r.srem(_key("targets", tenant), f"{datasource}|{env}")
         r.delete(f"vt:ui:drift:{tenant}:{datasource}:{env}")
+        _bump(r, tenant, "targets")
         return bool(removed)
     except Exception:
         logger.warning("ui ledger: forget_target failed", exc_info=True)

@@ -27,6 +27,11 @@ service Authz {
   // Decide answers one question: may this caller take this action on this rule?
   rpc Decide(DecideRequest) returns (Decision);
 
+  // DecideMany answers several questions about one rule for one caller in one call: the answers
+  // Decide would give, in the order of the questions. A page that shows the environments of a rule
+  // asks once instead of once per environment.
+  rpc DecideMany(DecideManyRequest) returns (DecideManyResponse);
+
   // ReadableRules judges many rules at once for one caller: the rules they may
   // read, with what they may do. The caller filters its lists by this set before
   // it counts a page.
@@ -122,6 +127,32 @@ message Decision {
   // The tenant the caller was judged to act for: declared in config.cue, one the rule allows
   // and one the caller's Git access reaches. What a grant carries, never the requested name.
   string tenant = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Question is one of the questions of a DecideMany: what Decide takes besides the caller and the rule.
+message Question {
+  // read, dry_run, sync, validate or list.
+  string action = 1 [(google.api.field_behavior) = REQUIRED];
+  string env         = 2 [(google.api.field_behavior) = OPTIONAL];
+  string source_repo = 3 [(google.api.field_behavior) = OPTIONAL];
+  string file_path   = 4 [(google.api.field_behavior) = OPTIONAL];
+}
+
+message DecideManyRequest {
+  repeated Identity identities = 1 [(google.api.field_behavior) = REQUIRED];
+  // The rule every question is about.
+  RuleFacts rule = 2 [(google.api.field_behavior) = REQUIRED];
+  string tenant_id = 3 [(google.api.field_behavior) = OPTIONAL];
+  // "cli" or "ui": the way in, as in DecideRequest.
+  string via = 4 [(google.api.field_behavior) = OPTIONAL];
+  // At most 256 questions; a call with more is refused.
+  repeated Question questions = 5 [(google.api.field_behavior) = REQUIRED];
+}
+
+message DecideManyResponse {
+  // One decision per question, in the order asked. A question the engine cannot answer fails the call, as it
+  // fails a Decide.
+  repeated Decision decisions = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 message ReadableRulesRequest {

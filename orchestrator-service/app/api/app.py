@@ -6,6 +6,7 @@ FastAPI application factory.
 from __future__ import annotations
 
 import logging
+import os
 import time
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
@@ -32,8 +33,10 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Read every sink once in the background, so the web UI's first page is
     # served from the comparison cache instead of waiting on each sink.
     import threading
+    from app.api import leader
     from app.api.routers import ui as ui_router
-    threading.Thread(target=ui_router.warm_up, name="ui_warm_up", daemon=True).start()
+    if leader.is_leader():
+        threading.Thread(target=ui_router.warm_up, name="ui_warm_up", daemon=True).start()
 
     # Initialise monitoring (idempotent — safe if worker already called it).
     try:
@@ -58,11 +61,13 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Start admin server on a SEPARATE port so health probes and Prometheus
     # scrapes never compete with webhook traffic.
     # Runs in a daemon thread — automatically stops when the main process exits.
+    # With several API processes the leader runs it: the others would bind the same port.
     try:
-        from app.admin.server import get_admin_server
-        _admin = get_admin_server()
-        _admin.start()
-        app.state.admin_server = _admin
+        if leader.is_leader():
+            from app.admin.server import get_admin_server
+            _admin = get_admin_server()
+            _admin.start()
+            app.state.admin_server = _admin
     except Exception:
         logger.warning("admin server: failed to start — health/metrics on main port only", exc_info=True)
 
@@ -154,6 +159,10 @@ def create_app() -> FastAPI:
     app.add_middleware(RequestIDMiddleware)
     app.add_middleware(CorrelationIDMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
+    # Outermost: a request this process has no room for is refused before anything else is spent on it.
+    from app.api import options
+    from app.api.middlewares.in_flight import InFlightMiddleware
+    app.add_middleware(InFlightMiddleware, limit=options.resolve(os.environ, settings.API).max_in_flight.value)
 
     # OTel auto-instrumentation — registered here (not in lifespan) so it is
     # part of the middleware stack before the first request arrives.
@@ -195,7 +204,8 @@ def create_app() -> FastAPI:
         circuit_ok = breaker.state is not CircuitState.OPEN
         broker_ok  = _check_broker()
         redis_ok   = _check_redis_backend()
-        grpc_ok    = _check_grpc_thread()
+        from app.api import leader
+        grpc_ok    = _check_grpc_thread() if leader.is_leader() else True      # only the leader serves gRPC
 
         from app import dependencies
 

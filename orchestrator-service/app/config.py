@@ -40,6 +40,7 @@ CUE → settings mappings
   global_tags["schema_ttl"]           → SCHEMA_TTL_SECONDS (int)
   workers { concurrency, max_tasks_per_child } → WORKERS (a dict; app/worker/options.py reads it,
                                       under the command line and the environment)
+  api { processes, max_in_flight }    → API (a dict; app/api/options.py reads it, under the environment)
 
 HOST and PORT are derived from ORCHESTRATOR_HTTP_ADDR.
 DEBUG and CORS_ORIGINS are env-var-only.
@@ -365,6 +366,12 @@ def _bundle_overrides(bundle: dict[str, Any]) -> dict[str, Any]:
     if isinstance(workers, dict) and workers:
         overrides["WORKERS"] = dict(workers)
 
+    # ── The API ───────────────────────────────────────────────────────────────
+    # Checked when the bundle was loaded (api.processes is 1 to 64); the environment is over it, as for the workers.
+    api = bundle.get("api")
+    if isinstance(api, dict) and api:
+        overrides["API"] = dict(api)
+
     return overrides
 
 
@@ -423,6 +430,10 @@ class _Settings:
     # config.cue's workers block (concurrency, max_tasks_per_child), empty when it has none.
     # Read by app/worker/options.py, which puts the environment and the command line over it.
     WORKERS: dict[str, int] = {}
+
+    # config.cue's api block (processes, max_in_flight), empty when it has none. Read by app/api/options.py,
+    # which puts the environment over it.
+    API: dict[str, int] = {}
 
     # ── Schema registry ───────────────────────────────────────────────────────
     SCHEMA_CACHE_DIR: Path    = Path(os.getenv("SCHEMA_CACHE_DIR", "/tmp/schema_registry"))

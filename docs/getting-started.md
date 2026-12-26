@@ -114,7 +114,7 @@ pip install -e .
 export CONFIG_PATH=../config.cue PYTHONPATH=app/generated/proto/python   # the stubs buf generate wrote
 
 # API + gRPC server
-uvicorn main:app --host 0.0.0.0 --port 8000 &
+python -m app.api &
 
 # Celery worker (separate terminal)
 python -m app.worker

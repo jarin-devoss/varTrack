@@ -126,6 +126,11 @@ class OrchestratorMetrics:
             ["limit"],
             registry=self._registry,
         )
+        self._api_refused_total = Counter(
+            "vartrack_api_refused_total",
+            "Requests the API refused with 503 at once because api.max_in_flight were already being answered.",
+            registry=self._registry,
+        )
         self._sync_slot_waits_total = Counter(
             "vartrack_sync_slot_waits_total",
             "Syncs that asked for a slot of a limit and found none free, by how it ended: "
@@ -401,6 +406,9 @@ class OrchestratorMetrics:
     def set_sync_slots(self, limit: str, in_use: int, maximum: int) -> None:
         self._sync_slots_in_use.labels(limit).set(in_use)
         self._sync_slots_max.labels(limit).set(maximum)
+
+    def inc_api_refused(self) -> None:
+        self._api_refused_total.inc()
 
     def inc_sync_slot_wait(self, limit: str, outcome: str) -> None:
         self._sync_slot_waits_total.labels(limit, outcome).inc()

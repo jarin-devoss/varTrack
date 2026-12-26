@@ -137,6 +137,10 @@ func (s *Server) Decide(ctx context.Context, in *pb.DecideRequest) (*pb.Decision
 	if err != nil {
 		return nil, statusOf(err)
 	}
+	return decisionOf(d), nil
+}
+
+func decisionOf(d *Decision) *pb.Decision {
 	return &pb.Decision{
 		Allowed:    d.Allowed,
 		Reason:     d.Reason,
@@ -147,7 +151,38 @@ func (s *Server) Decide(ctx context.Context, in *pb.DecideRequest) (*pb.Decision
 		Permission: d.Permission,
 		Branch:     d.Branch,
 		Tenant:     d.Tenant,
-	}, nil
+	}
+}
+
+// maxQuestions is what one DecideMany may ask: a page of a rule's environments, with room to spare.
+const maxQuestions = 256
+
+// DecideMany implements pb.AuthzServer: the answers Decide would give to each question, for one caller and one rule, in
+// order. The Git platform is asked once for what several questions share (the engine remembers its answers), so a page of
+// many environments costs about one question.
+func (s *Server) DecideMany(ctx context.Context, in *pb.DecideManyRequest) (*pb.DecideManyResponse, error) {
+	if n := len(in.GetQuestions()); n > maxQuestions {
+		return nil, status.Errorf(codes.InvalidArgument, "%d questions in one call; at most %d", n, maxQuestions)
+	}
+	identities := identitiesOf(in.GetIdentities())
+	out := &pb.DecideManyResponse{Decisions: make([]*pb.Decision, 0, len(in.GetQuestions()))}
+	for _, q := range in.GetQuestions() {
+		d, err := s.engine.Decide(ctx, Request{
+			Identities: identities,
+			Action:     Action(q.GetAction()),
+			Rule:       factsOf(in.GetRule()),
+			Env:        q.GetEnv(),
+			SourceRepo: q.GetSourceRepo(),
+			TenantID:   in.GetTenantId(),
+			FilePath:   q.GetFilePath(),
+			Via:        in.GetVia(),
+		})
+		if err != nil {
+			return nil, statusOf(err)
+		}
+		out.Decisions = append(out.Decisions, decisionOf(d))
+	}
+	return out, nil
 }
 
 // ReadableRules implements pb.AuthzServer.
