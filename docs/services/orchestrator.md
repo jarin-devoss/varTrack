@@ -24,8 +24,8 @@ Three stages:
 cd orchestrator-service
 pip install -e .
 
-# API + gRPC server
-uvicorn main:app --host 0.0.0.0 --port 8000
+# API + gRPC server (api.processes of config.cue, or VARTRACK_API_PROCESSES, says how many HTTP processes)
+python -m app.api
 
 # Celery worker (separate terminal)
 python -m app.worker

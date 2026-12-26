@@ -87,8 +87,8 @@ services:
   orchestrator-api:
     image: jarin-devoss/orchestrator-service:latest
     networks: [vartrack]
-    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000",
-              "--log-level", "info"]
+    # The processes that serve HTTP are VARTRACK_API_PROCESSES or config.cue's api.processes (1 by default).
+    command: ["python", "-m", "app.api"]
     ports:
       - "${ORCHESTRATOR_PORT:-8000}:8000"
     environment:

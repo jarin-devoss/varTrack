@@ -182,7 +182,7 @@ services:
       context: ..
       dockerfile: orchestrator-service/docker/Dockerfile
     networks: [vartrack]
-    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--log-level", "info"]
+    command: ["python", "-m", "app.api"]
     environment:
       APP_ENV: demo
       # Internal authentication is on: the orchestrator accepts a call only with a signed grant, and the
