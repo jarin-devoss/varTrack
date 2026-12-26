@@ -95,8 +95,7 @@ if leader.is_leader():
 
 
 if __name__ == "__main__":
-    from app.tls import build_ssl_context
-    ssl_ctx = build_ssl_context()
+    from app.tls import uvicorn_tls_options
 
     uvicorn.run(
         "main:app",
@@ -104,5 +103,5 @@ if __name__ == "__main__":
         port=settings.PORT,
         reload=settings.DEBUG,
         log_level="debug" if settings.DEBUG else "info",
-        ssl=ssl_ctx,
+        **uvicorn_tls_options(),
     )

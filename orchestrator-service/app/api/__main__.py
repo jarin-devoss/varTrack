@@ -23,7 +23,7 @@ def main(env: dict | None = None) -> int:
 
     from app.api import leader, options
     from app.config import settings
-    from app.tls import build_ssl_context
+    from app.tls import uvicorn_tls_options
 
     env = os.environ if env is None else env
     try:
@@ -41,7 +41,7 @@ def main(env: dict | None = None) -> int:
         port=settings.PORT,
         workers=processes,
         log_level="debug" if settings.DEBUG else "info",
-        ssl=build_ssl_context(),
+        **uvicorn_tls_options(),
     )
     return 0
 

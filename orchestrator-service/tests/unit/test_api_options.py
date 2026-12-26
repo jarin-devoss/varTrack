@@ -105,3 +105,27 @@ def test_a_process_that_finds_the_lock_taken_is_a_follower(monkeypatch, tmp_path
 
 def test_the_lock_file_is_named_for_the_port():
     assert leader.lock_path(8000).endswith("vartrack-api-8000.leader")
+
+
+# ── TLS, as uvicorn takes it ──────────────────────────────────────────────────
+
+def test_plain_http_has_no_tls_options(monkeypatch):
+    from app import tls
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "MTLS_ENABLED", False, raising=False)
+    assert tls.uvicorn_tls_options() == {}
+
+
+def test_a_certificate_becomes_the_files_uvicorn_takes_and_a_client_ca_makes_it_ask_for_one(monkeypatch):
+    import ssl
+
+    from app import tls
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "MTLS_ENABLED", True, raising=False)
+    monkeypatch.setattr(tls, "_resolve_bundle", lambda s: tls.TLSBundle("c.pem", "k.pem", None))
+    assert tls.uvicorn_tls_options() == {"ssl_certfile": "c.pem", "ssl_keyfile": "k.pem"}
+    monkeypatch.setattr(tls, "_resolve_bundle", lambda s: tls.TLSBundle("c.pem", "k.pem", "ca.pem"))
+    assert tls.uvicorn_tls_options() == {"ssl_certfile": "c.pem", "ssl_keyfile": "k.pem", "ssl_ca_certs": "ca.pem",
+                                         "ssl_cert_reqs": int(ssl.CERT_REQUIRED)}
