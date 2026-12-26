@@ -3,7 +3,7 @@ import { mapFileResult, mapTaskState } from '../api/live';
 import type { RuleView } from '../api/types';
 import { toCue } from '../features/rule/DefinitionTab';
 import { resolvedVia } from '../features/rule/resolution';
-import { taskStages } from '../features/tasks';
+import { formatWait, taskStages } from '../features/tasks';
 import { makeRule, makeSync, makeTarget as target, makeTask } from '../test/builders';
 import { EMPTY_FACETS, facetCounts, facetsFromParams, filterRules, writeFacets } from './filters';
 import { diffable, needsAttention, ruleSync, ruleSyncState, targetNote, targetSync, worstDrift } from './status';
@@ -231,5 +231,13 @@ describe('time formatting', () => {
     expect(relativeTime(undefined, NOW)).toBe('—');
     expect(formatDuration('2026-10-11T12:00:00Z', '2026-10-11T12:00:02.500Z')).toBe('2.5s');
     expect(formatDuration('2026-10-11T12:00:00Z', '2026-10-11T12:03:04Z')).toBe('3m 04s');
+  });
+});
+
+describe('formatWait', () => {
+  it('says a wait a person can read', () => {
+    expect(formatWait(0.02)).toBe('under 0.1 s');
+    expect(formatWait(2.44)).toBe('2.4 s');
+    expect(formatWait(65)).toBe('1 min 5 s');
   });
 });

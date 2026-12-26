@@ -184,6 +184,11 @@ export interface Task {
   submittedBy?: string;
   dryRun: boolean;
   createdAt: string;
+  /** When the gateway got the delivery, and when it was put on the queue (a task its sender did not time has neither). */
+  receivedAt?: string;
+  queuedAt?: string;
+  /** Seconds the task waited: `queue` before a worker started it, `lock` for the sync locks, `slot` for a slot of a sync limit. */
+  waited?: { queue?: number; lock?: number; slot?: number };
   finishedAt?: string;
   files: FileResult[];
   /** A dry run's report of what a sync would delete, per environment (empty when nothing, or when the rule does not prune). */
