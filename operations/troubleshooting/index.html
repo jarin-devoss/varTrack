@@ -2208,6 +2208,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#a-sync-is-slow" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A sync is slow
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#a-sync-failed" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2718,6 +2729,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#a-sync-is-slow" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A sync is slow
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#a-sync-failed" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2948,6 +2970,38 @@ example which branch rule chose a sync's environment (<code>env_resolve via=bran
 the task ends <em>nothing to do: branch … feeds no environment of …</em> and nothing is written.
 There is no <code>default</code> environment. See <a href="../../concepts/environment-resolution/">Environment resolution</a>.</p>
 </div>
+<hr />
+<h2 id="a-sync-is-slow">A sync is slow<a class="headerlink" href="#a-sync-is-slow" title="Permanent link">&para;</a></h2>
+<p>Open the task in the web UI: under <em>Duration</em> it says <strong>Waited</strong>, in three parts. Together with the duration they say where
+the time went:</p>
+<table>
+<thead>
+<tr>
+<th>Waited</th>
+<th>Meaning</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>on the queue</strong></td>
+<td>The task sat in Celery's queue until a worker had a free process. A long queue wait with short syncs means there are too few worker processes for the pushes that arrive</td>
+<td>Raise <code>workers.concurrency</code> or run more worker containers (<a href="../high-availability/#workers-how-many-syncs-at-once">Workers</a>); <code>vartrack_task_queue_wait_seconds</code> shows it for every task</td>
+</tr>
+<tr>
+<td><strong>for the sync locks</strong></td>
+<td>Another sync of the same place (the same environment of the same datasource) was running. Syncs of one place go one at a time</td>
+<td>Nothing is wrong unless it is long: the earlier sync is slow, or pushes to one branch arrive faster than one sync can finish; <code>vartrack_task_lock_wait_seconds</code></td>
+</tr>
+<tr>
+<td><strong>for a slot</strong></td>
+<td>A <a href="../../configuration/bundle/#sync_limits"><code>sync_limits</code></a> limit of the datasource had no free slot</td>
+<td>Raise the limit's <code>max_at_once</code>, or accept the wait</td>
+</tr>
+</tbody>
+</table>
+<p>A task that waited for neither the locks nor a slot says 0 for both. The same numbers, for a run of commits at a fixed
+rate, come from <code>e2e/load/commit_to_live.py</code>.</p>
 <hr />
 <h2 id="a-sync-failed">A sync failed<a class="headerlink" href="#a-sync-failed" title="Permanent link">&para;</a></h2>
 <p>The task's error, and the <code>SyncFailed</code> or <code>ValidationFailed</code> event, say why:</p>

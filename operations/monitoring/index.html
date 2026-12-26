@@ -2969,6 +2969,18 @@ them different ports — the e2e stack uses <code>ADMIN_PORT=9093</code> and <co
 <td>Messages waiting per queue</td>
 </tr>
 <tr>
+<td><code>vartrack_task_queue_wait_seconds</code></td>
+<td>histogram</td>
+<td>—</td>
+<td>How long a sync task sat on the queue: from being queued to a worker starting it (counted once, at its first start)</td>
+</tr>
+<tr>
+<td><code>vartrack_task_lock_wait_seconds</code></td>
+<td>histogram</td>
+<td>—</td>
+<td>How long a sync task waited for the <a href="../high-availability/#orchestrator">sync locks</a> of the places it writes</td>
+</tr>
+<tr>
 <td><code>orch_etl_stage_duration_seconds</code></td>
 <td>histogram</td>
 <td><code>stage</code></td>
