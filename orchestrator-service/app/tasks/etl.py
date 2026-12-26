@@ -30,7 +30,7 @@ from app.pipeline.env_resolver import heal_branches
 from app.pipeline.repo_scope import RepositoryNotAllowed
 from app.pipeline.stage_payload import run_stage_payload
 from app.pipeline.stage_etl import run_stage_etl
-from app.pipeline import sync_slots
+from app.pipeline import stage_sync, sync_slots
 from app.pipeline.stage_sync import run_stage_sync, sync_result_to_dict
 from app.pipeline.models import PayloadContext, ETLResult
 from app.ui import ledger
@@ -158,6 +158,17 @@ def _error_files(etl: Any) -> list[dict[str, Any]]:
     return [{"file": path, "status": "error", "error": etl.failure(path)} for path in etl.errors]
 
 
+def _wait_metric(kind: str, seconds: float) -> None:
+    """Record a wait of a task (kind: "queue" or "lock") to the metrics backend; silently ignored if unavailable."""
+    try:
+        from app.monitoring import get_metrics
+        m = get_metrics()
+        if m:
+            (m.observe_task_queue_wait if kind == "queue" else m.observe_task_lock_wait)(seconds)
+    except Exception:
+        pass
+
+
 def _say_nothing(outcome: str) -> None:
     """What a sync that is no branch push says to the Git poll."""
 
@@ -252,11 +263,16 @@ def process_webhook_task(
     tenant_id:   str = "default",
     dry_run:     bool = False,
     write_all:   bool = False,
+    queued_at:   float = 0.0,
 ) -> dict[str, Any]:
-    """Payload → ETL → Sync pipeline in a single Celery task."""
+    """Payload → ETL → Sync pipeline in a single Celery task.
+
+    *queued_at*: when the task was put on the queue (epoch seconds; 0 when the sender does not say). The task records how
+    long it sat there, and how long it then waited for the sync locks and for a slot (recorder.waited)."""
     from celery.exceptions import SoftTimeLimitExceeded
 
     task_id = self.request.id
+    stage_sync.reset_lock_waited()
 
     # ── bind task context for all downstream log calls ────────────────────────
     _bind_log_context(
@@ -357,7 +373,11 @@ def process_webhook_task(
             pushed_revision=ctx.pushed_sha,
             commit=newest_commit.commit_info(ctx),
             submitted_by="git-poll" if trigger == "git_poll" else None,
+            received_at=received_at,
+            queued_at=queued_at,
         )
+        if queued_at > 0 and not self.request.retries:
+            _wait_metric("queue", time.time() - queued_at)
 
         # Every file of this commit is where it goes already (an earlier push of a burst applied it): nothing to do.
         if not dry_run and newest_commit.already_applied(ctx, datasource, tenant_id):
@@ -473,6 +493,8 @@ def process_webhook_task(
               push_attempts.RETRY if any(r.transient for r in failed) else push_attempts.FAILED)
         if not failed and not waiting and not dry_run:
             push_attempts.release_after(tenant=tenant_id, synced={r.env for r in sync_results if r.status == "ok"})
+        ui_recorder.waited(ui_task, lock=stage_sync.lock_waited(), slot=slot_waited)
+        _wait_metric("lock", stage_sync.lock_waited())
         let_go = ui_recorder.task_finished(ui_task, tenant=tenant_id, etl=etl, results=sync_results,
                                            message=overall if failed else "", note="; ".join(said))
         if let_go and not failed:
@@ -688,6 +710,7 @@ def sync_all_task(
                         }),
                         "headers":     {TRIGGER_HEADER: "self_heal"},
                         "received_at": time.time(),
+                        "queued_at":   time.time(),
                         "rule_config": rule,
                         "tenant_id":   dispatch_tenant,
                         "dry_run":     False,

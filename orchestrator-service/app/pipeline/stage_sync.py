@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextvars
 import fnmatch
 import logging
 import time
@@ -51,6 +52,21 @@ def place_of(datasource: str, rule_config: dict | None, tenant_id: str, env: str
     return destination or f"{tenant_id}:{env}"
 
 
+# Seconds this task has spent waiting for sync locks (target_locks, place_lock), added up since reset_lock_waited().
+# One value per thread of a worker: a task runs in one thread.
+_lock_waited: contextvars.ContextVar[float] = contextvars.ContextVar("vartrack_lock_waited", default=0.0)
+
+
+def reset_lock_waited() -> None:
+    """Start counting the lock wait of a new task."""
+    _lock_waited.set(0.0)
+
+
+def lock_waited() -> float:
+    """Seconds this task has waited for sync locks since reset_lock_waited()."""
+    return _lock_waited.get()
+
+
 @contextmanager
 def target_locks(tenant_id: str, datasource: str, envs: Iterable[str],
                  rule_config: dict | None = None) -> Iterator[None]:
@@ -90,6 +106,7 @@ def _take(place: str, label: str) -> Any:
 
     lock = ledger._redis().lock(f"vt:sync-lock:{place}",
                                 timeout=LOCK_LEASE_SECONDS, blocking_timeout=LOCK_WAIT_SECONDS)
+    asked = time.monotonic()
     try:
         acquired = lock.acquire()
     except Exception as exc:  # Redis unreachable: the broker is too
@@ -102,6 +119,7 @@ def _take(place: str, label: str) -> Any:
             raise dependencies.LockUnavailable(f"the sync lock for {label} cannot be taken: {exc}") from None
         logger.warning("sync lock for %s not taken (no lock outside production): %s", label, exc)
         return None
+    _lock_waited.set(_lock_waited.get() + (time.monotonic() - asked))
     if not acquired:
         raise TargetBusy(f"another sync of {label} is still running after {LOCK_WAIT_SECONDS}s")
     return lock

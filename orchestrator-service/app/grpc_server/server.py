@@ -153,6 +153,7 @@ class OrchestratorServicer:
                 "raw_payload": request.raw_payload,
                 "headers": dict(request.headers),
                 "received_at": _proto_ts_to_float(request.received_at),
+                "queued_at": time.time(),
                 "rule_config": rule_config,
                 "tenant_id": tenant,
             },

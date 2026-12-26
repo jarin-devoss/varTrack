@@ -8,6 +8,7 @@ on any error, so recording can never fail a sync.
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 
 from app.ui import ledger
@@ -42,6 +43,8 @@ def task_started(
     resumed: bool = False,
     pushed_revision: str = "",
     commit: tuple[str, str] | None = None,
+    received_at: float = 0.0,
+    queued_at: float = 0.0,
 ) -> dict[str, Any] | None:
     """*preview*: a dry run started to learn what a sync would delete. It is recorded (its page answers) but not
     listed, and it leaves no events: nobody asked for a sync, so nothing in the history says one ran.
@@ -50,8 +53,13 @@ def task_started(
     sync it records was started before, so the history does not say it started again.
 
     *pushed_revision*: the commit the push named, when *revision* is a newer one of its branch that is applied
-    instead; *commit* is then that one's (message, author), which the payload does not have."""
+    instead; *commit* is then that one's (message, author), which the payload does not have.
+
+    *received_at*, *queued_at*: when the gateway got the delivery and when it was put on the queue (epoch seconds, 0 when
+    not known). The task keeps both, and `waited.queue`: from the queue to now, which is how long it sat there. A
+    task coming back from the queue (*resumed*) has no queue wait of its own: its first start said it."""
     try:
+        started = time.time()
         rule = f"{platform}/{datasource}"
         repo = ledger.repo_name(repo_url)
         pushed_message, author = _commit_info(parsed_payload)
@@ -72,7 +80,10 @@ def task_started(
             **({"pushedRevision": pushed_revision} if pushed_revision else {}),
             "submittedBy": submitted_by or author or None,
             "dryRun": dry_run,
-            "createdAt": ledger.now_iso(),
+            "createdAt": ledger.now_iso(started),
+            **({"receivedAt": ledger.now_iso(received_at)} if received_at > 0 else {}),
+            **({"queuedAt": ledger.now_iso(queued_at)} if queued_at > 0 else {}),
+            **({"waited": {"queue": round(max(0.0, started - queued_at), 3)}} if queued_at > 0 and not resumed else {}),
             "files": [],
             "_commitMessage": message,
             "_author": author,
@@ -103,6 +114,14 @@ def task_started(
     except Exception:
         logger.warning("ui recorder: task_started failed", exc_info=True)
         return None
+
+
+def waited(task: dict[str, Any] | None, *, lock: float = 0.0, slot: float = 0.0) -> None:
+    """Add to a task's `waited` what it spent waiting for the sync locks and for a slot of a sync limit, in seconds. It is
+    kept with the task by the next record (task_finished). A task that waited for neither says 0 for both."""
+    if not task:
+        return
+    task["waited"] = {**(task.get("waited") or {}), "lock": round(max(0.0, lock), 3), "slot": round(max(0.0, slot), 3)}
 
 
 def task_queued(
