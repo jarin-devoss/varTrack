@@ -558,6 +558,7 @@ def sync_rule(request: Request, platform: str, datasource: str, body: SyncReques
                 }),
                 "headers": {ledger.TRIGGER_HEADER: "ui", **({ledger.PREVIEW_HEADER: "1"} if body.preview else {})},
                 "received_at": time.time(),
+                "queued_at": time.time(),
                 "rule_config": rule_config,
                 "tenant_id": tenant,
                 "dry_run": dry_run,

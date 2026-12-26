@@ -24,6 +24,7 @@ def _dispatch(head: git_poll.Head, sha: str) -> None:
             "raw_payload": git_poll.push_payload(head.repo_url, head.branch, sha),
             "headers":     {TRIGGER_HEADER: "git_poll"},
             "received_at": time.time(),
+            "queued_at":   time.time(),
             "rule_config": head.rule,
             "tenant_id":   head.tenant,
             "dry_run":     False,

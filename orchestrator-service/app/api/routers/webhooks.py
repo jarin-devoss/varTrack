@@ -112,6 +112,7 @@ async def ingest_webhook(
                 "raw_payload": raw_payload,
                 "headers":     dict(request.headers),
                 "received_at": received_at,
+                "queued_at":   time.time(),
                 "rule_config": rule_config,
                 "tenant_id":   tenant_id,
             },
