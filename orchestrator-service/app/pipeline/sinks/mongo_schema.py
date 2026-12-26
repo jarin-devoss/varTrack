@@ -283,17 +283,21 @@ def _about(count: int) -> str:
 def _repeats_pipeline(fields: list[str], sparse: bool) -> list[dict]:
     """The aggregate that counts the values a unique index on *fields* would meet twice: {values, documents, missing}.
     A document holds a value once however many times its array repeats it, and a missing field reads as null, as in the
-    index; a sparse index leaves out a document that has none of its fields."""
+    index; a sparse index leaves out a document that has none of its fields.
+
+    Each array is made a set inside its own document before it is unwound, so one document gives one row per value and
+    one group counts the documents; grouping by (value, document) first would hold every row of the collection in
+    memory twice."""
     names = [f"k{i}" for i in range(len(fields))]
     pipeline: list[dict] = []
     if sparse:
         pipeline.append({"$match": {"$or": [{field_: {"$exists": True}} for field_ in fields]}})
-    pipeline.append({"$project": {name: f"${field_}" for name, field_ in zip(names, fields)}})
+    pipeline.append({"$project": {name: {"$cond": [{"$isArray": f"${field_}"}, {"$setUnion": [f"${field_}", []]}, f"${field_}"]}
+                                  for name, field_ in zip(names, fields)}})
     for name in names:
         pipeline.append({"$unwind": {"path": f"${name}", "preserveNullAndEmptyArrays": True}})
     pipeline += [
-        {"$group": {"_id": {"v": {name: {"$ifNull": [f"${name}", None]} for name in names}, "d": "$_id"}}},
-        {"$group": {"_id": "$_id.v", "n": {"$sum": 1}}},
+        {"$group": {"_id": {name: {"$ifNull": [f"${name}", None]} for name in names}, "n": {"$sum": 1}}},
         {"$match": {"n": {"$gt": 1}}},
         {"$group": {"_id": None, "values": {"$sum": 1}, "documents": {"$sum": "$n"},
                     "missing": {"$sum": {"$cond": [{"$and": [{"$eq": [f"$_id.{name}", None]} for name in names]}, 1, 0]}}}},

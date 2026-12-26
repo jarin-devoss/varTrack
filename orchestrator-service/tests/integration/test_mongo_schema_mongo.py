@@ -259,6 +259,16 @@ def test_documents_without_the_field_repeat_unless_the_index_is_sparse_and_an_ar
     sink.close()
 
 
+def test_a_value_inside_arrays_counts_once_per_document_however_often_one_array_repeats_it(server, repository):
+    _kind, url, name, db = server
+    db["users"].insert_many([{"tags": ["a", "a", "b"]}, {"tags": ["a"]}, {"tags": ["c", "c"]}])
+    sink = _sink(url, name)
+    plan = sink.plan(_only_users(sink, {"tags_1": _unique("tags", sparse=True)}), "production", FILE)
+    assert plan["problems"] == ["collection users: index tags_1 is unique, and 1 value repeats, in 2 documents: "
+                                "remove the repeats, or drop unique from the index"]
+    sink.close()
+
+
 def test_a_migration_that_fails_is_not_recorded_and_the_earlier_one_is(server, repository):
     kind, url, name, db = server
     db["users"].insert_one({"email": "a@example.com", "version": "one"})     # $inc refuses a string
