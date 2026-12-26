@@ -9,7 +9,7 @@ Seeds the live demo through the real paths:
      files share through "extends"
   1b. The config repo's vartrack.json: one on main, another on develop
   2. Schema registry warm-up for the tenant
-  3. Gitea webhooks on the config repo → gateway /webhooks/{datasource}
+  3. A Gitea webhook per repository → gateway /webhooks/platform/{platform}
   4. Real commits: production config on `main`, staging config on `develop`,
      then a follow-up change on `main` — each push syncs every sink
   4b. gitea-team, a second Git server: the payments org with a private repo,
@@ -23,7 +23,7 @@ Seeds the live demo through the real paths:
      MongoDB is put back by self-heal; Redis and S3 stay out of sync until
      someone syncs them from Git.
 
-Safe to run again: repos and branches are reused, webhooks follow DATASOURCES,
+Safe to run again: repos and branches are reused, the webhook follows the platform,
 and commits made in Gitea since are kept — only the header naming the sinks
 is updated.
 """
@@ -302,7 +302,7 @@ def payments_team() -> None:
              "vartrack.json for payments-config", server=TEAM)
     warm_tenant(TEAM_TENANT, f"{TEAM_GITEA}/{TEAM.org}/{SCHEMA_REPO}.git")
 
-    url = f"{GATEWAY}/webhooks/{TEAM_DATASOURCE}"
+    url = f"{GATEWAY}/webhooks/platform/{TEAM.name}"
     hooks = {h["config"]["url"] for h in gitea("GET", f"/repos/{TEAM.org}/{TEAM_REPO}/hooks", TEAM).json()}
     if url not in hooks:
         gitea("POST", f"/repos/{TEAM.org}/{TEAM_REPO}/hooks", TEAM, json={
@@ -338,7 +338,7 @@ def git_sink() -> None:
         put_file(DEPLOY_REPO, f"charts/checkout-api/{f.relative_to(chart).as_posix()}", f.read_text(),
                  "The checkout chart")
 
-    url = f"{GATEWAY}/webhooks/{GIT_DATASOURCE}"
+    url = f"{GATEWAY}/webhooks/platform/{MAIN.name}"
     hooks = {h["config"]["url"] for h in gitea("GET", f"/repos/{ORG}/{VALUES_REPO}/hooks").json()}
     if url not in hooks:
         gitea("POST", f"/repos/{ORG}/{VALUES_REPO}/hooks", json={
@@ -406,7 +406,8 @@ def main() -> None:
 
     warm_tenant(TENANT, f"{GITEA}/{ORG}/{SCHEMA_REPO}.git")
 
-    wanted = {f"{GATEWAY}/webhooks/{ds}" for ds in DATASOURCES}
+    # One hook for the repository, whatever number of rules read it: the gateway's route names the platform.
+    wanted = {f"{GATEWAY}/webhooks/platform/{MAIN.name}"}
     hooks = {h["config"]["url"]: h["id"] for h in gitea("GET", f"/repos/{ORG}/{CONFIG_REPO}/hooks").json()}
     for url, hook_id in hooks.items():
         if url not in wanted:
