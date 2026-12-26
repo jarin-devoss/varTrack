@@ -14,20 +14,21 @@ from __future__ import annotations
 import logging
 import os
 import sys
+from typing import Mapping
 
 logger = logging.getLogger(__name__)
 
 
-def main(env: dict | None = None) -> int:
+def main(env: Mapping[str, str] | None = None) -> int:
     import uvicorn
 
     from app.api import leader, options
     from app.config import settings
     from app.tls import uvicorn_tls_options
 
-    env = os.environ if env is None else env
+    environment: Mapping[str, str] = os.environ if env is None else env
     try:
-        chosen = options.resolve(env, settings.API)
+        chosen = options.resolve(environment, settings.API)
     except options.ApiOptionError as exc:
         print(f"api: {exc}", file=sys.stderr)
         return 2
