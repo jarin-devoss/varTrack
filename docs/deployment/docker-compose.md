@@ -207,7 +207,7 @@ waits for the seed and runs the 34 suites of `e2e/init/test_runner.py`:
 cd e2e
 docker compose up --build --detach
 docker compose wait e2e-regression # the exit code is the regression's: 0 only when every suite passed
-python3 check_results.py           # 34 suites, none failed, none skipped; prints the table
+python3 check_results.py           # 35 suites, none failed, none skipped; prints the table
 ```
 
 - **A suite that fails fails the run.** `e2e-regression` exits with the runner's status, CI checks the report as well (`e2e/check_results.py`), and the report (`e2e/results/benchmark.json`)
