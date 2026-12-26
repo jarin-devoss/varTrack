@@ -2822,6 +2822,20 @@ the API and in every worker on a host:</p>
 should hold, per file), the web UI's tasks and events, and the locks. Losing it loses that
 history and the inventory prune works from: the next sync of a target prunes nothing, as on a
 first sync. Run Redis with persistence (AOF) in production.</p>
+<p><strong>What the web UI's reads cost.</strong> The API keeps what it read of the ledger (the environments, the newest tasks and events)
+and reads it again only when something was written: each write raises a count in Redis, and a request that finds the
+count it already holds answers from memory. A rule's page is built once for as long as nothing it shows changed, for at
+most five seconds. The permission engine's answers are kept for each signed-in session for <code>UI_PERMISSION_CACHE_SECONDS</code>
+(15), so a permission that was withdrawn works for at most that long on top of the engine's own 60 seconds; sign-out drops
+them, and a page asks for all of a rule's environments in one call. While Redis does not answer, a process that already
+holds the ledger keeps answering from it.</p>
+<p><strong>Several API processes.</strong> One API process answers on one core, about 13 ms of it for a page of the web UI. Set
+<code>api.processes</code> (<a href="../../configuration/bundle/#api"><code>api</code></a>, or <code>VARTRACK_API_PROCESSES</code>) and start the API with
+<code>python -m app.api</code> to serve HTTP from more. The first process runs the gRPC server on <code>GRPC_PORT</code>, the admin port
+(<code>/health</code> and <code>/metrics</code>) and the schema refresh; the others serve HTTP only, keep their own clones of the schemas under
+<code>SCHEMA_CACHE_DIR</code>, and are not scraped (the API's metrics are the first process's). When the first stops, the next
+process that starts takes its place. Each process refuses a request past <code>api.max_in_flight</code> (64) at once with <code>503</code> and
+<code>Retry-After: 1</code> (<code>vartrack_api_refused_total</code>), and the web UI asks a refused read once more.</p>
 <h2 id="scheduler">scheduler<a class="headerlink" href="#scheduler" title="Permanent link">&para;</a></h2>
 <p>One per deployment: it queues the <a href="../../services/orchestrator/#the-scheduler-and-the-git-poll">Git poll</a>, and a worker
 runs it. It holds no state worth keeping. While it is down no lost webhook is found, pushes keep syncing, and the next

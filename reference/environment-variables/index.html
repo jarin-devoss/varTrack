@@ -2987,6 +2987,21 @@ not in the environment — see <a href="../../operations/high-availability/#gate
 <td>Worker only. A pool process is replaced after this many syncs, <code>0</code> for never. Over <code>config.cue</code>'s <code>workers.max_tasks_per_child</code>; the default is 200</td>
 </tr>
 <tr>
+<td><code>VARTRACK_API_PROCESSES</code></td>
+<td>—</td>
+<td>API only, started with <code>python -m app.api</code>. Processes that serve the API's HTTP (1 to 64). Over <code>config.cue</code>'s <code>api.processes</code>; the default is 1. <a href="../../configuration/bundle/#api"><code>api</code></a></td>
+</tr>
+<tr>
+<td><code>VARTRACK_API_MAX_IN_FLIGHT</code></td>
+<td>—</td>
+<td>API only. Requests one process answers at once (1 to 10000); the next is refused with <code>503</code> and <code>Retry-After: 1</code>. Over <code>config.cue</code>'s <code>api.max_in_flight</code>; the default is 64</td>
+</tr>
+<tr>
+<td><code>UI_PERMISSION_CACHE_SECONDS</code></td>
+<td><code>15</code></td>
+<td>API only. How long the permission engine's answers are kept for the session they were asked for. <code>0</code> keeps none</td>
+</tr>
+<tr>
 <td><code>WORKER_CONCURRENCY</code></td>
 <td>—</td>
 <td><strong>Deprecated</strong>: the old name of <code>VARTRACK_WORKER_CONCURRENCY</code>, read for one release with a warning</td>
