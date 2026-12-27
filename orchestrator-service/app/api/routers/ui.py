@@ -281,6 +281,13 @@ def _hidden(viewer: access.Viewer, tenants: list[str]) -> list[dict]:
             if p in cfg.platforms and p not in connected]
 
 
+def _stale(tenants: list[str]) -> dict[str, str]:
+    """{"stale": since} when what this page shows of a tenant's ledger was not checked against Redis since then (Redis
+    does not answer, app/ui/snapshot.py), else nothing. The page says so; the data is the last it read."""
+    since = [found for t in tenants if (found := snapshot.stale_since(t))]
+    return {"stale": min(since)} if since else {}
+
+
 @router.get("/rules")
 def list_rules(request: Request, tenant: str | None = Query(None),
                viewer: access.Viewer = Depends(_viewer)) -> dict[str, Any]:
@@ -292,7 +299,7 @@ def list_rules(request: Request, tenant: str | None = Query(None),
         rules += [{**views.rule_view(rule, t, records, tasks), "canSync": perm.can_sync} for rule, perm in visible]
     rules += _refused_views(viewer, tenants)
     hidden = _hidden(viewer, tenants)
-    return {"rules": rules, **({"hidden": hidden} if hidden else {})}
+    return {"rules": rules, **({"hidden": hidden} if hidden else {}), **_stale(tenants)}
 
 
 def _refused_views(viewer: access.Viewer, tenants: list[str]) -> list[dict[str, Any]]:
@@ -331,7 +338,7 @@ def get_rule(request: Request, platform: str, datasource: str, tenant: str | Non
                 list(pool.map(lambda rec: views.compare(rule, tenant, rec, fresh=True), fed))
     view = views.rule_view(rule, tenant, records, snapshot.list_tasks(tenant, limit=200))
     _say_what_feeds(viewer, rule, tenant, view.get("targets") or [])
-    return {**view, "canSync": perm.can_sync}
+    return {**view, "canSync": perm.can_sync, **_stale([tenant])}
 
 
 def _say_what_feeds(viewer: access.Viewer, rule: dict, tenant: str, targets: list[dict]) -> None:
@@ -611,7 +618,7 @@ def list_events(request: Request, rule: str | None = None, limit: int = Query(20
         found = snapshot.list_events(t, rule=rule, rules=_visible_names(viewer, t), limit=limit)
         events += [{**e, "tenant": t} for e in found]
     events.sort(key=lambda e: e.get("time") or "", reverse=True)
-    return {"events": events[:limit]}
+    return {"events": events[:limit], **_stale(_tenants(request, tenant))}
 
 
 @router.get("/tasks")
@@ -622,7 +629,7 @@ def list_tasks(request: Request, rule: str | None = None, limit: int = Query(100
         found = snapshot.list_tasks(t, rule=rule, rules=_visible_names(viewer, t), limit=limit)
         tasks += [{**views.public_task(task), "tenant": t} for task in found]
     tasks.sort(key=lambda task: task.get("createdAt") or "", reverse=True)
-    return {"tasks": tasks[:limit]}
+    return {"tasks": tasks[:limit], **_stale(_tenants(request, tenant))}
 
 
 @router.get("/tasks/{task_id}")

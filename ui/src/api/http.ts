@@ -37,6 +37,33 @@ export function setUnauthenticatedHandler(handler: (() => void) | null): void {
   onUnauthenticated = handler;
 }
 
+// Since when the orchestrator says what it shows was not checked against its Redis (the answer carries `stale`), or null.
+// A page answers from what the API process holds while Redis does not answer; the shell says so.
+let stale: string | null = null;
+const staleListeners = new Set<() => void>();
+
+export function staleSince(): string | null {
+  return stale;
+}
+
+export function subscribeStale(listener: () => void): () => void {
+  staleListeners.add(listener);
+  return () => {
+    staleListeners.delete(listener);
+  };
+}
+
+/** Takes the `stale` an answer of the UI's reads carries; an answer of those reads without it says Redis is back. */
+function noteStale(body: unknown): void {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return;
+  const b = body as Record<string, unknown>;
+  const reads = ['rules', 'tasks', 'events'].some(key => Array.isArray(b[key]));
+  const next = typeof b.stale === 'string' ? b.stale : reads ? null : stale;
+  if (next === stale) return;
+  stale = next;
+  staleListeners.forEach(listener => listener());
+}
+
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'DELETE';
   body?: unknown;
@@ -110,6 +137,7 @@ async function requestOnce<T>(url: string, opts: RequestOptions): Promise<JsonRe
   }
 
   if (res.ok || opts.acceptStatus?.includes(res.status)) {
+    if (url.includes('/v1/ui/')) noteStale(body);
     return { status: res.status, body: body as T };
   }
   if (res.status === 404 || res.status === 405 || res.status === 501) {

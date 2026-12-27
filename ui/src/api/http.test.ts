@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, isNotAvailable, requestJson } from './http';
+import { ApiError, isNotAvailable, requestJson, staleSince, subscribeStale } from './http';
 
 /** What the orchestrator answers is what the UI makes of it: a 404 that carries an answer is not a missing route. */
 function answer(status: number, body: unknown) {
@@ -96,5 +96,34 @@ describe('a read the server refused for want of room', () => {
     const error = await requestJson('/x').catch(e => e);
     expect(error.status).toBe(503);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a page answered from what the orchestrator holds', () => {
+  it('says since when, and stops saying so when an answer comes without it', async () => {
+    const seen: Array<string | null> = [];
+    const stop = subscribeStale(() => seen.push(staleSince()));
+
+    answer(200, { tasks: [], stale: '2026-12-27T10:00:00Z' });
+    await requestJson('http://orchestrator/v1/ui/tasks');
+    expect(staleSince()).toBe('2026-12-27T10:00:00Z');
+
+    answer(200, { events: [] });
+    await requestJson('http://orchestrator/v1/ui/events');
+    expect(staleSince()).toBeNull();
+    expect(seen).toEqual(['2026-12-27T10:00:00Z', null]);
+    stop();
+  });
+
+  it('is not cleared by an answer that could not have carried it', async () => {
+    answer(200, { rules: [], stale: '2026-12-27T10:00:00Z' });
+    await requestJson('http://orchestrator/v1/ui/rules');
+    answer(200, { enabled: true, authenticated: true });
+    await requestJson('http://orchestrator/v1/ui/auth/session');
+    expect(staleSince()).toBe('2026-12-27T10:00:00Z');
+
+    answer(200, { rules: [] });
+    await requestJson('http://orchestrator/v1/ui/rules');
+    expect(staleSince()).toBeNull();
   });
 });

@@ -320,3 +320,42 @@ def test_the_documents_written_are_the_ones_read(redis):
     _target()
     assert json.loads(redis.kv[ledger._key("target", "acme", "mongo", "production")])["revision"] == "abc"
     assert snapshot.list_targets("acme")[0]["revision"] == "abc"
+
+
+# ── What the pages say ────────────────────────────────────────────────────────
+
+def _page(route, **options):
+    """The UI route function, as a request for tenant acme would call it."""
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from app.api.routers import ui
+
+    with (patch.object(ui, "_tenants", return_value=["acme"]), patch.object(ui, "_visible_names", return_value=None)):
+        return getattr(ui, route)(SimpleNamespace(), tenant=None, viewer=None, rule=None, **options)
+
+
+def test_a_page_says_stale_only_while_redis_does_not_answer(redis):
+    _task("t1")
+    _target()
+    ledger.record_event(tenant="acme", reason="SyncSucceeded", message="m")
+    assert "stale" not in _page("list_tasks", limit=100)
+    assert [e["message"] for e in _page("list_events", limit=100)["events"]] == ["m"]
+
+    redis.down = True
+    for page, key in (("list_tasks", "tasks"), ("list_events", "events")):
+        answer = _page(page, limit=100)
+        assert "stale" in answer, page
+        assert answer["stale"] <= ledger.now_iso()               # since when: an ISO time
+
+    redis.down = False
+    assert "stale" not in _page("list_tasks", limit=100)
+    assert "stale" not in _page("list_events", limit=100)
+
+
+def test_the_tasks_a_page_shows_while_redis_is_down_are_the_last_it_read(redis):
+    _task("t1")
+    assert [t["taskId"] for t in _page("list_tasks", limit=100)["tasks"]] == ["t1"]
+    redis.down = True
+    answer = _page("list_tasks", limit=100)
+    assert [t["taskId"] for t in answer["tasks"]] == ["t1"] and "stale" in answer

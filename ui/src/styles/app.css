@@ -172,6 +172,10 @@ kbd {
   font-size: 13px;
   text-align: center;
 }
+.conn-banner--stale {
+  background: var(--yellow-bg);
+  color: var(--yellow-text);
+}
 
 .chrome {
   position: sticky;
