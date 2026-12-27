@@ -13,6 +13,8 @@ import (
 	mon "gateway-service/internal/monitoring"
 	pb "vartrack/libs/gen/vartrack/v1/services"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -125,6 +127,14 @@ func (h *WebhookHandler) HandlePush(w http.ResponseWriter, r *http.Request) {
 		grpcErr, spanErr = err, err
 		slog.Error("failed to forward to orchestrator",
 			"error", err, "correlation_id", cid, "request_id", rid)
+		if status.Code(err) == codes.Unavailable {
+			// No orchestrator was reached (the retries are spent), or the one reached could not queue the sync (its
+			// Redis is down): the platform delivers it again, after the pause.
+			w.Header().Set("Retry-After", "5")
+			writeErrorJSON(w, http.StatusServiceUnavailable, ErrCodeOrchestratorUnavailable,
+				"orchestrator temporarily unavailable, please retry later")
+			return
+		}
 		writeErrorJSON(w, http.StatusBadGateway, ErrCodeOrchestratorError, "failed to forward to orchestrator")
 		return
 	}
