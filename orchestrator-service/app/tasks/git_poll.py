@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 import time
 
-from app.pipeline import git_poll
+from app.pipeline import git_poll, pending_syncs
 from app.tasks.etl import process_webhook_task
 from app.ui.ledger import TRIGGER_HEADER
 from app.worker.celery import celery
@@ -17,7 +17,8 @@ logger = logging.getLogger(__name__)
 
 
 def _dispatch(head: git_poll.Head, sha: str) -> None:
-    process_webhook_task.apply_async(
+    pending_syncs.queue_push(
+        process_webhook_task,
         kwargs={
             "platform":    head.platform,
             "datasource":  head.datasource,

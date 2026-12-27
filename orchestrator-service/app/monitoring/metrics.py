@@ -178,6 +178,12 @@ class OrchestratorMetrics:
             ["datasource"],
             registry=self._registry,
         )
+        self._push_folded_total = Counter(
+            "orch_push_folded_total",
+            "Pushes that queued no sync of their own because one of their rule and branch was waiting already.",
+            ["datasource"],
+            registry=self._registry,
+        )
 
         self._git_poll_runs_total = Counter(
             "orch_git_poll_runs_total",
@@ -437,6 +443,9 @@ class OrchestratorMetrics:
 
     def inc_newer_commit_applied(self, datasource: str) -> None:
         self._newer_commit_applied_total.labels(datasource).inc()
+
+    def inc_push_folded(self, datasource: str) -> None:
+        self._push_folded_total.labels(datasource).inc()
 
     # ── ETL pipeline methods ──────────────────────────────────────────────────
 

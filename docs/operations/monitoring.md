@@ -78,6 +78,7 @@ them different ports — the e2e stack uses `ADMIN_PORT=9093` and `PROM_PORT=909
 | `orch_sink_keys_unchanged_total` | counter | `sink`, `datasource` | Keys a smart repair found already as Git has them and did not write |
 | `orch_sink_keys_pruned_total` | counter | `sink`, `datasource` | Keys pruned |
 | `orch_newer_commit_applied_total` | counter | `datasource` | Pushes that applied a newer commit of their branch than the one they named |
+| `orch_push_folded_total` | counter | `datasource` | Pushes that queued no sync because one of their rule and branch was waiting already |
 | `orch_same_commit_skipped_total` | counter | `datasource` | Files a push did not write because an earlier sync had already applied its commit |
 | `orch_git_poll_runs_total` | counter | `outcome` | Passes of the [Git poll](../services/orchestrator.md#the-scheduler-and-the-git-poll): `ok`, `errors` (a repository or a branch could not be checked) or `failed` |
 | `orch_git_poll_behind_total` | counter | `datasource` | Branches the Git poll found ahead of the sink and synced: pushes whose webhook never arrived |

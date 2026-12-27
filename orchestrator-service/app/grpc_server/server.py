@@ -80,7 +80,7 @@ class OrchestratorServicer:
         import json
         from app import tenants
         from app.api import tokens
-        from app.pipeline import push_attempts
+        from app.pipeline import pending_syncs, push_attempts
         from app.pipeline.renamed_options import with_current_names
         from app.pipeline.repo_scope import pushed_repositories, reads_repository
         from app.pipeline.rule_layers import rule_name
@@ -129,7 +129,10 @@ class OrchestratorServicer:
             if (name, tenant) in seen:
                 continue
             seen.add((name, tenant))
-            task = process_webhook_task.apply_async(
+            # One sync waits for each rule and branch: a push that finds one waiting is left to it, and its answer
+            # names that task.
+            task_id = pending_syncs.queue_push(
+                process_webhook_task,
                 kwargs={
                     "platform": request.platform,
                     "datasource": name,
@@ -145,7 +148,7 @@ class OrchestratorServicer:
             # So a Git poll that runs while this waits in the queue does not take the push for a lost one.
             push_attempts.accepted(tenant=tenant, datasource=name, platform=request.platform,
                                    rule_config=rule_config, raw_payload=request.raw_payload)
-            queued.append((name, tenant, task.id))
+            queued.append((name, tenant, task_id))
 
         span.set_attr("queued", len(queued)).end()
         m = _m()

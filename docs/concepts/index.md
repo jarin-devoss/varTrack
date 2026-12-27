@@ -64,9 +64,15 @@ push was 9f8e7d6)*.
 A rule that has to see every pushed commit's values in turn sets
 [`apply_commit: "PUSHED"`](../configuration/rule-options.md#apply_commit). A late webhook then means a late value.
 
-After a burst of pushes the first sync applies the newest commit and the rest find it there: they end *nothing to do:
-a1b2c3d4e5f6 is already applied*, or, when they were already past that check, skip the file under the lock. So does a
-webhook delivered a second time. A changed rule or schema writes the commit again. A heal, the web UI's *Sync* and
+A burst of pushes to one branch does not queue a sync for each. varTrack queues one sync for each rule and branch and
+leaves the pushes that arrive while it waits to it: the sync starts, and reads the newest commit any of them named. A
+push that arrives after it has started queues one more, which runs after it. The answer to a push that was left to a
+waiting sync names that sync's task. The Git poll's syncs are folded the same way; a heal, the web UI's *Sync*, a dry
+run and `vt sync` are never. If Redis does not answer, every push queues its own sync, as it did before.
+
+A sync whose commit is applied already (the records of the sink name it, under the same rule and schemas) ends
+*nothing to do: a1b2c3d4e5f6 is already applied* before it asks the Git server anything. So does a sync that was past
+that check, which skips the file under the lock, and so does a webhook delivered a second time. A changed rule or schema writes the commit again. A heal, the web UI's *Sync* and
 `vt sync` always write: that is how they repair a store, and how you apply a change varTrack cannot see (a rotated
 secret, a changed datasource block).
 

@@ -331,8 +331,14 @@ def process_webhook_task(
         # so the repository's settings, the files and the records all come from one commit.
         ctx.trigger = trigger
         newest_note = ""
+        applied_early = False
         if newest_commit.applies(ctx, trigger, dry_run):
-            newest_note = newest_commit.apply_newest(ctx)
+            # The push no longer waits (a later one queues a task of its own); the commit a folded push named is
+            # the one to apply, and when the records say it is applied, Git is not asked.
+            applied_early = newest_commit.start(ctx, task_id=task_id, datasource=datasource, tenant_id=tenant_id,
+                                                rule_config=rule_config, raw_payload=raw_payload)
+            if not applied_early:
+                newest_note = newest_commit.apply_newest(ctx)
         noted = push_attempts.noter(ctx=ctx, trigger=trigger, dry_run=dry_run, tenant=tenant_id,
                                     datasource=datasource, rule_config=rule_config)
         noted(push_attempts.QUEUED)
@@ -343,7 +349,8 @@ def process_webhook_task(
         # schema-registry settings are never overridden.
         from app.pipeline.repo_overrides import RepoConfigError, apply_repo_overrides
         try:
-            ctx = apply_repo_overrides(ctx, tenant_id)
+            if not applied_early:
+                ctx = apply_repo_overrides(ctx, tenant_id)
         except RepoConfigError as exc:
             # An invalid vartrack.json: stop, and say why.
             logger.warning("process_webhook task=%s: %s", task_id, exc)
@@ -371,7 +378,7 @@ def process_webhook_task(
             preview=dry_run and ledger.is_preview(headers),
             resumed=bool(self.request.retries),
             pushed_revision=ctx.pushed_sha,
-            commit=newest_commit.commit_info(ctx),
+            commit=None if applied_early else newest_commit.commit_info(ctx),
             submitted_by="git-poll" if trigger == "git_poll" else None,
             received_at=received_at,
             queued_at=queued_at,
@@ -380,7 +387,7 @@ def process_webhook_task(
             _wait_metric("queue", time.time() - queued_at)
 
         # Every file of this commit is where it goes already (an earlier push of a burst applied it): nothing to do.
-        if not dry_run and newest_commit.already_applied(ctx, datasource, tenant_id):
+        if not dry_run and (applied_early or newest_commit.already_applied(ctx, datasource, tenant_id)):
             message = f"nothing to do: {ctx.commit_sha[:12]} is already applied"
             logger.info("task=%s %s", task_id, message)
             ui_recorder.task_finished(ui_task, tenant=tenant_id, message=message)
