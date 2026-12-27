@@ -67,7 +67,7 @@ datasources: [{
 
 `hosts` are the Sentinels and `sentinel_master` is the master's name. The client asks the Sentinels who the master is, and asks again when a connection to it fails, so a failover costs the writes in flight and not a restart. `password` is the master's: the Sentinels are asked without one.
 
-The same datasource can be the Celery broker (`celery_broker_datasource`), the gateway's replay store (`gateway_nonce_datasource`) and the watcher's leader lock (`watcher_leader_election_datasource`): all of them follow a failover. See [high availability](../operations/high-availability.md#redis).
+The same datasource can be the Celery broker (`celery_broker_datasource`), the gateway's replay store (`gateway_nonce_datasource`) and the watcher's leader lock (`watcher_leader_election_datasource`): all of them follow a failover. See [high availability](../operations/high-availability.md#orchestrator).
 
 ---
 

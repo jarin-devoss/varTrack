@@ -46,6 +46,25 @@ Replay protection never quietly gets weaker:
 The rate limiter counts per replica, so the limit a client meets grows with the number of
 replicas.
 
+**Several orchestrator API replicas.** The gateway dials `dns:///<ORCHESTRATOR_ADDR>`, opens a connection to every address
+the name resolves to, and sends each call to the next one (round robin). A call that did not reach a server
+(`UNAVAILABLE`: a refused or lost connection) is made again, up to three times with 0.2 s to 1 s between, on another
+replica; a call that ran out of time is not made again. When one replica dies, the calls in flight on it are made again
+and the others take what follows; the circuit breaker counts a call after its retries, so it opens when every replica is
+down, not when one is. The watcher's calls to the orchestrator are made the same way.
+
+On Kubernetes, `ORCHESTRATOR_ADDR` must be a **headless** Service (`clusterIP: None`): its name resolves to every API pod. A
+Service with a cluster IP is one address, and balances connections, not calls, so one gateway would send everything to one
+pod. A gateway looks the name up again when a connection to one of the addresses is lost, so a pod that is added is
+used from then on; until then (or until the gateway restarts) the pods it already had take the calls.
+
+**A Git platform outage.** What the permission engine learned from a platform is kept 60 s (`AUTHZ_CACHE_TTL`). While the
+platform cannot be reached (a refused or timed-out connection, or a 5xx), an answer that has expired is used for
+`AUTHZ_STALE_IF_UNREACHABLE` more (5 minutes by default; `0` turns it off), so reads do not start to fail a minute into the
+outage. A token the platform rejects is never answered from an old entry, and a platform that answers is always believed.
+The first such answer for each platform in a minute is logged, and every one is counted (`gw_authz_stale_answers_total`).
+A permission that was withdrawn can keep working for that long, only while the platform is down.
+
 ## orchestrator
 
 The API receives webhooks and CLI requests over gRPC and queues a task; Celery workers run
@@ -80,6 +99,37 @@ Each host can have its own volume; a mirror is a cache and is cloned again where
 should hold, per file), the web UI's tasks and events, and the locks. Losing it loses that
 history and the inventory prune works from: the next sync of a target prunes nothing, as on a
 first sync. Run Redis with persistence (AOF) in production.
+
+**Redis failing over.** Name Redis Sentinels instead of a Redis, and every client follows a failover with no restart:
+
+```cue
+bundle: {
+  datasources: [{redis: {
+    tag:             "broker"
+    mode:            "SENTINEL"
+    hosts:           ["sentinel-1:26379", "sentinel-2:26379", "sentinel-3:26379"]
+    sentinel_master: "vartrack"
+  }}]
+  celery_broker_datasource:         "redis-broker"   // the broker, the ledger, the locks, the sessions
+  gateway_nonce_datasource:         "redis-broker"   // the gateway's replay store
+  watcher_leader_election_datasource: "redis-broker" // the watcher's leader lock
+}
+```
+
+(or, in the environment, `CELERY_BROKER_URL=sentinel://s1:26379;sentinel://s2:26379;sentinel://s3:26379/0` with
+`CELERY_SENTINEL_MASTER=vartrack`). The Redis sink takes the same block. Run three Sentinels, and AOF on the master and on
+the replicas. A failover costs the calls in flight: a sync that cannot reach Redis while it lasts fails and is repeated by
+the next push or the Git poll; a webhook that cannot be queued is answered `503` with `Retry-After`, and the platform
+delivers it again. What the old master had not yet copied to the replica is lost with it, which is what AOF on the replicas
+and a short replication lag are for. The e2e compose has a `sentinel` profile
+that shuts a master down under the orchestrator's clients (`e2e/sentinel/failover.py`; its CI job is *sentinel failover*).
+
+**When Redis does not answer.** The orchestrator's Redis clients wait 0.5 s to connect and 1 s for an answer, and after three
+failures in a row stop asking for 5 s, so a call fails at once and a page does not wait a timeout for each of the
+eight calls it makes. A process that already holds the ledger (the web UI's reads, below) keeps answering from it, and the
+answer carries `stale`, the time since the process stopped checking: the web UI shows a bar. A process that holds nothing
+answers with an error, as the ledger's own read would. Syncs need Redis (the locks, the broker): they wait and are
+repeated.
 
 **What the web UI's reads cost.** The API keeps what it read of the ledger (the environments, the newest tasks and events)
 and reads it again only when something was written: each write raises a count in Redis, and a request that finds the
