@@ -40,6 +40,25 @@ def applies(ctx: PayloadContext, trigger: str, dry_run: bool) -> bool:
             and applies_newest(ctx.rule_config))
 
 
+def start(ctx: PayloadContext, *, task_id: str, datasource: str, tenant_id: str, rule_config: dict,
+          raw_payload: str) -> bool:
+    """What a push's sync does first, before it asks Git anything. It stops waiting (pending_syncs.take), so a push
+    from now on queues a sync of its own; when pushes were folded into it, the newest commit they named is the one
+    to apply. Returns whether that commit is applied already, as the records of the sinks say: the sync then has
+    nothing to do, and Git is not asked."""
+    from app.pipeline import pending_syncs
+    from app.utils.git.mirror import is_commit_sha
+
+    pushed = pending_syncs.push_of(ctx.platform, rule_config, raw_payload)
+    if pushed is not None:
+        newest = pending_syncs.take(tenant=tenant_id, rule=datasource, repo_url=pushed[0], branch=pushed[1],
+                                    task_id=task_id)
+        if newest and newest != ctx.commit_sha and is_commit_sha(newest):
+            logger.info("the newest push of %s was %s, the first %s", ctx.branch, newest[:12], ctx.commit_sha[:12])
+            ctx.commit_sha, ctx.pushed_sha = newest, ctx.commit_sha
+    return already_applied(ctx, datasource, tenant_id)
+
+
 def apply_newest(ctx: PayloadContext) -> str:
     """Point *ctx* at the newest commit of its branch, keeping the pushed one in ctx.pushed_sha. Returns what the
     task should say when the newest commit could not be asked for, else ""."""
@@ -57,7 +76,7 @@ def apply_newest(ctx: PayloadContext) -> str:
         logger.warning("newest commit of %s@%s could not be asked for: %s", ctx.repo_url, ctx.branch, exc)
         return f"could not ask for the newest commit of {ctx.branch}: {exc}; applied the pushed commit"
     logger.info("applying the newest commit of %s, %s (the push was %s)", ctx.branch, head[:12], pushed[:12])
-    ctx.commit_sha, ctx.pushed_sha = head, pushed
+    ctx.commit_sha, ctx.pushed_sha = head, ctx.pushed_sha or pushed
     _count("inc_newer_commit_applied", str(ctx.rule_config.get("datasource", "")))
     return ""
 
