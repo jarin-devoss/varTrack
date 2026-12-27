@@ -3029,6 +3029,12 @@ them different ports — the e2e stack uses <code>ADMIN_PORT=9093</code> and <co
 <td>Pushes that applied a newer commit of their branch than the one they named</td>
 </tr>
 <tr>
+<td><code>orch_push_folded_total</code></td>
+<td>counter</td>
+<td><code>datasource</code></td>
+<td>Pushes that queued no sync because one of their rule and branch was waiting already</td>
+</tr>
+<tr>
 <td><code>orch_same_commit_skipped_total</code></td>
 <td>counter</td>
 <td><code>datasource</code></td>
