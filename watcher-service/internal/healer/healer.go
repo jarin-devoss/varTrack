@@ -36,6 +36,7 @@ import (
 	"watcher-service/internal/config"
 	pb "vartrack/libs/gen/vartrack/v1/services"
 	"vartrack/libs/grants"
+	"vartrack/libs/orchestratorconn"
 )
 
 // correlationIDKey is the context key for the X-Correlation-ID value.
@@ -101,6 +102,7 @@ func NewHealer(addr string, timeout time.Duration, env *config.Env) *Healer {
 
 	dialOpts := []grpc.DialOption{
 		grpc.WithTransportCredentials(creds),
+		grpc.WithDefaultServiceConfig(orchestratorconn.ServiceConfig),
 		grpc.WithBlock(),
 		grpc.WithTimeout(5 * time.Second),
 	}
@@ -118,7 +120,7 @@ func NewHealer(addr string, timeout time.Duration, env *config.Env) *Healer {
 			"which only works against an orchestrator running open (development)")
 	}
 
-	conn, err := grpc.NewClient(addr, dialOpts...)
+	conn, err := grpc.NewClient(orchestratorconn.Target(addr), dialOpts...)
 	if err != nil {
 		slog.Error("healer: failed to dial orchestrator", "addr", addr, "err", err)
 		// Return a healer with a nil conn; Heal/Ping will surface the error.
