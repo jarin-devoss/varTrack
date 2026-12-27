@@ -23,11 +23,8 @@ import functools
 import logging
 import threading
 import time
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from urllib.parse import unquote, urlsplit
-
-if TYPE_CHECKING:
-    import redis
 
 logger = logging.getLogger(__name__)
 
@@ -148,7 +145,7 @@ def parse_sentinel_url(url: str) -> tuple[list[tuple[str, int]], str | None, str
 
 def connect(url: str, *, master: str | None = None, db: int | None = None,
             connect_timeout: float = CONNECT_TIMEOUT_SECONDS, timeout: float = SOCKET_TIMEOUT_SECONDS,
-            **options: Any) -> "redis.Redis":
+            **options: Any) -> Any:
     """A client for *url*: the Redis it names, or the master of the Sentinels it names (*master* is its name)."""
     timeouts = {"socket_connect_timeout": connect_timeout, "socket_timeout": timeout}
     if not is_sentinel_url(url):
