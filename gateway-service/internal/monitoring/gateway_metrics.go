@@ -90,6 +90,9 @@ type GatewayMetrics struct {
 	// Labels: limiter_type (global|per_ip), scope
 	rateLimitHitsTotal *prometheus.CounterVec
 
+	// authzStaleAnswersTotal counts permission answers given from an expired entry, the Git platform being unreachable.
+	authzStaleAnswersTotal *prometheus.CounterVec
+
 	// ── Secrets / bundle ─────────────────────────────────────────────────────
 
 	// secretResolutionsTotal counts secret fetch operations.
@@ -219,6 +222,11 @@ func newGatewayMetrics() *GatewayMetrics {
 		Help: "Total requests rejected by the rate limiter, by limiter type and scope.",
 	}, []string{"limiter_type", "scope"})
 
+	m.authzStaleAnswersTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "gw_authz_stale_answers_total",
+		Help: "Permission answers given from an expired entry because the Git platform could not be reached.",
+	}, []string{"platform"})
+
 	// ── Secrets ──────────────────────────────────────────────────────────────
 
 	m.secretResolutionsTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
@@ -254,6 +262,7 @@ func newGatewayMetrics() *GatewayMetrics {
 		m.circuitBreakerOpenTotal,
 		m.circuitBreakerState,
 		m.rateLimitHitsTotal,
+		m.authzStaleAnswersTotal,
 		m.secretResolutionsTotal,
 		m.secretCacheSize,
 		m.buildInfo,
@@ -358,6 +367,14 @@ func (m *GatewayMetrics) SetCircuitBreakerState(state float64) {
 }
 
 // ── Rate limit methods ────────────────────────────────────────────────────────
+
+// IncAuthzStaleAnswer records a permission answer given from an expired entry (the Git platform cannot be reached).
+func (m *GatewayMetrics) IncAuthzStaleAnswer(platform string) {
+	if m == nil {
+		return
+	}
+	m.authzStaleAnswersTotal.WithLabelValues(platform).Inc()
+}
 
 // IncRateLimitHit records a rejected request.
 // limiterType: "global" | "per_ip"

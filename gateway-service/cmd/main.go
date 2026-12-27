@@ -201,7 +201,9 @@ func run() error {
 		if adminErr != nil {
 			return fmt.Errorf("load auth config: %w", adminErr)
 		}
-		engine = authz.New(bundleService, admins, authz.WithPolicy(opa), authz.WithCacheTTL(env.AuthzCacheTTL))
+		engine = authz.New(bundleService, admins, authz.WithPolicy(opa), authz.WithCacheTTL(env.AuthzCacheTTL),
+			authz.WithStaleIfUnreachable(env.AuthzStaleIfUnreachable),
+			authz.WithStaleAnswerHook(mon.DefaultMetrics().IncAuthzStaleAnswer))
 		routerOpts = append(routerOpts, internal.WithCLIAuth(pb.NewCLIServiceClient(conn), engine, opa))
 		slog.Info("gateway: CLI API enabled — Git permissions", "opa", opa != nil,
 			"admins", len(admins), "cache_ttl", env.AuthzCacheTTL)

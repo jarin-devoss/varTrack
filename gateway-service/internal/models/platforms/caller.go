@@ -70,7 +70,10 @@ func (c callerAPI) get(ctx context.Context, token, reqURL string, out any) (link
 		return "", false, nil
 	case resp.StatusCode != http.StatusOK:
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
-		return "", false, fmt.Errorf("%s: %s %s", reqURL, resp.Status, strings.TrimSpace(string(body)))
+		return "", false, &models.PlatformStatusError{
+			Status: resp.StatusCode,
+			Detail: fmt.Sprintf("%s: %s %s", reqURL, resp.Status, strings.TrimSpace(string(body))),
+		}
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
 		return "", false, fmt.Errorf("%s: %w", reqURL, err)

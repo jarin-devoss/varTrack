@@ -51,6 +51,7 @@ them different ports — the e2e stack uses `ADMIN_PORT=9093` and `PROM_PORT=909
 | `gw_circuit_breaker_state` | gauge | — | 0 closed, 1 open, 2 half-open |
 | `gw_circuit_breaker_state_changes_total` | counter | `from_state`, `to_state` | Breaker transitions |
 | `gw_circuit_breaker_open_rejections_total` | counter | — | Requests refused while open |
+| `gw_authz_stale_answers_total` | counter | `platform` | Permission answers given from an expired entry because the Git platform could not be reached |
 | `gw_rate_limit_hits_total` | counter | `limiter_type`, `scope` | Requests refused by the rate limiter |
 | `gw_secret_resolutions_total` | counter | `manager`, `outcome` | Secret lookups (`hit`, `miss`, `error`) |
 | `gw_secret_cache_size` | gauge | — | Secrets held in the cache |

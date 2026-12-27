@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"hash"
+	"net"
 
 	"gateway-service/internal/driver"
 	"gateway-service/internal/secrets"
@@ -55,6 +56,29 @@ func (p RepoPermission) Or(o RepoPermission) RepoPermission {
 
 // ErrTokenRejected: the Git platform does not accept the caller's token.
 var ErrTokenRejected = errors.New("the Git platform rejected the token")
+
+// PlatformStatusError is an answer of a Git platform's API that is not the one asked for.
+type PlatformStatusError struct {
+	Status int    // the HTTP status
+	Detail string // what the platform said
+}
+
+func (e *PlatformStatusError) Error() string { return e.Detail }
+
+// IsUnreachable reports whether err says the Git platform could not be reached: a connection that was refused,
+// reset or timed out, a request that ran out of time, or an answer of the 5xx kind. A token the platform rejected,
+// and a 4xx, are answers; so is a body that does not parse.
+func IsUnreachable(err error) bool {
+	if err == nil || errors.Is(err, ErrTokenRejected) {
+		return false
+	}
+	var status *PlatformStatusError
+	if errors.As(err, &status) {
+		return status.Status >= 500
+	}
+	var network net.Error // a *url.Error from the HTTP client is one
+	return errors.Is(err, context.DeadlineExceeded) || errors.As(err, &network)
+}
 
 // PlatformConfig bundles the inputs needed to create a Platform instance.
 type PlatformConfig struct {
