@@ -37,7 +37,7 @@ SEEDED="${DEMO_STATE:-/demo-state}/seeded"
 # config.cue); the others do not.
 DATASOURCES="mongo mongo-file zookeeper redis-hash linux_server s3 oci-config"
 
-# A push to the config repository syncs it, through a Gitea webhook per rule (created in the last phase), to the gateway.
+# A push to the config repository syncs it, through a Gitea webhook on the repository (created in the last phase), to the gateway.
 GATEWAY=${GATEWAY_URL:-http://gateway:5657}
 
 # The orchestrator accepts a call only with a signed grant (INTERNAL_AUTH_SECRET): this script plays the
@@ -273,16 +273,16 @@ done
 
 # ── PHASE 4: Webhooks, so a push to the config repository syncs it ───────────
 banner "PHASE 4: Webhooks"
-# The database rules have nothing to sync yet: their files come with steps 9 to 12 of the tour.
-for datasource in $DATASOURCES sql-shop sql-config sql-legacy sql-orders mongo-schema; do
-    url="${GATEWAY}/webhooks/${datasource}"
-    hook="{\"type\":\"gitea\",\"active\":true,\"events\":[\"push\"],\"config\":{\"url\":\"${url}\",\"content_type\":\"json\"}}"
-    if gitea_api POST "/repos/${GITEA_ORG}/${CONFIG_REPO}/hooks" -d "$hook" >/dev/null; then
-        ok "webhook → ${url}"
-    else
-        err "the webhook for ${datasource} was not created"; exit 1
-    fi
-done
+# One hook for the repository, whatever number of rules read it: the gateway's route names the platform, and the
+# orchestrator finds the rules whose repositories cover the push. (The database rules have nothing to sync yet: their
+# files come with steps 9 to 12 of the tour.)
+url="${GATEWAY}/webhooks/platform/gitea"
+hook="{\"type\":\"gitea\",\"active\":true,\"events\":[\"push\"],\"config\":{\"url\":\"${url}\",\"content_type\":\"json\"}}"
+if gitea_api POST "/repos/${GITEA_ORG}/${CONFIG_REPO}/hooks" -d "$hook" >/dev/null; then
+    ok "webhook → ${url}"
+else
+    err "the webhook for the config repository was not created"; exit 1
+fi
 
 # A push to the schema repository refreshes the tenant's rules at once (otherwise after SCHEMA_TTL_SECONDS, five minutes):
 # step 7 of the tour pushes an entry to bundle.json there.

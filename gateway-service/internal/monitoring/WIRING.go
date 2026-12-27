@@ -40,14 +40,11 @@ package monitoring
 	m := monitoring.DefaultMetrics()
 
 	// Replace the plain middleware wrapping in setupRoutes with instrumented ones:
-	instrumentedLimiter    := monitoring.NewInstrumentedRateLimiter(r.limiter, m)
-	instrumentedKeyedLimiter := monitoring.NewInstrumentedKeyedRateLimiter(r.keyedLimiter, m)
+	instrumentedLimiter := monitoring.NewInstrumentedRateLimiter(r.limiter, m)
 
 	r.mux.Handle("/webhooks/", http.StripPrefix("/webhooks",
 		instrumentedLimiter.Middleware(
-			instrumentedKeyedLimiter.Middleware(
-				routes.WebhookRoutes(r.bundleService, r.grpcClient, r.instrumentedBreaker),
-			),
+			routes.WebhookRoutes(r.bundleService, r.grpcClient, r.instrumentedBreaker),
 		),
 	))
 
@@ -76,12 +73,12 @@ package monitoring
 	m.IncWebhook(datasourceName, platformName, eventType, monitoring.OutcomeAccepted.String())
 	m.ObserveWebhookProcessing(datasourceName, platformName, eventType, time.Since(start).Seconds())
 	m.ObserveWebhookPayload(platformName, float64(len(body)))
-	m.IncOrchestratorRequest("ProcessWebhook", "ok")
-	m.ObserveOrchestratorDuration("ProcessWebhook", time.Since(start).Seconds())
+	m.IncOrchestratorRequest("ProcessPush", "ok")
+	m.ObserveOrchestratorDuration("ProcessPush", time.Since(start).Seconds())
 
 	// On orchestrator failure:
 	m.IncWebhook(datasourceName, platformName, eventType, monitoring.OutcomeOrchestratorError.String())
-	m.IncOrchestratorRequest("ProcessWebhook", "error")
+	m.IncOrchestratorRequest("ProcessPush", "error")
 
 	// On circuit breaker rejection:
 	m.IncWebhook(datasourceName, platformName, eventType, monitoring.OutcomeCircuitOpen.String())

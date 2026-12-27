@@ -42,9 +42,9 @@ without it.
       the UI's OAuth client secrets — see [Secret value forms](../configuration/bundle.md#secret-value-forms).
       A MongoDB datasource's `password` and a Vault manager's own credentials take only a
       plain string: keep the whole file in a secret mount then.
-- [ ] **A webhook `secret` per platform.** Two platforms of the same type are told apart by
-      the secret that signed a delivery; when they share one, their webhooks are refused as
-      ambiguous.
+- [ ] **A webhook `secret` per platform.** A delivery is checked with the secret of the platform
+      its URL names (`/webhooks/platform/<platform>`), so two platforms of the same type each
+      need their own secret and their own webhook URL.
 - [ ] **Tokens with the least access.** A platform's `token` needs read access to the config
       repositories (and the presets); a declared tenant's `schema_repo.token` read access to its
       schema repository.

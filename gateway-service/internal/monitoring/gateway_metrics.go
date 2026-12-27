@@ -60,7 +60,7 @@ type GatewayMetrics struct {
 
 	// ── Orchestrator (gRPC upstream) ─────────────────────────────────────────
 
-	// orchestratorRequestsTotal counts outbound ProcessWebhook calls.
+	// orchestratorRequestsTotal counts outbound ProcessPush calls.
 	// Labels: rpc_method, status
 	orchestratorRequestsTotal *prometheus.CounterVec
 
@@ -87,7 +87,7 @@ type GatewayMetrics struct {
 	// ── Rate limiting ─────────────────────────────────────────────────────────
 
 	// rateLimitHitsTotal counts requests rejected by rate limiting.
-	// Labels: limiter_type (global|per_ip|per_key), scope
+	// Labels: limiter_type (global|per_ip), scope
 	rateLimitHitsTotal *prometheus.CounterVec
 
 	// ── Secrets / bundle ─────────────────────────────────────────────────────
@@ -360,7 +360,7 @@ func (m *GatewayMetrics) SetCircuitBreakerState(state float64) {
 // ── Rate limit methods ────────────────────────────────────────────────────────
 
 // IncRateLimitHit records a rejected request.
-// limiterType: "global" | "per_ip" | "per_key"
+// limiterType: "global" | "per_ip"
 func (m *GatewayMetrics) IncRateLimitHit(limiterType, scope string) {
 	m.rateLimitHitsTotal.WithLabelValues(limiterType, scope).Inc()
 }

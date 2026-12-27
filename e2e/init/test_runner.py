@@ -4655,6 +4655,60 @@ def suite_34_two_rules_one_datasource(orchestrator, gitea, gitea_url, rules):
     return result
 
 
+def suite_35_one_hook_per_repository(orchestrator, gitea, gitea_url):
+    """A repository has one webhook, to the platform's route, and it names no rule: the gateway forwards the push
+    as it came, and the orchestrator queues one sync for every rule that reads the repository. A push nobody
+    reads, and a platform the bundle does not have, are answered and queue nothing."""
+    result = SuiteResult(35, "One webhook per repository: every rule that reads it is synced",
+                         "n/a", "gateway")
+    banner("Suite 35: One webhook per repository")
+    gateway = os.environ.get("GATEWAY_URL", "http://gateway:5657")
+    platform = "gitea"    # the stack's Git platform, as config.cue names it
+
+    def push_body(repo: str, branch: str) -> dict:
+        sha = uuid.uuid4().hex + uuid.uuid4().hex[:8]
+        return {
+            "ref": f"refs/heads/{branch}", "before": "0" * 40, "after": sha,
+            "repository": {"id": 1, "name": repo.split("/")[-1], "full_name": repo,
+                           "clone_url": f"{gitea_url}/{repo}.git", "default_branch": "main"},
+            "pusher": {"name": "e2e-runner", "email": "e2e@vartrack.local"},
+            "commits": [{"id": sha, "message": "E2E test commit", "added": [], "removed": [], "modified": []}],
+            "head_commit": {"id": sha, "message": "E2E test commit", "added": [], "removed": [], "modified": []},
+        }
+
+    def deliver(platform_name: str, body: dict):
+        return requests.post(f"{gateway}/webhooks/platform/{platform_name}", json=body, timeout=30,
+                             headers={"Content-Type": "application/json", "X-Gitea-Event": "push",
+                                      "X-Gitea-Delivery": uuid.uuid4().hex})
+
+    try:
+        resp = deliver("no-such-platform", push_body(f"{GITEA_ORG}/{CONFIG_REPO}", "main"))
+        result.add_check("a platform the bundle does not have is not found",
+                         resp.status_code == 404 and "GW_PLATFORM_NOT_FOUND" in resp.text, f"{resp.status_code} {resp.text[:160]}")
+
+        resp = deliver(platform, push_body("nobody/reads-this", "main"))
+        said = resp.json().get("message", "") if resp.headers.get("content-type", "").startswith("application/json") else ""
+        result.add_check("a push no rule reads is answered, and says so",
+                         resp.status_code == 200 and "no rule reads" in said, f"{resp.status_code} {resp.text[:160]}")
+        result.add_check("a push no rule reads queues nothing", resp.status_code == 200 and not resp.json().get("queued"),
+                         resp.text[:160])
+
+        # A branch nothing maps to an environment: every rule that reads the repository is queued, and each finds nothing to write.
+        resp = deliver(platform, push_body(f"{GITEA_ORG}/{CONFIG_REPO}", "e2e-one-hook-unmapped"))
+        queued = resp.json().get("queued", []) if resp.status_code == 202 else []
+        names = [q.get("rule") for q in queued]
+        result.add_check("a push to the config repository is accepted", resp.status_code == 202, f"{resp.status_code} {resp.text[:200]}")
+        result.add_check("one sync is queued for every rule that reads the repository, each with its own task",
+                         len(queued) >= 2 and len(set(names)) == len(names) and all(q.get("task_id") for q in queued),
+                         f"{len(queued)} queued: {', '.join(str(n) for n in names)}"[:240])
+    except Exception as exc:
+        result.add_check("the gateway answered", False, f"{_exc_type(exc)}: {exc}")
+    result.finish("pass" if all(c["passed"] for c in result.checks) else "fail")
+    colour_code = colour.GREEN if result.status == "pass" else colour.RED
+    print(f"\n  {colour_code}→ Suite 35 {result.status.upper()} ({result.duration_ms:.0f} ms){colour.NC}")
+    return result
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="VarTrack E2E test runner")
     parser.add_argument("--settings-dir", default="/e2e/schemas/settings")
@@ -4804,6 +4858,9 @@ def main() -> None:
 
     # ── Two rules on one datasource (34) ──────────────────────────────────────
     results.append(suite_34_two_rules_one_datasource(args.orchestrator, gitea, args.gitea, shared_rules))
+
+    # ── One webhook per repository (35) ───────────────────────────────────────
+    results.append(suite_35_one_hook_per_repository(args.orchestrator, gitea, args.gitea))
 
     # ── Summary ───────────────────────────────────────────────────────────────
     total_ms   = (time.monotonic() - global_t0) * 1000

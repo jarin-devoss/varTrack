@@ -102,7 +102,7 @@ which the demo publishes on localhost, lists the tag: <http://localhost:5000/v2/
 ### 2. Change Git, and watch it sync
 
 Open <http://localhost:3000/vartrack-demo/demo-configs/_edit/main/app-settings.yaml>, change `ttl_seconds` under `cache` from
-`"300"` to `"310"`, and commit. The push reaches varTrack through a webhook the seed created per rule. On a rule's *Events* tab you
+`"300"` to `"310"`, and commit. The push reaches varTrack through the webhook the seed created on the config repository: one for the repository, which syncs every rule that reads it. On a rule's *Events* tab you
 see *Push received* then *Synced*, and its *Keys* tab shows `cache.ttl_seconds` as `310`.
 
 The same change from a shell, if you prefer:

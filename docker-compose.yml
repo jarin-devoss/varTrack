@@ -9,8 +9,8 @@
 #   docker compose up -d
 #
 # Webhook URL to register in GitHub / GitLab:
-#   http://<your-host>:5657/webhooks/<datasource>
-#   e.g. http://my-server:5657/webhooks/mongo
+#   http://<your-host>:5657/webhooks/platform/<platform>
+#   e.g. http://my-server:5657/webhooks/platform/github
 #
 # Remove the `mongo` service and its volume if you connect to an external MongoDB.
 # Remove the `watcher` service if you don't need drift detection / self-heal.

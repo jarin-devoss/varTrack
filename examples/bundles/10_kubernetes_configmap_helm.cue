@@ -10,7 +10,7 @@
 //   ConfigMap myapp-production, one data entry per key (database.host: "prod-db.internal")
 //   Helm release myapp-production: helm upgrade --install … --set database.host=…
 //
-// Webhooks: https://<gateway>/webhooks/configmap and https://<gateway>/webhooks/helm
+// Webhook: https://<gateway>/webhooks/platform/github
 bundle: {
 	platforms: [
 		{

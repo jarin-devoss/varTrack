@@ -27,11 +27,12 @@ Check the webhook delivery's status code first:
 |---|---|---|
 | `202` | The gateway accepted it and handed it to the orchestrator | Look at the sync's task — see the sections below |
 | `200` `event ignored` | The event is neither a push nor a pull request (a `ping`, an issue comment) | Nothing to fix; send **Pushes** (and **Pull requests**) |
-| `400` | A missing event header, a body that is not JSON or not a push/PR payload, or a delivery two platforms of one type could both have sent | The response says which. For the last one, give each platform its own `secret` |
+| `200` `no rule reads <repository>` | The delivery was verified, but no rule's `repositories` cover the repository it names (or a rule that does is for a tenant that does not own it) | Add the repository to the rule's `repositories`, or remove the webhook. Nothing is queued and the platform has nothing to retry |
+| `400` | A missing event header, or a body that is not JSON or not a push/PR payload | The response says which |
 | `401` | The signature does not match the platform's `secret`, or the delivery was seen before (replay). Checked only when the gateway runs with `APP_ENV=production` | Set the webhook's secret to the platform's `secret` in `config.cue` |
-| `404` | No rule of that name in the URL (`/webhooks/<rule>`) | Use the name of a rule: its `name`, or its datasource when it has none |
+| `404` | No platform of that name in the URL (`/webhooks/platform/<platform>`) | Use the platform's name in `config.cue` (`github`, `gitea`, or `gitea-team` for a second Gitea) |
 | `413` | The body is larger than `max_webhook_body_bytes` (10 MiB by default) | Raise it in `config.cue` |
-| `429` | Rate limit | Retry later; check for a webhook loop |
+| `429` | The gateway's global limit (`gateway.rate_limit`), or the sender's address is blocked for sending deliveries that failed verification (a wrong secret, a replay) | Retry later. For a block, fix the webhook's secret: a sender whose deliveries verify is never blocked. For the global limit see [`gateway.rate_limit`](../configuration/bundle.md#gateway-tuning) |
 | `502` / `503` | The orchestrator could not be reached, or the gateway stopped trying for a while (circuit breaker) | Check the orchestrator API's health |
 | `503` `GW_REPLAY_PROTECTION_UNAVAILABLE` | The gateway cannot reach the Redis that remembers deliveries, so it cannot tell a replay from a new webhook and refuses it. The platform retries | Restore Redis; readiness shows `nonce_store unavailable` meanwhile |
 

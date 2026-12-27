@@ -149,11 +149,6 @@ func setupSignedTestEnv(t *testing.T) *testEnv {
 			BackoffDecayInterval: time.Hour,
 			IPCleanupInterval:    time.Hour,
 		}),
-		internal.WithKeyedRateLimiterConfig(middlewares.KeyedRateLimiterConfig{
-			Rate: 1000, Burst: 1000,
-			CleanupInterval: time.Hour,
-			MaxIdleAge:      time.Hour,
-		}),
 	)
 
 	httpAddr := startHTTPServer(t, router)
@@ -242,7 +237,7 @@ func TestE2E_SignedWebhook_ValidSignature_Accepted(t *testing.T) {
 	body := newPushPayload("refs/heads/main", "my-org/my-repo")
 	sig := signGitHubPayload(t, testWebhookSecret, body)
 
-	resp, respBody := doRequest(t, "POST", env.baseURL+"/webhooks/mongo", map[string]string{
+	resp, respBody := doRequest(t, "POST", env.baseURL+"/webhooks/platform/github", map[string]string{
 		"Content-Type":        "application/json",
 		"X-GitHub-Event":      "push",
 		"X-GitHub-Delivery":   "signed-delivery-uuid-001",
@@ -260,7 +255,7 @@ func TestE2E_SignedWebhook_WrongSignature_Rejected(t *testing.T) {
 	body := newPushPayload("refs/heads/main", "my-org/my-repo")
 	wrongSig := signGitHubPayload(t, "wrong-secret", body)
 
-	resp, respBody := doRequest(t, "POST", env.baseURL+"/webhooks/mongo", map[string]string{
+	resp, respBody := doRequest(t, "POST", env.baseURL+"/webhooks/platform/github", map[string]string{
 		"Content-Type":        "application/json",
 		"X-GitHub-Event":      "push",
 		"X-GitHub-Delivery":   "signed-delivery-uuid-002",
@@ -278,7 +273,7 @@ func TestE2E_SignedWebhook_MissingSignature_Rejected(t *testing.T) {
 
 	body := newPushPayload("refs/heads/main", "my-org/my-repo")
 
-	resp, respBody := doRequest(t, "POST", env.baseURL+"/webhooks/mongo", map[string]string{
+	resp, respBody := doRequest(t, "POST", env.baseURL+"/webhooks/platform/github", map[string]string{
 		"Content-Type":   "application/json",
 		"X-GitHub-Event": "push",
 		// No X-Hub-Signature-256 header.
@@ -299,7 +294,7 @@ func TestE2E_SignedWebhook_TamperedPayload_Rejected(t *testing.T) {
 
 	tamperedBody := newPushPayload("refs/heads/injected-branch", "evil-org/evil-repo")
 
-	resp, respBody := doRequest(t, "POST", env.baseURL+"/webhooks/mongo", map[string]string{
+	resp, respBody := doRequest(t, "POST", env.baseURL+"/webhooks/platform/github", map[string]string{
 		"Content-Type":        "application/json",
 		"X-GitHub-Event":      "push",
 		"X-GitHub-Delivery":   "tamper-test-uuid-003",
@@ -318,7 +313,7 @@ func TestE2E_SignedWebhook_PR_ValidSignature_Accepted(t *testing.T) {
 	body := newPRPayload("opened", "my-org/my-repo")
 	sig := signGitHubPayload(t, testWebhookSecret, body)
 
-	resp, respBody := doRequest(t, "POST", env.baseURL+"/webhooks/mongo", map[string]string{
+	resp, respBody := doRequest(t, "POST", env.baseURL+"/webhooks/platform/github", map[string]string{
 		"Content-Type":        "application/json",
 		"X-GitHub-Event":      "pull_request",
 		"X-GitHub-Delivery":   "signed-pr-delivery-004",
@@ -380,7 +375,7 @@ func TestE2E_SignedWebhook_StructuralValidation(t *testing.T) {
 			body := tc.buildBody()
 			sig := signGitHubPayload(t, testWebhookSecret, body)
 
-			resp, respBody := doRequest(t, "POST", env.baseURL+"/webhooks/mongo", map[string]string{
+			resp, respBody := doRequest(t, "POST", env.baseURL+"/webhooks/platform/github", map[string]string{
 				"Content-Type":        "application/json",
 				"X-GitHub-Event":      tc.event,
 				"X-GitHub-Delivery":   fmt.Sprintf("struct-validation-uuid-%d", i),

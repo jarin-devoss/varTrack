@@ -17,9 +17,8 @@ type ErrorCode string
 const (
 	// Request validation errors (4xx).
 	ErrCodeInvalidContentType          ErrorCode = "GW_INVALID_CONTENT_TYPE"
-	ErrCodeMissingDatasource           ErrorCode = "GW_MISSING_DATASOURCE"
-	ErrCodeDatasourceNotFound          ErrorCode = "GW_DATASOURCE_NOT_FOUND"
 	ErrCodePlatformMismatch            ErrorCode = "GW_PLATFORM_MISMATCH"
+	ErrCodePlatformNotFound            ErrorCode = "GW_PLATFORM_NOT_FOUND"
 	ErrCodeBodyTooLarge                ErrorCode = "GW_BODY_TOO_LARGE"
 	ErrCodeSignatureInvalid            ErrorCode = "GW_SIGNATURE_INVALID"
 	ErrCodeReplayDetected              ErrorCode = "GW_REPLAY_DETECTED"

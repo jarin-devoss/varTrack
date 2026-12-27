@@ -435,11 +435,11 @@ def test_grpc_rule_lookup_loads_tenants_after_a_restart(monkeypatch):
     mgr = Manager()
     monkeypatch.setattr("app.schema_registry.manager.get_schema_manager", lambda: mgr)
     schema_utils._reloaded_at.clear()
-    assert schema_utils.rule_from_any_tenant("gitea", "mongo") == {"platform": "gitea", "datasource": "mongo", "branch_map": {"main": "production"}, "file_name": "app.yaml", "tenant_id": "default"}
+    assert schema_utils.rules_on_platform("gitea") == [{"platform": "gitea", "datasource": "mongo", "branch_map": {"main": "production"}, "file_name": "app.yaml", "tenant_id": "default"}]
     assert mgr.cloned == ["default"]
-    assert schema_utils.rule_from_any_tenant("gitea", "mongo") is not None
+    assert schema_utils.rules_on_platform("gitea") != []
     assert mgr.cloned == ["default"]  # already loaded: no second clone
-    assert schema_utils.rule_from_any_tenant("gitea", "nope") is None
+    assert schema_utils.rules_on_platform("nope") == []
 
 
 def test_heal_for_one_datasource_resyncs_only_its_rules(monkeypatch):
@@ -702,7 +702,7 @@ def test_unknown_datasource_webhooks_do_not_reload_schemas_every_time(monkeypatc
     monkeypatch.setattr("app.schema_registry.manager.get_schema_manager", lambda: Manager())
     schema_utils._reloaded_at.clear()
     for _ in range(5):
-        assert schema_utils.rule_from_any_tenant("gitea", "nope") is None
+        assert schema_utils.rules_on_platform("gitea") == []
     assert Manager.loads == 1
 
 

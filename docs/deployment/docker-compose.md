@@ -131,12 +131,12 @@ In your GitHub repository go to **Settings → Webhooks → Add webhook**:
 
 | Field | Value |
 |---|---|
-| Payload URL | `http://your-server:5657/webhooks/mongo` |
+| Payload URL | `http://your-server:5657/webhooks/platform/github` |
 | Content type | `application/json` |
 | Secret | The `secret` value from your `config.cue` |
 | Events | **Pushes** and **Pull requests** |
 
-Replace `mongo` in the URL with your datasource name (`redis`, `s3`, `configmap`, etc.) if you use a different sink.
+Replace `github` in the URL with the name of your platform if it has one of its own (`gitea`, or `gitea-team` for a second Gitea). The URL does not change with the sink: every rule that reads the repository is synced by the one webhook.
 
 Push a change to your config file — varTrack will sync it automatically.
 
@@ -207,7 +207,7 @@ waits for the seed and runs the 34 suites of `e2e/init/test_runner.py`:
 cd e2e
 docker compose up --build --detach
 docker compose wait e2e-regression # the exit code is the regression's: 0 only when every suite passed
-python3 check_results.py           # 34 suites, none failed, none skipped; prints the table
+python3 check_results.py           # 35 suites, none failed, none skipped; prints the table
 ```
 
 - **A suite that fails fails the run.** `e2e-regression` exits with the runner's status, CI checks the report as well (`e2e/check_results.py`), and the report (`e2e/results/benchmark.json`)

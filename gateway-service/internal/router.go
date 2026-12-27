@@ -25,7 +25,6 @@ type Router struct {
 	grpcClient    pb.OrchestratorClient
 	grpcConn      handlers.GRPCConnChecker
 	limiter       *middlewares.RateLimiter
-	keyedLimiter  *middlewares.KeyedRateLimiter
 	breaker       *middlewares.CircuitBreaker
 	nonceStore    middlewares.NonceStore // nil = in-process memory store
 	healthHandler *handlers.HealthHandler
@@ -42,7 +41,8 @@ type Router struct {
 // RouterOption configures optional Router behaviour.
 type RouterOption func(*Router)
 
-// WithRateLimiterConfig overrides the default rate limiter settings.
+// WithRateLimiterConfig overrides the default rate limiter settings. The limiter counts every delivery against
+// the global bucket, and only the deliveries that fail verification against their sender (see middlewares.RateLimiter).
 func WithRateLimiterConfig(cfg middlewares.RateLimiterConfig) RouterOption {
 	return func(r *Router) {
 		r.limiter = middlewares.NewRateLimiter(cfg)
@@ -53,13 +53,6 @@ func WithRateLimiterConfig(cfg middlewares.RateLimiterConfig) RouterOption {
 func WithCircuitBreakerConfig(cfg middlewares.CircuitBreakerConfig) RouterOption {
 	return func(r *Router) {
 		r.breaker = middlewares.NewCircuitBreaker(cfg)
-	}
-}
-
-// WithKeyedRateLimiterConfig overrides the per-datasource rate limiter.
-func WithKeyedRateLimiterConfig(cfg middlewares.KeyedRateLimiterConfig) RouterOption {
-	return func(r *Router) {
-		r.keyedLimiter = middlewares.NewKeyedRateLimiter(cfg)
 	}
 }
 
@@ -119,9 +112,6 @@ func NewRouter(
 	if r.limiter == nil {
 		r.limiter = middlewares.NewRateLimiter(middlewares.DefaultRateLimiterConfig())
 	}
-	if r.keyedLimiter == nil {
-		r.keyedLimiter = middlewares.NewKeyedRateLimiter(middlewares.DefaultKeyedRateLimiterConfig())
-	}
 	if r.breaker == nil {
 		r.breaker = middlewares.NewCircuitBreaker(middlewares.DefaultCircuitBreakerConfig())
 	}
@@ -160,9 +150,7 @@ func (r *Router) setupRoutes() {
 
 	r.mux.Handle("/webhooks/", http.StripPrefix("/webhooks",
 		r.limiter.Middleware(
-			r.keyedLimiter.Middleware(
-				routes.WebhookRoutes(r.bundleService, r.grpcClient, r.breaker, r.nonceStore, r.isProduction),
-			),
+			routes.WebhookRoutes(r.bundleService, r.grpcClient, r.breaker, r.nonceStore, r.isProduction),
 		),
 	))
 

@@ -468,7 +468,7 @@ services:
       GITEA_ADMIN_USER: demo-admin
       GITEA_ADMIN_PASSWORD: VarTrack123
       DEMO_STATE: /demo-state
-      # A push to the config repository syncs it, as in real use: demo-seed creates a Gitea webhook per rule, to the gateway.
+      # A push to the config repository syncs it, as in real use: demo-seed creates one Gitea webhook for the config repository, to the gateway.
       GATEWAY_URL: http://gateway:5657
     volumes:
       - ./configs:/demo/configs:ro,z

@@ -244,7 +244,7 @@ rules: [
 ]
 ```
 
-The rule's name is the webhook URL, so point one webhook of the repository at each: `/webhooks/mongo-app` and `/webhooks/mongo-db`.
+Both rules read the same repository, so its one webhook (`/webhooks/platform/github`) syncs both: each push queues a sync of `mongo-app` and one of `mongo-db`.
 
 ---
 

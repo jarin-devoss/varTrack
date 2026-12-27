@@ -1,6 +1,6 @@
 # gateway-service
 
-The gateway-service is the HTTP ingress layer of varTrack. It receives webhooks from Git platforms, routes them to the correct datasource rule, and forwards them to the orchestrator-service via gRPC.
+The gateway-service is the HTTP ingress layer of varTrack. It receives webhooks from Git platforms, verifies them, and forwards them to the orchestrator-service via gRPC, which syncs every rule that reads the pushed repository.
 
 ---
 
@@ -14,11 +14,28 @@ GitHub webhook  ──HTTPS──►  gateway-service  ──gRPC──►  orch
 ```
 
 1. Receives a `push` or `pull_request` event
-2. Matches the request to a datasource rule in the bundle
+2. Verifies it with the secret of the platform its URL names
 3. Forwards the payload to the orchestrator via gRPC
 4. Returns `202 Accepted` — processing is async
 
 ---
+
+## Routing
+
+One webhook per repository. The URL names the platform the delivery comes from, and no rule:
+
+```
+POST /webhooks/platform/github
+POST /webhooks/platform/gitea-team
+```
+
+The gateway checks the delivery with that platform's `secret`, then hands it to the orchestrator, which lists the rules of the platform and queues one sync for each whose `repositories` cover the pushed repository, for the tenant that owns it. Adding a rule on a repository that already has its webhook needs no new webhook; a rule that names no repository reads no push.
+
+A push no rule reads is answered `200` with `no rule reads <repository>`: it was verified and understood, there is nothing to retry. The platform's name is the one in `config.cue` (`github`, or `gitea-team` for a second Gitea): two platforms of one type are two URLs, each with its own `secret`. If the rules of one platform name different `secret_manager`s the gateway refuses the platform, because a push names no rule to choose one by.
+
+## Rate limits
+
+Two limits, with two meanings. The **global** limit counts every delivery, verified or not, and protects the gateway itself: `gateway.rate_limit` in `config.cue` sets it (500 a second, burst 1000, by default; see [Gateway tuning](../configuration/bundle.md#gateway-tuning)). The **per-address** limit counts only the deliveries that fail verification (a wrong signature, a replay, an unknown platform): a sender that keeps failing is blocked with an exponential back-off, from its next delivery on. An organisation whose pushes all verify arrives from one address and is never slowed by it, however many repositories it sends for. Outside `APP_ENV=production` nothing is verified, so every delivery counts against the per-address limit.
 
 ## Running
 
@@ -72,19 +89,19 @@ Every variable, with the observability ones, is in [Environment variables](../re
 ### Webhook endpoint
 
 ```
-POST /webhooks/{rule}
+POST /webhooks/platform/{platform}
 ```
 
 | Status | Description |
 |---|---|
-| `202 Accepted` | Webhook forwarded to orchestrator |
-| `200 OK` | Event type not handled (e.g. `ping`) |
+| `202 Accepted` | Webhook forwarded to orchestrator; the body lists the syncs queued, one per rule that reads the repository |
+| `200 OK` | Event type not handled (e.g. `ping`), or no rule reads the repository (`no rule reads <repository>`) |
 | `400` | Bad request (missing header, invalid JSON, validation error) |
 | `401` | Signature invalid or replay detected |
 | `503` | The replay store (Redis) cannot be asked, so the delivery cannot be checked: retry (`GW_REPLAY_PROTECTION_UNAVAILABLE`) |
-| `404` | No rule configured for this datasource |
+| `404` | No platform of that name in the bundle (`GW_PLATFORM_NOT_FOUND`) |
 | `413` | Request body exceeds `max_webhook_body_bytes` |
-| `429` | Rate limit exceeded |
+| `429` | Global limit exceeded, or the sender's address is blocked for failed deliveries |
 | `502` | gRPC call to orchestrator failed |
 | `503` | Circuit breaker open |
 

@@ -136,16 +136,16 @@ Every 60 seconds by default, asks the orchestrator whether each `self_heal` rule
 
 ### 6. Register a webhook in GitHub
 
-Point your repository webhook to `http://your-server:5657/webhooks/mongo`:
+Point your repository webhook to the route of the platform it lives on, `http://your-server:5657/webhooks/platform/github`. The URL names the platform, never a rule: one webhook per repository serves every rule that reads it.
 
 | Setting | Value |
 |---|---|
-| Payload URL | `http://your-server:5657/webhooks/mongo` |
+| Payload URL | `http://your-server:5657/webhooks/platform/github` |
 | Content type | `application/json` |
 | Secret | Value of `secret` from `config.cue` |
 | Events | Pushes + Pull requests |
 
-Every push to a matching repository now triggers a sync automatically.
+Every push to a repository a rule reads now triggers a sync of each rule that reads it, automatically.
 
 ---
 

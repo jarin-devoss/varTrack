@@ -691,10 +691,8 @@ def run_stage_sync(
     # This sync's files per environment: inventory key -> (path, flat data).
     written_by_env: dict[str, dict[str, tuple[str, dict]]] = {}
 
-    # Sink factory: datasource URL path selects the right sink implementation.
-    # e.g. POST /webhooks/mongo → MongoSink
-    #      POST /webhooks/redis → RedisSink
-    #      POST /webhooks/s3   → S3Sink
+    # Sink factory: the rule's datasource selects the right sink implementation
+    # (a mongo datasource → MongoSink, a redis one → RedisSink, an s3 one → S3Sink).
     #
     # Construct the sink once before the loop, reuse for all writes,
     # close once after all files are done (single connection pool).

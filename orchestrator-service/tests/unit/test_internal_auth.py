@@ -488,7 +488,7 @@ class TestGrpcInterceptor:
     def test_audience_by_service(self):
         from app.grpc_server.auth_interceptor import audience_for
         assert audience_for("/vartrack.v1.Watcher/ListWatchTargets") == "watch"
-        assert audience_for("/vartrack.v1.Orchestrator/ProcessWebhook") == "sync"
+        assert audience_for("/vartrack.v1.Orchestrator/ProcessPush") == "sync"
         assert audience_for("/vartrack.v1.CLIService/SyncFile") == "sync"
         assert audience_for("/unknown.Service/Method") == "sync"
 
@@ -585,57 +585,6 @@ class TestCliServicerIdentity:
         assert cs._submitted_by(ctx) == "bob@gitea"
         assert cs._tenant_for(ctx, "") == "acme"
         assert cs._tenant_for(ctx, "explicit") == "explicit"
-
-
-class TestProcessWebhookGrant:
-    def _servicer(self, rule):
-        from app.grpc_server.server import OrchestratorServicer, PROTO_AVAILABLE
-        if not PROTO_AVAILABLE:
-            pytest.skip("proto stubs not generated")
-        return OrchestratorServicer(lambda platform, datasource: rule)
-
-    def _request(self, platform="gitea", datasource="mongo", payload=PUSH.decode()):
-        r = MagicMock()
-        r.platform, r.rule, r.raw_payload = platform, datasource, payload
-        r.headers = {}
-        r.received_at = None
-        return r
-
-    def test_a_grant_for_another_datasource_is_refused(self, auth_on):
-        servicer = self._servicer({"tenant_id": "acme"})
-        ctx = MagicMock()
-        marker = tokens.set_current_grant(tokens.Grant("sync", "gateway", platform="gitea", datasource="redis"))
-        try:
-            with patch("app.tasks.etl.process_webhook_task") as task:
-                servicer.ProcessWebhook(self._request(), ctx)
-        finally:
-            tokens.reset_current_grant(marker)
-        ctx.set_code.assert_called_with(grpc.StatusCode.PERMISSION_DENIED)
-        task.apply_async.assert_not_called()
-
-    def test_an_uncovered_repository_is_refused(self, auth_on):
-        servicer = self._servicer({"tenant_id": "acme", "repositories": ["acme/configs"]})
-        ctx = MagicMock()
-        marker = tokens.set_current_grant(tokens.Grant("sync", "gateway", platform="gitea", datasource="mongo"))
-        try:
-            with patch("app.tasks.etl.process_webhook_task") as task:
-                servicer.ProcessWebhook(self._request(), ctx)      # PUSH names org/repo
-        finally:
-            tokens.reset_current_grant(marker)
-        ctx.set_code.assert_called_with(grpc.StatusCode.PERMISSION_DENIED)
-        task.apply_async.assert_not_called()
-
-    def test_a_covered_repository_is_queued(self, auth_on):
-        servicer = self._servicer({"tenant_id": "acme", "repositories": ["org/*"]})
-        ctx = MagicMock()
-        marker = tokens.set_current_grant(tokens.Grant("sync", "gateway", platform="gitea", datasource="mongo"))
-        try:
-            with patch("app.tasks.etl.process_webhook_task") as task:
-                task.apply_async.return_value = _task("g-1")
-                servicer.ProcessWebhook(self._request(), ctx)
-        finally:
-            tokens.reset_current_grant(marker)
-        task.apply_async.assert_called_once()
 
 
 # ── repository scope ─────────────────────────────────────────────────────────

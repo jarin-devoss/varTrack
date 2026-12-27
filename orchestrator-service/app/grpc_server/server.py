@@ -53,128 +53,115 @@ class OrchestratorServicer:
     Implements vartrack.v1.Orchestrator.
 
     The two primary RPCs:
-      ProcessWebhook       – dispatches process_webhook_task
+      ProcessPush          – dispatches process_webhook_task for every rule that reads the pushed repository
       ProcessSchemaWebhook – dispatches refresh_schema_task
       GetWebhookTask       – queries Celery backend for task state
       Ping                 – liveness check
     """
 
-    def __init__(self, rule_registry: "dict | Any | None" = None) -> None:
+    def __init__(self, platform_rules: Optional[Any] = None) -> None:
         """
-        rule_registry: optional callable/object that resolves rule_config from
-        (platform, datasource).  In production this is loaded from the CUE
-        bundle; in tests a dict works fine.
+        platform_rules: optional callable returning every rule of a platform, for ProcessPush (a push names no
+        rule). Defaults to the rules the registered tenants and config.cue hold.
         """
-        self._rule_registry = rule_registry or {}
+        self._platform_rules = platform_rules
 
     # ------------------------------------------------------------------
-    # ProcessWebhook
+    # ProcessPush
     # ------------------------------------------------------------------
 
-    def ProcessWebhook(self, request, context: "ServicerContext"):
-        from app.tasks.etl import process_webhook_task
-        from app.monitoring.tracer import start_grpc_span
+    def ProcessPush(self, request, context: "ServicerContext"):
+        """A push as its platform delivered it, with no rule named: one sync is queued for every rule of the
+        platform that reads the repository the push names, for the tenant that owns it.
 
-        logger.info(
-            "ProcessWebhook: platform=%s datasource=%s",
-            request.platform, request.rule,
-        )
-
-        _t0 = time.perf_counter()
-        span = start_grpc_span("ProcessWebhook")
-
-        # The grant says which platform and datasource the gateway authorised;
-        # a call for anything else is refused.
-        from app.api import tokens
-        grant = tokens.current_grant()
-        if grant is not None and (
-            (grant.platform and grant.platform != request.platform)
-            or (grant.datasource and grant.datasource != request.rule)
-        ):
-            context.set_code(grpc.StatusCode.PERMISSION_DENIED)
-            context.set_details("the grant was issued for another platform or datasource")
-            span.set_attr("error", "grant_mismatch").end()
-            return _empty_webhook_response()
-
-        rule_config = self._resolve_rule(request.platform, request.rule)
-        if rule_config is not None:
-            # The payload is the sender's claim; the rule is the operator's decision.
-            import json
-            from app.pipeline.repo_scope import RepositoryNotAllowed, check_repository
-            try:
-                check_repository(rule_config, json.loads(request.raw_payload))
-            except RepositoryNotAllowed as exc:
-                logger.warning("ProcessWebhook refused platform=%s datasource=%s: %s",
-                               request.platform, request.rule, exc)
-                context.set_code(grpc.StatusCode.PERMISSION_DENIED)
-                context.set_details(str(exc))
-                span.set_attr("error", "repository_not_allowed").end()
-                return _empty_webhook_response()
-            except ValueError:
-                pass    # not JSON: the task reports it
-        if rule_config is None:
-            context.set_code(grpc.StatusCode.NOT_FOUND)
-            context.set_details(
-                f"No rule configured for platform={request.platform} "
-                f"datasource={request.rule}"
-            )
-            span.set_attr("error", "no_rule").end()
-            m = _m()
-            if m:
-                try:
-                    m.inc_grpc_request("ProcessWebhook", "NOT_FOUND")
-                    m.observe_grpc_duration("ProcessWebhook", time.perf_counter() - _t0)
-                except Exception:
-                    pass
-            return _empty_webhook_response()
-
-        # The tenant of a push is the one whose repositories it came from: not a header, not a
-        # field of the payload, and not whoever the rule's first tenant happens to be.
+        The payload is the sender's claim, the rules are the operator's decision: a rule whose repositories do
+        not cover the pushed one is not queued, and neither is one whose tenants own none of it. A push nobody
+        reads is answered, not refused: the gateway tells its sender "no rule reads it"."""
         import json
         from app import tenants
-        from app.pipeline.repo_scope import pushed_repositories
-        try:
-            pushed = pushed_repositories(json.loads(request.raw_payload))
-        except ValueError:
-            pushed = []
-        tenant = tenants.tenant_of_push(rule_config, pushed)
-        if tenant is None:
-            logger.warning("ProcessWebhook refused platform=%s datasource=%s: no tenant owns %s",
-                           request.platform, request.rule, ", ".join(pushed) or "the repository")
-            context.set_code(grpc.StatusCode.PERMISSION_DENIED)
-            context.set_details(f"no declared tenant owns {', '.join(pushed) or 'the repository this push names'}")
-            span.set_attr("error", "no_tenant").end()
-            return _empty_webhook_response()
-
-        task = process_webhook_task.apply_async(
-            kwargs={
-                "platform": request.platform,
-                "datasource": request.rule,
-                "raw_payload": request.raw_payload,
-                "headers": dict(request.headers),
-                "received_at": _proto_ts_to_float(request.received_at),
-                "queued_at": time.time(),
-                "rule_config": rule_config,
-                "tenant_id": tenant,
-            },
-            queue="webhooks",
-        )
-        # So a Git poll that runs while this waits in the queue does not take the push for a lost one.
+        from app.api import tokens
         from app.pipeline import push_attempts
-        push_attempts.accepted(tenant=tenant, datasource=request.rule, platform=request.platform,
-                               rule_config=rule_config, raw_payload=request.raw_payload)
+        from app.pipeline.renamed_options import with_current_names
+        from app.pipeline.repo_scope import pushed_repositories, reads_repository
+        from app.pipeline.rule_layers import rule_name
+        from app.monitoring.tracer import start_grpc_span
+        from app.tasks.etl import process_webhook_task
 
-        span.set_attr("task_id", task.id).end()
+        logger.info("ProcessPush: platform=%s", request.platform)
+        _t0 = time.perf_counter()
+        span = start_grpc_span("ProcessPush")
+
+        # The grant names the platform the gateway verified the delivery with, and no datasource.
+        grant = tokens.current_grant()
+        if grant is not None and ((grant.platform and grant.platform != request.platform) or grant.datasource):
+            context.set_code(grpc.StatusCode.PERMISSION_DENIED)
+            context.set_details("the grant was issued for another platform, or for one rule")
+            span.set_attr("error", "grant_mismatch").end()
+            return _push_response([], "grant mismatch")
+
+        try:
+            payload = json.loads(request.raw_payload)
+        except ValueError:
+            payload = None    # not JSON: nothing in it names a repository, so no rule reads it
+        pushed = pushed_repositories(payload)
+        repository = ", ".join(pushed) or "the repository this push names"
+
+        if self._platform_rules is not None:
+            candidates = self._platform_rules(request.platform)
+        else:
+            from app.pipeline.schema_utils import rules_on_platform
+            candidates = rules_on_platform(request.platform)
+
+        queued: list[tuple[str, str, str]] = []
+        seen: set[tuple[str, str]] = set()
+        unowned = False
+        for candidate in candidates:
+            rule_config = with_current_names(candidate)
+            if rule_config is None or not reads_repository(rule_config, payload):
+                continue
+            tenant = tenants.tenant_of_push(rule_config, pushed)
+            if tenant is None:
+                logger.warning("ProcessPush: no declared tenant owns %s for the %s rule on %s",
+                               repository, rule_name(rule_config), request.platform)
+                unowned = True
+                continue
+            name = rule_name(rule_config)
+            if (name, tenant) in seen:
+                continue
+            seen.add((name, tenant))
+            task = process_webhook_task.apply_async(
+                kwargs={
+                    "platform": request.platform,
+                    "datasource": name,
+                    "raw_payload": request.raw_payload,
+                    "headers": dict(request.headers),
+                    "received_at": _proto_ts_to_float(request.received_at),
+                    "queued_at": time.time(),
+                    "rule_config": rule_config,
+                    "tenant_id": tenant,
+                },
+                queue="webhooks",
+            )
+            # So a Git poll that runs while this waits in the queue does not take the push for a lost one.
+            push_attempts.accepted(tenant=tenant, datasource=name, platform=request.platform,
+                                   rule_config=rule_config, raw_payload=request.raw_payload)
+            queued.append((name, tenant, task.id))
+
+        span.set_attr("queued", len(queued)).end()
         m = _m()
         if m:
             try:
-                m.inc_grpc_request("ProcessWebhook", "OK")
-                m.observe_grpc_duration("ProcessWebhook", time.perf_counter() - _t0)
+                m.inc_grpc_request("ProcessPush", "OK")
+                m.observe_grpc_duration("ProcessPush", time.perf_counter() - _t0)
             except Exception:
                 pass
-
-        logger.info("Dispatched process_webhook_task id=%s", task.id)
-        return _webhook_response(task_id=task.id, message="accepted")
+        if not queued:
+            logger.info("ProcessPush: no rule on %s reads %s", request.platform, repository)
+            if unowned:
+                return _push_response([], f"no declared tenant owns {repository}")
+            return _push_response([], f"no rule reads {repository}")
+        logger.info("ProcessPush: queued %d sync(s) for %s on %s", len(queued), repository, request.platform)
+        return _push_response(queued, f"accepted: {len(queued)} sync(s) queued")
 
     # ------------------------------------------------------------------
     # ProcessSchemaWebhook
@@ -321,15 +308,6 @@ class OrchestratorServicer:
     # Helpers
     # ------------------------------------------------------------------
 
-    def _resolve_rule(self, platform: str, datasource: str) -> Optional[dict]:
-        """Resolve rule_config from registry. Supports dict or callable."""
-        from app.pipeline.renamed_options import with_current_names
-
-        if callable(self._rule_registry):
-            return with_current_names(self._rule_registry(platform, datasource))
-        key = f"{platform}:{datasource}"
-        return with_current_names(self._rule_registry.get(key) or self._rule_registry.get(datasource))
-
 
 # ---------------------------------------------------------------------------
 # Server startup
@@ -338,7 +316,6 @@ class OrchestratorServicer:
 def create_server(
     port: int = 50051,
     max_workers: int = 10,
-    rule_registry: Optional[dict] = None,
 ) -> Optional[object]:
     """
     Create and return a gRPC server.
@@ -377,14 +354,14 @@ def create_server(
     )
 
     webhook_pb2_grpc.add_OrchestratorServicer_to_server(
-        OrchestratorServicer(rule_registry), server
+        OrchestratorServicer(), server
     )
 
     # Register the Watcher service (watcher-service → orchestrator self-heal RPC).
     try:
         from vartrack.v1.services import watcher_pb2_grpc  # type: ignore
         watcher_pb2_grpc.add_WatcherServicer_to_server(
-            OrchestratorServicer(rule_registry), server
+            OrchestratorServicer(), server
         )
     except ImportError:
         logger.warning("watcher proto stubs not found — SyncRule RPC unavailable; run: buf generate && pip install -e .")
@@ -413,12 +390,12 @@ def create_server(
     return server
 
 
-def run_server(port: int = 50051, max_workers: int = 10, rule_registry=None) -> None:
+def run_server(port: int = 50051, max_workers: int = 10) -> None:
     """Blocking call: start the gRPC server and wait for termination."""
     import signal
 
     port = int(os.environ.get("GRPC_PORT", port))
-    server = create_server(port=port, max_workers=max_workers, rule_registry=rule_registry)
+    server = create_server(port=port, max_workers=max_workers)
     if server is None:
         logger.error("Server creation failed")
         return
@@ -448,16 +425,14 @@ def run_server(port: int = 50051, max_workers: int = 10, rule_registry=None) -> 
 # Proto response builders (gracefully degrade when stubs missing)
 # ---------------------------------------------------------------------------
 
-def _empty_webhook_response():
+def _push_response(queued: "list[tuple[str, str, str]]", message: str):
     if PROTO_AVAILABLE:
-        return webhook_pb2.ProcessWebhookResponse(task_id="", message="not_found")
-    return type("R", (), {"task_id": "", "message": "not_found"})()
-
-
-def _webhook_response(task_id: str, message: str):
-    if PROTO_AVAILABLE:
-        return webhook_pb2.ProcessWebhookResponse(task_id=task_id, message=message)
-    return type("R", (), {"task_id": task_id, "message": message})()
+        return webhook_pb2.ProcessPushResponse(
+            queued=[webhook_pb2.QueuedSync(rule=rule, tenant_id=tenant, task_id=task_id)
+                    for rule, tenant, task_id in queued],
+            message=message,
+        )
+    return type("R", (), {"queued": queued, "message": message})()
 
 
 def _schema_response(task_id: str, message: str):

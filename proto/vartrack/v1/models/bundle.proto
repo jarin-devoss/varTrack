@@ -123,6 +123,23 @@ message Bundle {
   // How the orchestrator's API (the web UI's reads and the gRPC the gateway calls) runs. Every value here is a
   // default: the environment (VARTRACK_API_*) overrides it. Only the orchestrator's API reads it.
   optional ApiConfig api = 20 [(google.api.field_behavior) = OPTIONAL];
+
+  // How the gateway limits the deliveries it receives. Only the gateway reads it.
+  optional GatewayConfig gateway = 21 [(google.api.field_behavior) = OPTIONAL];
+}
+
+message GatewayConfig {
+  optional RateLimit rate_limit = 1;
+}
+
+// The gateway's global limit on webhook deliveries, verified or not. Past it a delivery is answered 429.
+// A sender whose deliveries fail verification is limited on top of this, per address, and is not configurable.
+message RateLimit {
+  // Deliveries the gateway accepts per second, 1 to 100000. Default 500.
+  optional uint32 per_second = 1 [(buf.validate.field).uint32 = {gte: 1, lte: 100000}];
+
+  // Deliveries it accepts at once after a quiet moment, 1 to 1000000. Default 1000.
+  optional uint32 burst = 2 [(buf.validate.field).uint32 = {gte: 1, lte: 1000000}];
 }
 
 message ApiConfig {

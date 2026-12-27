@@ -45,7 +45,7 @@ In the repository's settings, add a webhook:
 
 | Field | Value |
 |---|---|
-| Payload URL | `https://<gateway>/webhooks/<rule>` — e.g. `https://vartrack.example.com/webhooks/mongo` |
+| Payload URL | `https://<gateway>/webhooks/platform/<platform>` — e.g. `https://vartrack.example.com/webhooks/platform/github` (the platform's name in `config.cue`) |
 | Content type | `application/json` |
 | Secret | the platform's `secret` from `config.cue` (ask the team running varTrack) |
 | Events | **Pushes**, and **Pull requests** if the rule syncs PRs (`pr_as_env`) |
@@ -54,8 +54,11 @@ On GitHub: *Settings → Webhooks → Add webhook*. On Gitea: *Settings → Webh
 Gitea*. The gateway checks the signature against the platform's secret; a delivery it cannot
 verify is refused with `401`.
 
-A platform-wide (organisation or system) webhook works the same way and saves adding one per
-repository.
+The URL names the platform and no rule: the one webhook syncs every rule whose `repositories`
+cover the repository, so a second rule on the same repository needs no second webhook. A
+platform-wide (organisation or system) webhook works the same way and saves adding one per
+repository; a push to a repository no rule reads is answered `200` with "no rule reads
+<repository>" and syncs nothing.
 
 ## 3. Lay out the config file
 

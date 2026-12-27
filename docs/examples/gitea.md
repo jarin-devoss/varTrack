@@ -58,7 +58,7 @@ bundle: {
 ## Webhook setup in Gitea
 
 1. Open your repository → **Settings** → **Webhooks** → **Add Webhook** → **Gitea**
-2. Set **Payload URL** to `http://gateway:5657/webhooks/mongo`
+2. Set **Payload URL** to `http://gateway:5657/webhooks/platform/gitea`
 3. Set **Content type** to `application/json`
 4. Set **Secret** to the same value as `secret` in your bundle
 5. Under **Trigger On**, select **Push Events** and **Pull Request Events**

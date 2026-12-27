@@ -4,7 +4,7 @@
 //   vartrack-bundle check config.cue
 //
 // Register the webhook in each repository (or the organisation):
-//   Payload URL:  https://<gateway>/webhooks/mongo   (the datasource's name)
+//   Payload URL:  https://<gateway>/webhooks/platform/github   (the platform's name)
 //   Content type: application/json
 //   Secret:       the platform's `secret` below
 //   Events:       Pushes

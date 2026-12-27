@@ -5,7 +5,7 @@
 // The hash is the rule's destination_template; without one it is the datasource's
 // key_prefix, else "<tenant>:<datasource>:<env>" (default:redis-config:production).
 //
-// Webhook: https://<gateway>/webhooks/redis-config
+// Webhook: https://<gateway>/webhooks/platform/github
 bundle: {
 	platforms: [
 		{

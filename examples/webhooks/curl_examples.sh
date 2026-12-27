@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Send the webhooks a Git platform would send, by hand: to try a rule, or a gateway.
 #
-# The gateway serves POST /webhooks/{datasource}: the datasource names the rule, with
-# the platform the event headers say sent it. With APP_ENV=production it checks
+# The gateway serves POST /webhooks/platform/{platform}: the URL names the platform and no
+# rule, and every rule that reads the pushed repository is synced. With APP_ENV=production it checks
 # each delivery's signature against the platform's `secret` in config.cue (401 when
 # it does not match) and refuses a delivery id it has seen before (401). Outside
 # production it checks neither.
@@ -24,20 +24,20 @@ PAYLOAD='{"ref":"refs/heads/main","after":"0123456789abcdef0123456789abcdef01234
 sign() { printf '%s' "$1" | openssl dgst -sha256 -hmac "$SECRET" | sed 's/^.* //'; }
 delivery() { od -An -N16 -tx1 /dev/urandom | tr -d ' \n'; }   # a fresh id per delivery
 
-# ── 1. GitHub: a push to the rule for the "mongo" datasource ──────────────────
+# ── 1. GitHub: a push to acme-corp/configs ────────────────────────────────────
 # X-Hub-Signature-256 is "sha256=" and the hex digest.
-echo "--- GitHub push → /webhooks/mongo"
-curl -sS -X POST "${GATEWAY_URL}/webhooks/mongo" \
+echo "--- GitHub push → /webhooks/platform/github"
+curl -sS -X POST "${GATEWAY_URL}/webhooks/platform/github" \
   -H "Content-Type: application/json" \
   -H "X-GitHub-Event: push" \
   -H "X-GitHub-Delivery: $(delivery)" \
   -H "X-Hub-Signature-256: sha256=$(sign "$PAYLOAD")" \
   --data-binary "$PAYLOAD"
-echo   # 202 {"task_id": "…", "message": "…"}
+echo   # 202 {"task_id": "…", "message": "…", "queued": [{"rule": "…", "task_id": "…"}, …]}
 
-# ── 2. GitHub: a tagged datasource ("mongo-primary") ──────────────────────────
-echo "--- GitHub push → /webhooks/mongo-primary"
-curl -sS -X POST "${GATEWAY_URL}/webhooks/mongo-primary" \
+# ── 2. GitHub: a second GitHub platform ("github-enterprise", a tag in config.cue) ─
+echo "--- GitHub push → /webhooks/platform/github-enterprise"
+curl -sS -X POST "${GATEWAY_URL}/webhooks/platform/github-enterprise" \
   -H "Content-Type: application/json" \
   -H "X-GitHub-Event: push" \
   -H "X-GitHub-Delivery: $(delivery)" \
@@ -46,8 +46,8 @@ curl -sS -X POST "${GATEWAY_URL}/webhooks/mongo-primary" \
 echo
 
 # ── 3. Gitea: the same push; the signature is the hex digest with no prefix ───
-echo "--- Gitea push → /webhooks/redis-config"
-curl -sS -X POST "${GATEWAY_URL}/webhooks/redis-config" \
+echo "--- Gitea push → /webhooks/platform/gitea"
+curl -sS -X POST "${GATEWAY_URL}/webhooks/platform/gitea" \
   -H "Content-Type: application/json" \
   -H "X-Gitea-Event: push" \
   -H "X-Gitea-Delivery: $(delivery)" \
@@ -58,7 +58,7 @@ echo
 # ── 4. An event that is not a push or a pull request is ignored ───────────────
 PING='{"zen":"Keep it logically awesome.","hook_id":1}'
 echo "--- GitHub ping → 200 event ignored"
-curl -sS -X POST "${GATEWAY_URL}/webhooks/mongo" \
+curl -sS -X POST "${GATEWAY_URL}/webhooks/platform/github" \
   -H "Content-Type: application/json" \
   -H "X-GitHub-Event: ping" \
   -H "X-GitHub-Delivery: $(delivery)" \

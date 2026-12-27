@@ -35,36 +35,6 @@ func (r *InstrumentedRateLimiter) Middleware(next http.Handler) http.Handler {
 	})
 }
 
-// InstrumentedKeyedRateLimiter wraps *middlewares.KeyedRateLimiter.
-type InstrumentedKeyedRateLimiter struct {
-	inner   *middlewares.KeyedRateLimiter
-	metrics *GatewayMetrics
-}
-
-// NewInstrumentedKeyedRateLimiter wraps krl with metrics emission on rejection.
-func NewInstrumentedKeyedRateLimiter(krl *middlewares.KeyedRateLimiter, m *GatewayMetrics) *InstrumentedKeyedRateLimiter {
-	return &InstrumentedKeyedRateLimiter{inner: krl, metrics: m}
-}
-
-// Middleware returns an http.Handler middleware that rate-limits by key and
-// increments the metric counter when a request is rejected.
-func (r *InstrumentedKeyedRateLimiter) Middleware(next http.Handler) http.Handler {
-	inner := r.inner.Middleware(next)
-	m := r.metrics
-
-	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		sw := &rateLimitStatusWriter{ResponseWriter: w}
-		inner.ServeHTTP(sw, req)
-		if sw.rejected {
-			key := req.Header.Get("X-RateLimit-Key")
-			if key == "" {
-				key = "unknown"
-			}
-			m.IncRateLimitHit("per_key", key)
-		}
-	})
-}
-
 // rateLimitStatusWriter detects 429 responses so we can emit the metric.
 type rateLimitStatusWriter struct {
 	http.ResponseWriter
