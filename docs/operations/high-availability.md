@@ -51,6 +51,13 @@ replicas.
 The API receives webhooks and CLI requests over gRPC and queues a task; Celery workers run
 the syncs. Scale the workers for throughput.
 
+**One waiting sync per rule and branch.** A push to a branch queues a sync only when none of its rule and
+branch waits: the API sets `vt:pending:<tenant>:<rule>:<repository>:<branch>` (the waiting task's id, 600 s) and leaves
+the commit of every push that finds it set beside it. The task deletes the key when it starts, before it asks Git for
+the newest commit, and applies the newest commit of the burst. A burst of sixty pushes in a second queues one or two
+tasks, so the last commit does not wait behind fifty-nine syncs that have nothing left to do. A sync somebody asks for,
+a dry run and a heal are never folded. Redis not answering queues the push as before.
+
 **One sync per target at a time.** A sync takes a lock in Redis for every environment it
 writes (`vt:sync-lock:<tenant>:<datasource>:<env>`), in a fixed order so two syncs never wait
 on each other. A second sync of the same environment waits up to 300 s, then fails with
