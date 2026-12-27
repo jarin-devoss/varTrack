@@ -30,8 +30,8 @@ datasources: [{
 }]
 ```
 
-!!! warning "Only standalone is implemented"
-    The sink connects to the first of `hosts` as a single instance. `mode`, `sentinel_master`, the connection pool, `write_timeout`, `enable_pipeline` and the other options marked in [`redis.proto`](https://github.com/jarin-devoss/varTrack/blob/main/proto/vartrack/v1/models/datasources/redis.proto) with `unused_reason` are accepted by the loader but read by nothing yet: set in `config.cue` they have no effect, and the orchestrator logs that once per datasource.
+!!! note "What is read"
+    `mode: "STANDALONE"` connects to the first of `hosts`; `"CLUSTER"` to the cluster the hosts name; `"SENTINEL"` to the master the Sentinels in `hosts` name (see below). Left unset, several hosts mean a cluster and one host a single server. The connection pool, `write_timeout`, `enable_pipeline` and the other options marked in [`redis.proto`](https://github.com/jarin-devoss/varTrack/blob/main/proto/vartrack/v1/models/datasources/redis.proto) with `unused_reason` are accepted by the loader but read by nothing yet: set in `config.cue` they have no effect, and the orchestrator logs that once per datasource.
 
     `connection_timeout` and `read_timeout` are read: they bound how long the sink waits to connect and for the server's answer to a command (without them a Redis that hangs leaves the worker waiting for ever).
 
@@ -64,6 +64,10 @@ datasources: [{
   }
 }]
 ```
+
+`hosts` are the Sentinels and `sentinel_master` is the master's name. The client asks the Sentinels who the master is, and asks again when a connection to it fails, so a failover costs the writes in flight and not a restart. `password` is the master's: the Sentinels are asked without one.
+
+The same datasource can be the Celery broker (`celery_broker_datasource`), the gateway's replay store (`gateway_nonce_datasource`) and the watcher's leader lock (`watcher_leader_election_datasource`): all of them follow a failover. See [high availability](../operations/high-availability.md#redis).
 
 ---
 

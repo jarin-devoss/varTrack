@@ -238,3 +238,39 @@ def test_the_redis_sink_gives_the_client_the_timeouts_it_was_set(monkeypatch):
         except Exception:
             pass
         assert (seen.get("socket_connect_timeout"), seen.get("socket_timeout")) == want
+
+
+def test_the_redis_sink_in_sentinel_mode_asks_the_sentinels_for_its_master(monkeypatch):
+    """hosts are the Sentinels, sentinel_master the master's name; the sink must not take three hosts for a cluster."""
+    import redis
+
+    from app.pipeline.sinks.redis import RedisSink
+    from app.pipeline.sinks.settings import Settings
+
+    seen = {}
+
+    class _Sentinel:
+        def __init__(self, sentinels, sentinel_kwargs=None, **options):
+            seen["sentinels"], seen["options"] = sentinels, options
+
+        def master_for(self, name, **options):
+            seen["master"], seen["master_options"] = name, options
+            return object()
+
+    monkeypatch.setattr(redis.sentinel, "Sentinel", _Sentinel)
+    sink = RedisSink(settings=Settings.of(
+        "redis", mode="SENTINEL", hosts=["s1:26379", "s2", "s3:26380"], sentinel_master="vartrack", database=2,
+        read_timeout="4s"), rule_config={})
+
+    assert seen["sentinels"] == [("s1", 26379), ("s2", 26379), ("s3", 26380)]
+    assert seen["master"] == "vartrack" and seen["master_options"]["db"] == 2
+    assert seen["options"]["socket_timeout"] == 4.0
+    assert sink._clustered is False
+
+
+def test_a_sentinel_redis_datasource_without_a_master_name_is_refused():
+    from app.pipeline.sinks.redis import RedisSink
+    from app.pipeline.sinks.settings import Settings
+
+    with pytest.raises(ValueError, match="sentinel_master"):
+        RedisSink(settings=Settings.of("redis", mode="SENTINEL", hosts=["s1:26379"]), rule_config={})

@@ -35,13 +35,15 @@ class RedisCache:
     """Thin wrapper around a Redis client for TTL-based JSON caching."""
 
     def __init__(self, broker_url: str) -> None:
-        import redis
+        from app.config import settings
+        from app.utils import redis_client
         # Re-use the broker URL but swap to DB 2 for cache isolation.
-        self._client = redis.from_url(
+        self._client = redis_client.connect(
             broker_url,
             db=_CACHE_DB,
-            socket_connect_timeout=2,
-            socket_timeout=2,
+            master=settings.CELERY_SENTINEL_MASTER,
+            connect_timeout=2,
+            timeout=2,
             decode_responses=True,
         )
 
@@ -125,7 +127,7 @@ def get_cache() -> Optional[RedisCache]:
                 try:
                     from app.config import settings
                     broker = settings.CELERY_BROKER_URL
-                    if not broker.startswith("redis"):
+                    if not broker.startswith(("redis", "sentinel")):
                         return None
                     _cache_instance = RedisCache(broker)
                     logger.debug("redis_cache: initialised db=%d", _CACHE_DB)

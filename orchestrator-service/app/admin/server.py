@@ -229,11 +229,13 @@ def _check_redis_backend() -> bool:
     try:
         from app.worker.celery import celery
         backend_url: str = celery.conf.result_backend or ""
-        if not backend_url.startswith("redis"):
+        if not backend_url.startswith(("redis", "sentinel")):
             # Non-Redis backend (e.g. RPC) — skip, treat as ok.
             return True
-        import redis as _redis
-        client = _redis.from_url(backend_url, socket_connect_timeout=2, socket_timeout=2)
+        from app.config import settings
+        from app.utils import redis_client
+        client = redis_client.connect(backend_url, connect_timeout=2, timeout=2,
+                                      master=settings.CELERY_BACKEND_SENTINEL_MASTER or settings.CELERY_SENTINEL_MASTER)
         client.ping()
         return True
     except Exception:

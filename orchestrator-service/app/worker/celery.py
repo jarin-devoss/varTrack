@@ -76,6 +76,13 @@ celery.conf.update(
 
     broker_connection_timeout=5,
 
+    # A Redis Sentinel (sentinel:// URLs) names its master here; Celery follows a failover with it.
+    **({"broker_transport_options": {"master_name": settings.CELERY_SENTINEL_MASTER}}
+       if settings.CELERY_BROKER_URL.startswith("sentinel://") else {}),
+    **({"result_backend_transport_options": {"master_name": settings.CELERY_BACKEND_SENTINEL_MASTER
+                                             or settings.CELERY_SENTINEL_MASTER}}
+       if settings.CELERY_RESULT_BACKEND.startswith("sentinel://") else {}),
+
     # observability
     worker_send_task_events=True,
     task_send_sent_event=True,

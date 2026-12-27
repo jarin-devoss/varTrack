@@ -155,6 +155,17 @@ func run() error {
 			managerDone <- elector.Run(ctx, runManager(ctx, manager))
 		}()
 
+	case elCfg != nil && elCfg.Sentinel != nil:
+		elector, elErr := election.NewSentinelElector(elCfg.Sentinel.Master, elCfg.Sentinel.Addrs, elCfg.Sentinel.Password, "")
+		if elErr != nil {
+			return fmt.Errorf("leader election (redis sentinel): %w", elErr)
+		}
+		defer elector.Close()
+		slog.Info("watcher: leader election enabled (Redis Sentinel)", "master", elCfg.Sentinel.Master)
+		go func() {
+			managerDone <- elector.Run(ctx, runManager(ctx, manager))
+		}()
+
 	case elCfg != nil && elCfg.RedisURL != "":
 		elector, elErr := election.NewRedisElector(elCfg.RedisURL, "")
 		if elErr != nil {

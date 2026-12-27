@@ -232,6 +232,15 @@ def _find_datasource_by_tag(bundle: dict[str, Any], tag: str) -> tuple[str | Non
     return None, None
 
 
+def _is_sentinel(cfg: dict[str, Any]) -> bool:
+    """Whether a Redis datasource's hosts are Sentinels (mode: SENTINEL)."""
+    return str(cfg.get("mode", "")).upper() in ("SENTINEL", "3")
+
+
+def _sentinel_master(cfg: dict[str, Any]) -> str:
+    return str(cfg.get("sentinelMaster") or cfg.get("sentinel_master") or "")
+
+
 def _uri_from_datasource(kind: str, cfg: dict[str, Any]) -> str | None:
     """Build a broker/backend URI from a datasource config dict."""
     if kind == "redis":
@@ -241,6 +250,9 @@ def _uri_from_datasource(kind: str, cfg: dict[str, Any]) -> str | None:
         db = cfg.get("database", 0)
         password = _resolve_secret_ref(cfg.get("password"))
         auth = f":{password}@" if password else ""
+        if _is_sentinel(cfg):
+            # every Sentinel is named, the master is not: its name is the datasource's sentinel_master
+            return ";".join(f"sentinel://{auth}{h}" for h in hosts or [host_str]) + f"/{db}"
         return f"redis://{auth}{host_str}/{db}"
 
     if kind == "mongo":
@@ -314,6 +326,8 @@ def _bundle_overrides(bundle: dict[str, Any]) -> dict[str, Any]:
             uri = _uri_from_datasource(kind, cfg)
             if uri:
                 overrides["CELERY_BROKER_URL"] = uri
+                if kind == "redis" and _is_sentinel(cfg):
+                    overrides["CELERY_SENTINEL_MASTER"] = _sentinel_master(cfg)
         else:
             logger.warning(
                 "celery_broker_datasource=%r — no datasource with that tag found",
@@ -328,6 +342,8 @@ def _bundle_overrides(bundle: dict[str, Any]) -> dict[str, Any]:
             uri = _uri_from_datasource(kind, cfg)
             if uri:
                 overrides["CELERY_RESULT_BACKEND"] = uri
+                if kind == "redis" and _is_sentinel(cfg):
+                    overrides["CELERY_BACKEND_SENTINEL_MASTER"] = _sentinel_master(cfg)
         else:
             logger.warning(
                 "celery_backend_datasource=%r — no datasource with that tag found",
@@ -426,6 +442,9 @@ class _Settings:
     # ── Celery (CUE bundle resolves these from tagged datasources) ────────────
     CELERY_BROKER_URL: str      = os.getenv("CELERY_BROKER_URL", "redis://localhost:6379/0")
     CELERY_RESULT_BACKEND: str  = os.getenv("CELERY_RESULT_BACKEND", "redis://localhost:6379/0")
+    # The masters' names when the broker or the backend is a Redis Sentinel (a sentinel:// URL, app/utils/redis_client.py).
+    CELERY_SENTINEL_MASTER: str = os.getenv("CELERY_SENTINEL_MASTER", "")
+    CELERY_BACKEND_SENTINEL_MASTER: str = os.getenv("CELERY_BACKEND_SENTINEL_MASTER", "")
 
     # config.cue's workers block (concurrency, max_tasks_per_child), empty when it has none.
     # Read by app/worker/options.py, which puts the environment and the command line over it.

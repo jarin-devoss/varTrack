@@ -61,6 +61,7 @@ Set the same values on the API and on every Celery worker.
 | `INTERNAL_AUTH_AUTHZ_SECRET` (or `*_FILE`) | `INTERNAL_AUTH_SECRET` | Optional separate key for the grants this service presents to the gateway's engine |
 | `CELERY_BROKER_URL` | `redis://localhost:6379/0` | Celery broker; also the Redis that holds the sync ledger, the locks and the UI's tasks and events |
 | `CELERY_RESULT_BACKEND` | `redis://localhost:6379/0` | Celery results |
+| `CELERY_SENTINEL_MASTER`, `CELERY_BACKEND_SENTINEL_MASTER` | — | The name of the master when `CELERY_BROKER_URL`, or `CELERY_RESULT_BACKEND`, is a Redis Sentinel (`sentinel://s1:26379;sentinel://s2:26379;sentinel://s3:26379/0`). The backend falls back to the broker's name. [High availability](../operations/high-availability.md#redis) |
 | `GIT_CACHE_DIR` | `/tmp/vt_gitcache` | Bare mirrors of the config repositories; share it between the API and the workers of a host |
 | `GIT_CACHE_MAX_ENTRIES` | `20` | Mirrors kept; the least recently used go first, never one in use |
 | `SCHEMA_CACHE_DIR` | `/tmp/schema_registry` | Clones of the tenants' schema repositories; share it too |

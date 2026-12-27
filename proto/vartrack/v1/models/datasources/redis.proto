@@ -24,9 +24,10 @@ message RedisConfig {
 
   DeploymentMode mode = 6 [
     (buf.validate.field).enum.defined_only = true,
-    (google.api.field_behavior) = REQUIRED, (vartrack.v1.config) = {unused_reason: "the redis sink does not read it yet, so set in config.cue it has no effect"}
+    (google.api.field_behavior) = REQUIRED
   ];
-  optional string sentinel_master = 7 [(google.api.field_behavior) = OPTIONAL, (vartrack.v1.config) = {unused_reason: "the redis sink does not read it yet, so set in config.cue it has no effect"}];
+  // The master's name, when mode is SENTINEL and hosts are the Sentinels.
+  optional string sentinel_master = 7 [(google.api.field_behavior) = OPTIONAL];
   optional string key_prefix = 8 [(google.api.field_behavior) = OPTIONAL];
   bool env_as_key_prefix = 9 [(google.api.field_behavior) = OPTIONAL, (vartrack.v1.config) = {unused_reason: "the redis sink does not read it yet, so set in config.cue it has no effect"}];
   string key_separator = 10 [
