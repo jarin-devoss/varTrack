@@ -1597,6 +1597,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#gatewayrate_limit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        gateway.rate_limit
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -3192,6 +3203,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#gatewayrate_limit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        gateway.rate_limit
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -3335,7 +3357,7 @@
 <hr />
 <h2 id="rules"><code>rules</code><a class="headerlink" href="#rules" title="Permanent link">&para;</a></h2>
 <p>Rules map a platform + file combination to a datasource and define how data is written. They are the first of the <a href="../schema-registry/#how-a-rule-is-built">layers a rule is built from</a>: a tenant's <code>bundle.json</code> and a repository's <code>vartrack.json</code> can change some of their settings, and <code>force</code> pins the ones they may not.</p>
-<p>A datasource is a server, and a rule says what is stored there, where, and in what shape. A rule is identified by its <code>platform</code> and its <code>name</code>; the name is the rule's <code>datasource</code> unless the rule sets <code>name</code>, so a config with one rule for each datasource needs no names. varTrack refuses to start when two rules share a platform and a name. Several rules may write to one datasource when each has a name: two rules on one MongoDB, one storing a document for each key and the other a document for each file, each in a collection of its own. Webhook URLs, the web UI, events and <code>vt</code> name the rule (<code>/v1/webhooks/mongo-kv</code>); a tenant's <code>destinations</code>, the sync limits and a sink's connection settings are per datasource, the server. Rules on <strong>different</strong> platforms may share a name: a webhook is then told apart by the event header of the platform that sent it (<code>X-Gitea-Event</code>, <code>X-GitHub-Event</code>), and <code>vt sync</code> and <code>vt validate</code> need <code>--platform</code> to say which rule they mean.</p>
+<p>A datasource is a server, and a rule says what is stored there, where, and in what shape. A rule is identified by its <code>platform</code> and its <code>name</code>; the name is the rule's <code>datasource</code> unless the rule sets <code>name</code>, so a config with one rule for each datasource needs no names. varTrack refuses to start when two rules share a platform and a name. Several rules may write to one datasource when each has a name: two rules on one MongoDB, one storing a document for each key and the other a document for each file, each in a collection of its own. The web UI, events and <code>vt</code> name the rule (so does the orchestrator's own <code>/v1/webhooks/mongo-kv</code>); a webhook names the platform, never a rule; a tenant's <code>destinations</code>, the sync limits and a sink's connection settings are per datasource, the server. Rules on <strong>different</strong> platforms may share a name: <code>vt sync</code> and <code>vt validate</code> then need <code>--platform</code> to say which rule they mean.</p>
 <p>Two platforms of the <strong>same type</strong> (say two GitHub hosts) send the same headers, so the webhook secret tells them apart: the gateway checks the signature of the delivery against each candidate platform's <code>secret</code> and uses the one that signed it. Give each of them its own <code>secret</code>. A delivery signed by none of them is refused (<code>401</code>); when two share a secret, or none has one, or signatures are not checked (a non-production gateway), the webhook is refused as ambiguous (<code>400</code>).</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>rules: [{
 </span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>  platform:             &quot;github&quot;              // matches platform name (or &quot;github-{tag}&quot;)
@@ -3850,6 +3872,14 @@ Gitea or GitHub behind a self-signed certificate therefore needs its CA, or <cod
 </tbody>
 </table>
 <p>Raise this if you receive large monorepo push payloads. Lower it to reduce memory pressure on high-traffic gateways.</p>
+<h3 id="gatewayrate_limit"><code>gateway.rate_limit</code><a class="headerlink" href="#gatewayrate_limit" title="Permanent link">&para;</a></h3>
+<p>The gateway's global limit on webhook deliveries. A delivery past it is answered <code>429</code>.</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-27-1"><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a>gateway: rate_limit: {
+</span><span id="__span-27-2"><a id="__codelineno-27-2" name="__codelineno-27-2" href="#__codelineno-27-2"></a>  per_second: 500    // deliveries accepted per second, 1 to 100000 (default 500)
+</span><span id="__span-27-3"><a id="__codelineno-27-3" name="__codelineno-27-3" href="#__codelineno-27-3"></a>  burst:      1000   // deliveries accepted at once after a quiet moment, 1 to 1000000 (default 1000)
+</span><span id="__span-27-4"><a id="__codelineno-27-4" name="__codelineno-27-4" href="#__codelineno-27-4"></a>}
+</span></code></pre></div>
+<p>The limit counts every delivery, verified or not. A sender whose deliveries fail verification (a wrong signature, a replay, an unknown platform) is limited on top of this, per address, and that limit is not configurable: a sender whose deliveries verify is never held back by it. Both keys are optional, and a value outside its range is refused when the file is loaded, with the key named. Each gateway replica counts for itself.</p>
 
 
 

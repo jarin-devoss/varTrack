@@ -2942,7 +2942,7 @@ The Kubernetes fields (<code>replicaCount</code>, <code>image</code>, <code>reso
 </span><span id="__span-9-23"><a id="__codelineno-9-23" name="__codelineno-9-23" href="#__codelineno-9-23"></a>  },
 </span><span id="__span-9-24"><a id="__codelineno-9-24" name="__codelineno-9-24" href="#__codelineno-9-24"></a>]
 </span></code></pre></div>
-<p>The rule's name is the webhook URL, so point one webhook of the repository at each: <code>/webhooks/mongo-app</code> and <code>/webhooks/mongo-db</code>.</p>
+<p>Both rules read the same repository, so its one webhook (<code>/webhooks/platform/github</code>) syncs both: each push queues a sync of <code>mongo-app</code> and one of <code>mongo-db</code>.</p>
 <hr />
 <h2 id="multi-sink-fan-out">Multi-sink fan-out<a class="headerlink" href="#multi-sink-fan-out" title="Permanent link">&para;</a></h2>
 <p>One push writes to MongoDB, Redis, and ZooKeeper simultaneously.</p>

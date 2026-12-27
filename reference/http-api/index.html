@@ -2822,9 +2822,9 @@
 <tbody>
 <tr>
 <td><code>POST</code></td>
-<td><code>/webhooks/{rule}</code></td>
+<td><code>/webhooks/platform/{platform}</code></td>
 <td>webhook signature</td>
-<td>A push or pull request event for the rule of the sending platform named <code>{rule}</code> (its <code>name</code>, or its datasource when it has none). Answers <code>202</code> with <code>{"task_id": "…", "message": "…"}</code>; <code>413</code> for a body over <code>max_webhook_body_bytes</code>; <code>503</code> when the orchestrator or the replay store is unavailable</td>
+<td>A push or pull request event from the platform named <code>{platform}</code>; it names no rule. Every rule of that platform that reads the pushed repository is synced. Answers <code>202</code> with <code>{"task_id": "…", "message": "…", "queued": [{"rule", "tenant_id", "task_id"}]}</code>, one entry per rule (<code>task_id</code> is the first's); <code>200</code> with <code>no rule reads &lt;repository&gt;</code> when none does; <code>404</code> for a platform the bundle does not have; <code>413</code> for a body over <code>max_webhook_body_bytes</code>; <code>503</code> when the orchestrator or the replay store is unavailable</td>
 </tr>
 <tr>
 <td><code>POST</code></td>
@@ -2919,7 +2919,7 @@
 <td><code>POST</code></td>
 <td><code>/v1/webhooks/{rule}</code></td>
 <td><code>sync</code> grant</td>
-<td>Queue a sync of a push, as the gateway does. Answers <code>{"task_id", "message", "received_at"}</code></td>
+<td>Queue a sync of a push for the one rule named <code>{rule}</code>. Answers <code>{"task_id", "message", "received_at"}</code></td>
 </tr>
 <tr>
 <td><code>POST</code></td>
@@ -3045,7 +3045,7 @@
 <tbody>
 <tr>
 <td><code>Orchestrator</code></td>
-<td><code>ProcessWebhook</code>, <code>ProcessSchemaWebhook</code>, <code>GetWebhookTask</code>, <code>Ping</code></td>
+<td><code>ProcessPush</code>, <code>ProcessSchemaWebhook</code>, <code>GetWebhookTask</code>, <code>Ping</code></td>
 <td>the gateway</td>
 <td><code>sync</code> grant</td>
 </tr>

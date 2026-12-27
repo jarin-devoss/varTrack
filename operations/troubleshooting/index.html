@@ -2914,9 +2914,14 @@ example which branch rule chose a sync's environment (<code>env_resolve via=bran
 <td>Nothing to fix; send <strong>Pushes</strong> (and <strong>Pull requests</strong>)</td>
 </tr>
 <tr>
+<td><code>200</code> <code>no rule reads &lt;repository&gt;</code></td>
+<td>The delivery was verified, but no rule's <code>repositories</code> cover the repository it names (or a rule that does is for a tenant that does not own it)</td>
+<td>Add the repository to the rule's <code>repositories</code>, or remove the webhook. Nothing is queued and the platform has nothing to retry</td>
+</tr>
+<tr>
 <td><code>400</code></td>
-<td>A missing event header, a body that is not JSON or not a push/PR payload, or a delivery two platforms of one type could both have sent</td>
-<td>The response says which. For the last one, give each platform its own <code>secret</code></td>
+<td>A missing event header, or a body that is not JSON or not a push/PR payload</td>
+<td>The response says which</td>
 </tr>
 <tr>
 <td><code>401</code></td>
@@ -2925,8 +2930,8 @@ example which branch rule chose a sync's environment (<code>env_resolve via=bran
 </tr>
 <tr>
 <td><code>404</code></td>
-<td>No rule of that name in the URL (<code>/webhooks/&lt;rule&gt;</code>)</td>
-<td>Use the name of a rule: its <code>name</code>, or its datasource when it has none</td>
+<td>No platform of that name in the URL (<code>/webhooks/platform/&lt;platform&gt;</code>)</td>
+<td>Use the platform's name in <code>config.cue</code> (<code>github</code>, <code>gitea</code>, or <code>gitea-team</code> for a second Gitea)</td>
 </tr>
 <tr>
 <td><code>413</code></td>
@@ -2935,8 +2940,8 @@ example which branch rule chose a sync's environment (<code>env_resolve via=bran
 </tr>
 <tr>
 <td><code>429</code></td>
-<td>Rate limit</td>
-<td>Retry later; check for a webhook loop</td>
+<td>The gateway's global limit (<code>gateway.rate_limit</code>), or the sender's address is blocked for sending deliveries that failed verification (a wrong secret, a replay)</td>
+<td>Retry later. For a block, fix the webhook's secret: a sender whose deliveries verify is never blocked. For the global limit see <a href="../../configuration/bundle/#gateway-tuning"><code>gateway.rate_limit</code></a></td>
 </tr>
 <tr>
 <td><code>502</code> / <code>503</code></td>

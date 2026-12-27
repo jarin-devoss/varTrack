@@ -2733,7 +2733,7 @@
     WATCH["watcher-service\nGo · :9091"]
 
     GIT --&gt;|"webhook\n(push / PR)"| GW
-    GW --&gt;|"gRPC\nProcessWebhook"| ORCH
+    GW --&gt;|"gRPC\nProcessPush"| ORCH
 
     ORCH --&gt;|write| MONGO["MongoDB"]
     ORCH --&gt;|write| REDIS["Redis"]

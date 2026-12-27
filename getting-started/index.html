@@ -2973,7 +2973,7 @@
 </span></code></pre></div>
 <p>Every 60 seconds by default, asks the orchestrator whether each <code>self_heal</code> rule's datasource still matches Git.</p>
 <h3 id="6-register-a-webhook-in-github">6. Register a webhook in GitHub<a class="headerlink" href="#6-register-a-webhook-in-github" title="Permanent link">&para;</a></h3>
-<p>Point your repository webhook to <code>http://your-server:5657/webhooks/mongo</code>:</p>
+<p>Point your repository webhook to the route of the platform it lives on, <code>http://your-server:5657/webhooks/platform/github</code>. The URL names the platform, never a rule: one webhook per repository serves every rule that reads it.</p>
 <table>
 <thead>
 <tr>
@@ -2984,7 +2984,7 @@
 <tbody>
 <tr>
 <td>Payload URL</td>
-<td><code>http://your-server:5657/webhooks/mongo</code></td>
+<td><code>http://your-server:5657/webhooks/platform/github</code></td>
 </tr>
 <tr>
 <td>Content type</td>
@@ -3000,7 +3000,7 @@
 </tr>
 </tbody>
 </table>
-<p>Every push to a matching repository now triggers a sync automatically.</p>
+<p>Every push to a repository a rule reads now triggers a sync of each rule that reads it, automatically.</p>
 <hr />
 <h2 id="verify-it-works">Verify it works<a class="headerlink" href="#verify-it-works" title="Permanent link">&para;</a></h2>
 <p>Push a change to a tracked repository, then check MongoDB:</p>

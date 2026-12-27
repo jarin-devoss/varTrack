@@ -3125,9 +3125,9 @@ three intervals (<code>no Git poll for 9 min</code>). It stays ready, since push
 </thead>
 <tbody>
 <tr>
-<td><code>ProcessWebhook</code></td>
+<td><code>ProcessPush</code></td>
 <td>gateway-service</td>
-<td>Enqueue ETL pipeline</td>
+<td>A push that names a platform and no rule: enqueue one ETL task for every rule of the platform that reads the pushed repository, for the tenant that owns it</td>
 </tr>
 <tr>
 <td><code>CheckRule</code></td>

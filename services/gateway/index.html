@@ -2318,6 +2318,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#routing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Routing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#rate-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Rate limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#running" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2699,6 +2721,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#routing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Routing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#rate-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Rate limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#running" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2819,7 +2863,7 @@
 
 
 <h1 id="gateway-service">gateway-service<a class="headerlink" href="#gateway-service" title="Permanent link">&para;</a></h1>
-<p>The gateway-service is the HTTP ingress layer of varTrack. It receives webhooks from Git platforms, routes them to the correct datasource rule, and forwards them to the orchestrator-service via gRPC.</p>
+<p>The gateway-service is the HTTP ingress layer of varTrack. It receives webhooks from Git platforms, verifies them, and forwards them to the orchestrator-service via gRPC, which syncs every rule that reads the pushed repository.</p>
 <hr />
 <h2 id="what-it-does">What it does<a class="headerlink" href="#what-it-does" title="Permanent link">&para;</a></h2>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>GitHub webhook  ──HTTPS──►  gateway-service  ──gRPC──►  orchestrator-service
@@ -2829,26 +2873,35 @@
 </span></code></pre></div>
 <ol>
 <li>Receives a <code>push</code> or <code>pull_request</code> event</li>
-<li>Matches the request to a datasource rule in the bundle</li>
+<li>Verifies it with the secret of the platform its URL names</li>
 <li>Forwards the payload to the orchestrator via gRPC</li>
 <li>Returns <code>202 Accepted</code> — processing is async</li>
 </ol>
 <hr />
+<h2 id="routing">Routing<a class="headerlink" href="#routing" title="Permanent link">&para;</a></h2>
+<p>One webhook per repository. The URL names the platform the delivery comes from, and no rule:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>POST /webhooks/platform/github
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>POST /webhooks/platform/gitea-team
+</span></code></pre></div>
+<p>The gateway checks the delivery with that platform's <code>secret</code>, then hands it to the orchestrator, which lists the rules of the platform and queues one sync for each whose <code>repositories</code> cover the pushed repository, for the tenant that owns it. Adding a rule on a repository that already has its webhook needs no new webhook; a rule that names no repository reads no push.</p>
+<p>A push no rule reads is answered <code>200</code> with <code>no rule reads &lt;repository&gt;</code>: it was verified and understood, there is nothing to retry. The platform's name is the one in <code>config.cue</code> (<code>github</code>, or <code>gitea-team</code> for a second Gitea): two platforms of one type are two URLs, each with its own <code>secret</code>. If the rules of one platform name different <code>secret_manager</code>s the gateway refuses the platform, because a push names no rule to choose one by.</p>
+<h2 id="rate-limits">Rate limits<a class="headerlink" href="#rate-limits" title="Permanent link">&para;</a></h2>
+<p>Two limits, with two meanings. The <strong>global</strong> limit counts every delivery, verified or not, and protects the gateway itself: <code>gateway.rate_limit</code> in <code>config.cue</code> sets it (500 a second, burst 1000, by default; see <a href="../../configuration/bundle/#gateway-tuning">Gateway tuning</a>). The <strong>per-address</strong> limit counts only the deliveries that fail verification (a wrong signature, a replay, an unknown platform): a sender that keeps failing is blocked with an exponential back-off, from its next delivery on. An organisation whose pushes all verify arrives from one address and is never slowed by it, however many repositories it sends for. Outside <code>APP_ENV=production</code> nothing is verified, so every delivery counts against the per-address limit.</p>
 <h2 id="running">Running<a class="headerlink" href="#running" title="Permanent link">&para;</a></h2>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nv">APP_ENV</span><span class="o">=</span>dev<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="nv">ORCHESTRATOR_ADDR</span><span class="o">=</span>localhost:50051<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="nv">CONFIG_PATH</span><span class="o">=</span>config.cue<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>go<span class="w"> </span>run<span class="w"> </span>./gateway-service/cmd
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nv">APP_ENV</span><span class="o">=</span>dev<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="nv">ORCHESTRATOR_ADDR</span><span class="o">=</span>localhost:50051<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="nv">CONFIG_PATH</span><span class="o">=</span>config.cue<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>go<span class="w"> </span>run<span class="w"> </span>./gateway-service/cmd
 </span></code></pre></div>
 <h3 id="with-docker">With Docker<a class="headerlink" href="#with-docker" title="Permanent link">&para;</a></h3>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>docker<span class="w"> </span>run<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span>-p<span class="w"> </span><span class="m">5657</span>:5657<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">  </span>-p<span class="w"> </span><span class="m">9090</span>:9090<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">  </span>-v<span class="w"> </span>./config.cue:/config.cue:ro<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">  </span>-e<span class="w"> </span><span class="nv">APP_ENV</span><span class="o">=</span>production<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">  </span>-e<span class="w"> </span><span class="nv">ORCHESTRATOR_ADDR</span><span class="o">=</span>orchestrator:50051<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">  </span>-e<span class="w"> </span><span class="nv">CONFIG_PATH</span><span class="o">=</span>/config.cue<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="w">  </span>jarin-devoss/gateway-service:latest
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>docker<span class="w"> </span>run<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span>-p<span class="w"> </span><span class="m">5657</span>:5657<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">  </span>-p<span class="w"> </span><span class="m">9090</span>:9090<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">  </span>-v<span class="w"> </span>./config.cue:/config.cue:ro<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="w">  </span>-e<span class="w"> </span><span class="nv">APP_ENV</span><span class="o">=</span>production<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="w">  </span>-e<span class="w"> </span><span class="nv">ORCHESTRATOR_ADDR</span><span class="o">=</span>orchestrator:50051<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="w">  </span>-e<span class="w"> </span><span class="nv">CONFIG_PATH</span><span class="o">=</span>/config.cue<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="w">  </span>jarin-devoss/gateway-service:latest
 </span></code></pre></div>
 <hr />
 <h2 id="environment-variables">Environment variables<a class="headerlink" href="#environment-variables" title="Permanent link">&para;</a></h2>
@@ -2926,7 +2979,7 @@
 <hr />
 <h2 id="api">API<a class="headerlink" href="#api" title="Permanent link">&para;</a></h2>
 <h3 id="webhook-endpoint">Webhook endpoint<a class="headerlink" href="#webhook-endpoint" title="Permanent link">&para;</a></h3>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>POST /webhooks/{rule}
+<div class="language-text highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>POST /webhooks/platform/{platform}
 </span></code></pre></div>
 <table>
 <thead>
@@ -2938,11 +2991,11 @@
 <tbody>
 <tr>
 <td><code>202 Accepted</code></td>
-<td>Webhook forwarded to orchestrator</td>
+<td>Webhook forwarded to orchestrator; the body lists the syncs queued, one per rule that reads the repository</td>
 </tr>
 <tr>
 <td><code>200 OK</code></td>
-<td>Event type not handled (e.g. <code>ping</code>)</td>
+<td>Event type not handled (e.g. <code>ping</code>), or no rule reads the repository (<code>no rule reads &lt;repository&gt;</code>)</td>
 </tr>
 <tr>
 <td><code>400</code></td>
@@ -2958,7 +3011,7 @@
 </tr>
 <tr>
 <td><code>404</code></td>
-<td>No rule configured for this datasource</td>
+<td>No platform of that name in the bundle (<code>GW_PLATFORM_NOT_FOUND</code>)</td>
 </tr>
 <tr>
 <td><code>413</code></td>
@@ -2966,7 +3019,7 @@
 </tr>
 <tr>
 <td><code>429</code></td>
-<td>Rate limit exceeded</td>
+<td>Global limit exceeded, or the sender's address is blocked for failed deliveries</td>
 </tr>
 <tr>
 <td><code>502</code></td>
@@ -2979,21 +3032,21 @@
 </tbody>
 </table>
 <h3 id="cli-api">CLI API<a class="headerlink" href="#cli-api" title="Permanent link">&para;</a></h3>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>POST /v1/cli/sync
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>POST /v1/cli/validate
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>POST /v1/cli/validate-config
-</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>GET  /v1/cli/tasks/{id}
-</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>GET  /v1/cli/tasks?tenant_id=&amp;limit=
+<div class="language-text highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>POST /v1/cli/sync
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>POST /v1/cli/validate
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>POST /v1/cli/validate-config
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>GET  /v1/cli/tasks/{id}
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>GET  /v1/cli/tasks?tenant_id=&amp;limit=
 </span></code></pre></div>
 <p>Used by <code>vt</code> and the web UI's Playground. Every request carries the caller's Git token; the rule's Git platform says what it may do, then OPA decides when configured — see <a href="../../configuration/auth/">Authentication &amp; Authorization</a>. The request is then served by the orchestrator's <code>CLIService</code> over gRPC.</p>
 <h3 id="opa-policy-reload">OPA policy reload<a class="headerlink" href="#opa-policy-reload" title="Permanent link">&para;</a></h3>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>POST /admin/opa/reload   # admin port; present when auth.opa is configured
+<div class="language-text highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>POST /admin/opa/reload   # admin port; present when auth.opa is configured
 </span></code></pre></div>
 <p><code>200</code> once the policy is recompiled; <code>422</code> with the compile error when it does not compile, the previous policy staying in force.</p>
 <h3 id="health">Health<a class="headerlink" href="#health" title="Permanent link">&para;</a></h3>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>GET /health/liveness     # 200 while alive
-</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>GET /health/readiness    # 200 when orchestrator connection is ready
-</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>GET /metrics             # Prometheus metrics (port 9090)
+<div class="language-text highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>GET /health/liveness     # 200 while alive
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>GET /health/readiness    # 200 when orchestrator connection is ready
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>GET /metrics             # Prometheus metrics (port 9090)
 </span></code></pre></div>
 
 

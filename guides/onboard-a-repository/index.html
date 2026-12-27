@@ -2804,7 +2804,7 @@ is one nested document per file.</p>
 <tbody>
 <tr>
 <td>Payload URL</td>
-<td><code>https://&lt;gateway&gt;/webhooks/&lt;rule&gt;</code> — e.g. <code>https://vartrack.example.com/webhooks/mongo</code></td>
+<td><code>https://&lt;gateway&gt;/webhooks/platform/&lt;platform&gt;</code> — e.g. <code>https://vartrack.example.com/webhooks/platform/github</code> (the platform's name in <code>config.cue</code>)</td>
 </tr>
 <tr>
 <td>Content type</td>
@@ -2823,8 +2823,11 @@ is one nested document per file.</p>
 <p>On GitHub: <em>Settings → Webhooks → Add webhook</em>. On Gitea: <em>Settings → Webhooks → Add webhook →
 Gitea</em>. The gateway checks the signature against the platform's secret; a delivery it cannot
 verify is refused with <code>401</code>.</p>
-<p>A platform-wide (organisation or system) webhook works the same way and saves adding one per
-repository.</p>
+<p>The URL names the platform and no rule: the one webhook syncs every rule whose <code>repositories</code>
+cover the repository, so a second rule on the same repository needs no second webhook. A
+platform-wide (organisation or system) webhook works the same way and saves adding one per
+repository; a push to a repository no rule reads is answered <code>200</code> with "no rule reads
+<repository>" and syncs nothing.</p>
 <h2 id="3-lay-out-the-config-file">3. Lay out the config file<a class="headerlink" href="#3-lay-out-the-config-file" title="Permanent link">&para;</a></h2>
 <p>The rule reads the file at <code>file_name</code> (or, per environment, the paths in <code>file_path_map</code>) at
 the branch's newest commit. Any of the <a href="../../configuration/formats/">supported formats</a> works.</p>

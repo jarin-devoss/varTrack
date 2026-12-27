@@ -3040,7 +3040,7 @@
 <tbody>
 <tr>
 <td>Payload URL</td>
-<td><code>http://your-server:5657/webhooks/mongo</code></td>
+<td><code>http://your-server:5657/webhooks/platform/github</code></td>
 </tr>
 <tr>
 <td>Content type</td>
@@ -3056,7 +3056,7 @@
 </tr>
 </tbody>
 </table>
-<p>Replace <code>mongo</code> in the URL with your datasource name (<code>redis</code>, <code>s3</code>, <code>configmap</code>, etc.) if you use a different sink.</p>
+<p>Replace <code>github</code> in the URL with the name of your platform if it has one of its own (<code>gitea</code>, or <code>gitea-team</code> for a second Gitea). The URL does not change with the sink: every rule that reads the repository is synced by the one webhook.</p>
 <p>Push a change to your config file — varTrack will sync it automatically.</p>
 <hr />
 <h2 id="useful-commands">Useful commands<a class="headerlink" href="#useful-commands" title="Permanent link">&para;</a></h2>
@@ -3110,7 +3110,7 @@ waits for the seed and runs the 34 suites of <code>e2e/init/test_runner.py</code
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="nb">cd</span><span class="w"> </span>e2e
 </span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>--build<span class="w"> </span>--detach
 </span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">wait</span><span class="w"> </span>e2e-regression<span class="w"> </span><span class="c1"># the exit code is the regression&#39;s: 0 only when every suite passed</span>
-</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>python3<span class="w"> </span>check_results.py<span class="w">           </span><span class="c1"># 34 suites, none failed, none skipped; prints the table</span>
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>python3<span class="w"> </span>check_results.py<span class="w">           </span><span class="c1"># 35 suites, none failed, none skipped; prints the table</span>
 </span></code></pre></div>
 <ul>
 <li><strong>A suite that fails fails the run.</strong> <code>e2e-regression</code> exits with the runner's status, CI checks the report as well (<code>e2e/check_results.py</code>), and the report (<code>e2e/results/benchmark.json</code>)
