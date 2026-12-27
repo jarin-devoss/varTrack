@@ -38,6 +38,81 @@ services:
       timeout: 3s
       retries: 10
 
+  # ── Redis Sentinel (docker compose --profile sentinel) ─────────────────────
+  # A master, a replica and three Sentinels, and a script that shuts the master down while the orchestrator's clients
+  # (the ledger, the sync lock, the Celery broker) go on working through it: e2e/sentinel/failover.py. Not started by
+  # the stack the suites run on.
+  redis-primary:
+    image: redis:7.2-alpine
+    profiles: [sentinel]
+    networks: [vartrack]
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  redis-replica:
+    image: redis:7.2-alpine
+    profiles: [sentinel]
+    networks: [vartrack]
+    command: ["redis-server", "--appendonly", "yes", "--replicaof", "redis-primary", "6379"]
+    depends_on:
+      redis-primary: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli info replication | grep -q master_link_status:up"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  sentinel-1: &sentinel
+    image: redis:7.2-alpine
+    profiles: [sentinel]
+    networks: [vartrack]
+    command:
+      - sh
+      - -c
+      - |
+        # The master is named by its address: once its container is gone its name no longer resolves, and a Sentinel
+        # that cannot resolve what it monitors does not fail over.
+        primary=$$(getent hosts redis-primary | cut -d' ' -f1)
+        printf 'port 26379\nsentinel monitor vartrack %s 6379 2\nsentinel down-after-milliseconds vartrack 2000\nsentinel failover-timeout vartrack 10000\nsentinel parallel-syncs vartrack 1\n' "$$primary" > /tmp/sentinel.conf
+        exec redis-sentinel /tmp/sentinel.conf
+    depends_on:
+      redis-replica: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "redis-cli", "-p", "26379", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  sentinel-2: *sentinel
+
+  sentinel-3: *sentinel
+
+  sentinel-failover:
+    profiles: [sentinel]
+    build:
+      context: ..
+      dockerfile: orchestrator-service/docker/Dockerfile
+    networks: [vartrack]
+    command: ["python", "/sentinel/failover.py"]
+    environment:
+      APP_ENV: demo
+      PYTHONPATH: /app:/app/app/generated/proto/python   # the script is not in /app, so /app is not on the path
+      CELERY_BROKER_URL: "sentinel://sentinel-1:26379;sentinel://sentinel-2:26379;sentinel://sentinel-3:26379/0"
+      CELERY_RESULT_BACKEND: "sentinel://sentinel-1:26379;sentinel://sentinel-2:26379;sentinel://sentinel-3:26379/0"
+      CELERY_SENTINEL_MASTER: vartrack
+      INTERNAL_AUTH_SECRET: "${VARTRACK_DEMO_INTERNAL_AUTH_SECRET:-demo-internal-auth-secret-0123456789abcdef}"
+      LOG_LEVEL: WARNING
+    volumes:
+      - ./sentinel:/sentinel:ro,z
+    depends_on:
+      sentinel-1: {condition: service_healthy}
+      sentinel-2: {condition: service_healthy}
+      sentinel-3: {condition: service_healthy}
+
   mongo:
     image: mongo:7
     networks: [vartrack]

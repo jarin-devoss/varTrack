@@ -131,20 +131,29 @@ class OrchestratorServicer:
             seen.add((name, tenant))
             # One sync waits for each rule and branch: a push that finds one waiting is left to it, and its answer
             # names that task.
-            task_id = pending_syncs.queue_push(
-                process_webhook_task,
-                kwargs={
-                    "platform": request.platform,
-                    "datasource": name,
-                    "raw_payload": request.raw_payload,
-                    "headers": dict(request.headers),
-                    "received_at": _proto_ts_to_float(request.received_at),
-                    "queued_at": time.time(),
-                    "rule_config": rule_config,
-                    "tenant_id": tenant,
-                },
-                queue="webhooks",
-            )
+            try:
+                task_id = pending_syncs.queue_push(
+                    process_webhook_task,
+                    kwargs={
+                        "platform": request.platform,
+                        "datasource": name,
+                        "raw_payload": request.raw_payload,
+                        "headers": dict(request.headers),
+                        "received_at": _proto_ts_to_float(request.received_at),
+                        "queued_at": time.time(),
+                        "rule_config": rule_config,
+                        "tenant_id": tenant,
+                    },
+                    queue="webhooks",
+                )
+            except Exception as exc:
+                # The broker does not answer: the sync cannot be queued. UNAVAILABLE says nothing was kept of this
+                # push, so the gateway answers 503 with Retry-After and the platform delivers it again.
+                logger.error("ProcessPush: the %s sync of %s could not be queued: %s", name, repository, exc)
+                context.set_code(grpc.StatusCode.UNAVAILABLE)
+                context.set_details("the sync queue cannot be reached; deliver the push again")
+                span.set_attr("error", "queue_unavailable").end()
+                return _push_response([], "the sync queue cannot be reached")
             # So a Git poll that runs while this waits in the queue does not take the push for a lost one.
             push_attempts.accepted(tenant=tenant, datasource=name, platform=request.platform,
                                    rule_config=rule_config, raw_payload=request.raw_payload)

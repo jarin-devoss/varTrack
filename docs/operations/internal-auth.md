@@ -164,7 +164,8 @@ needs to reach it: open `5658` to it alone ([below](#keep-the-network-closed-as-
 
 What the engine learns from the Git platforms is remembered for `AUTHZ_CACHE_TTL` (default 60 s) per
 token, platform and question, keyed by a hash of the token. Signing out drops what it knows of the
-session's tokens; a revoked permission keeps working for up to the TTL.
+session's tokens; a revoked permission keeps working for up to the TTL, and while a Git platform cannot be
+reached for `AUTHZ_STALE_IF_UNREACHABLE` (default 5 min) more.
 
 ## The optional Prometheus listener
 

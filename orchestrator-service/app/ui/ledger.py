@@ -57,9 +57,11 @@ _client = None
 def _redis():
     global _client
     if _client is None:
-        import redis
         from app.config import settings
-        _client = redis.Redis.from_url(settings.CELERY_BROKER_URL, decode_responses=True, socket_timeout=3)
+        from app.utils import redis_client
+        # short timeouts, and a breaker: a Redis that does not answer costs a call a second at most, then nothing
+        _client = redis_client.connect(settings.CELERY_BROKER_URL, master=settings.CELERY_SENTINEL_MASTER,
+                                       decode_responses=True)
     return _client
 
 

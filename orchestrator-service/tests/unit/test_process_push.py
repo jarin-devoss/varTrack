@@ -146,3 +146,17 @@ class TestTheGrant:
         response, ctx, task, _ = _push([_rule("mongo", ["acme/*"])], grant=tokens.Grant("sync", "gateway", platform="github"))
         ctx.set_code.assert_not_called()
         assert task.apply_async.call_count == 1
+
+
+def test_a_push_that_cannot_be_queued_is_answered_unavailable_so_it_is_delivered_again():
+    servicer = OrchestratorServicer(platform_rules=lambda platform: [_rule("mongo", ["acme/*"])])
+    ctx = MagicMock()
+    with patch("app.tasks.etl.process_webhook_task") as task, patch("app.pipeline.push_attempts.accepted") as accepted:
+        task.apply_async.side_effect = RuntimeError("broker is down")
+        with patch("app.pipeline.pending_syncs.claim", return_value=("t-1", True)), \
+                patch("app.pipeline.pending_syncs.release"):
+            response = servicer.ProcessPush(_request(), ctx)
+
+    ctx.set_code.assert_called_once_with(grpc.StatusCode.UNAVAILABLE)
+    assert list(response.queued) == []
+    accepted.assert_not_called()             # nothing was queued, so nothing is held back from the Git poll

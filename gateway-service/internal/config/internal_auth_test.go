@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"gateway-service/internal/config"
 )
@@ -113,5 +114,23 @@ func TestInternalAuth_DevelopmentNeedsNoSecret(t *testing.T) {
 	env, err := config.LoadEnv()
 	if err != nil || env.InternalAuthEnabled() {
 		t.Fatalf("env: %v, err: %v", env, err)
+	}
+}
+
+func TestAuthzStaleIfUnreachable(t *testing.T) {
+	for raw, want := range map[string]time.Duration{"": 5 * time.Minute, "2m": 2 * time.Minute, "0": 0} {
+		internalAuthEnv(t, "development")
+		t.Setenv("INTERNAL_AUTH_SECRET", goodSecret)
+		t.Setenv("AUTHZ_STALE_IF_UNREACHABLE", raw)
+		env, err := config.LoadEnv()
+		if err != nil || env.AuthzStaleIfUnreachable != want {
+			t.Errorf("%q: got %v, %v; want %v", raw, env.AuthzStaleIfUnreachable, err, want)
+		}
+	}
+	internalAuthEnv(t, "development")
+	t.Setenv("INTERNAL_AUTH_SECRET", goodSecret)
+	t.Setenv("AUTHZ_STALE_IF_UNREACHABLE", "soon")
+	if _, err := config.LoadEnv(); err == nil || !strings.Contains(err.Error(), "AUTHZ_STALE_IF_UNREACHABLE") {
+		t.Errorf("got %v, want an error naming AUTHZ_STALE_IF_UNREACHABLE", err)
 	}
 }

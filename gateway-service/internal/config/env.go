@@ -51,6 +51,9 @@ type Env struct {
 	// (AUTHZ_CACHE_TTL, a duration; default 60s, "0" turns the cache off). It is also how
 	// long a revoked permission keeps working.
 	AuthzCacheTTL time.Duration
+	// AuthzStaleIfUnreachable is how long past its expiry the engine can use what a Git platform said, when the
+	// platform cannot be reached (AUTHZ_STALE_IF_UNREACHABLE, a duration; default 5m, "0" turns it off).
+	AuthzStaleIfUnreachable time.Duration
 }
 
 func (e *Env) GetOrchestratorAddr() string { return e.OrchestratorAddr }
@@ -167,6 +170,17 @@ func LoadEnv() (*Env, error) {
 			return nil, fmt.Errorf("AUTHZ_CACHE_TTL=%q is not a duration such as 60s (or 0 to turn the cache off)", raw)
 		}
 		env.AuthzCacheTTL = ttl
+	}
+	env.AuthzStaleIfUnreachable = 5 * time.Minute
+	if raw := strings.TrimSpace(EnvOr("AUTHZ_STALE_IF_UNREACHABLE", "")); raw != "" {
+		stale, err := time.ParseDuration(raw)
+		if err != nil && raw == "0" {
+			stale, err = 0, nil
+		}
+		if err != nil || stale < 0 {
+			return nil, fmt.Errorf("AUTHZ_STALE_IF_UNREACHABLE=%q is not a duration such as 5m (or 0 to turn it off)", raw)
+		}
+		env.AuthzStaleIfUnreachable = stale
 	}
 	switch strings.ToLower(strings.TrimSpace(EnvOr("INTERNAL_AUTH_INSECURE", ""))) {
 	case "1", "true", "yes":

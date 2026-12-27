@@ -20,6 +20,7 @@ import (
 
 	pb "vartrack/libs/gen/vartrack/v1/services"
 	"vartrack/libs/grants"
+	"vartrack/libs/orchestratorconn"
 
 	mon "gateway-service/internal/monitoring"
 
@@ -119,6 +120,8 @@ func run() error {
 			PermitWithoutStream: true,
 		}),
 		grpc.WithUserAgent("gateway-service"),
+		// Round robin over every address the name resolves to, and a call that did not reach a server made again.
+		grpc.WithDefaultServiceConfig(orchestratorconn.ServiceConfig),
 		// Propagate W3C TraceContext + Baggage from gateway spans into gRPC metadata
 		// so orchestrator spans become children of gateway spans in Jaeger.
 		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
@@ -138,7 +141,7 @@ func run() error {
 			"which only works against an orchestrator running open (development)")
 	}
 
-	conn, err := grpc.NewClient(env.GetOrchestratorAddr(), dialOpts...)
+	conn, err := grpc.NewClient(orchestratorconn.Target(env.GetOrchestratorAddr()), dialOpts...)
 	if err != nil {
 		return fmt.Errorf("connect to orchestrator: %w", err)
 	}
@@ -198,7 +201,9 @@ func run() error {
 		if adminErr != nil {
 			return fmt.Errorf("load auth config: %w", adminErr)
 		}
-		engine = authz.New(bundleService, admins, authz.WithPolicy(opa), authz.WithCacheTTL(env.AuthzCacheTTL))
+		engine = authz.New(bundleService, admins, authz.WithPolicy(opa), authz.WithCacheTTL(env.AuthzCacheTTL),
+			authz.WithStaleIfUnreachable(env.AuthzStaleIfUnreachable),
+			authz.WithStaleAnswerHook(mon.DefaultMetrics().IncAuthzStaleAnswer))
 		routerOpts = append(routerOpts, internal.WithCLIAuth(pb.NewCLIServiceClient(conn), engine, opa))
 		slog.Info("gateway: CLI API enabled — Git permissions", "opa", opa != nil,
 			"admins", len(admins), "cache_ttl", env.AuthzCacheTTL)

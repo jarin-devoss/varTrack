@@ -32,7 +32,17 @@ func nonceStoreFor(ctx context.Context, bundle *models.Bundle, production bool) 
 			"config.cue names no gateway_nonce_datasource: webhook replay protection needs a Redis datasource "+
 				"shared by every gateway replica"))
 	}
-	store, err := middlewares.NewRedisNonceStoreWithOptions(opts)
+	// A Redis Sentinel (mode: SENTINEL) is followed through a failover; a single server is dialed as it is.
+	failover, err := config.NonceRedisFailoverOptions(ctx, bundle)
+	if err != nil {
+		return degradedOrError(production, err)
+	}
+	var store *middlewares.RedisNonceStore
+	if failover != nil {
+		store, err = middlewares.NewRedisNonceStoreWithFailover(failover)
+	} else {
+		store, err = middlewares.NewRedisNonceStoreWithOptions(opts)
+	}
 	if err != nil {
 		return degradedOrError(production, fmt.Errorf("the nonce store %q is unreachable: %w", name, err))
 	}

@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { setUnauthenticatedHandler } from '../api/http';
+import { setUnauthenticatedHandler, staleSince, subscribeStale } from '../api/http';
 import { Icon } from '../components/Icon';
 import { Dialog } from '../components/Overlay';
 import { useHotkeys } from '../lib/hotkeys';
 import { usePrefs } from '../lib/prefs';
 import { useQuery } from '../lib/useQuery';
 import { useRules } from '../lib/useRules';
+import { formatDateTime } from '../lib/time';
 import { useSectionCountValue } from './page';
 import { QuickSearch } from './QuickSearch';
 import { DOCS_URL, UserMenu } from './UserMenu';
@@ -33,6 +34,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const count = useSectionCountValue();
+  const stale = useSyncExternalStore(subscribeStale, staleSince);
 
   // Same keys as the pages: one request serves the header and the page.
   const rules = useRules({ poll: 10000 });
@@ -77,6 +79,12 @@ export function Shell({ children }: { children: ReactNode }) {
       )}
       {allDown && (
         <div className="conn-banner">Can't reach the varTrack services — retrying every 15 seconds. Check the URLs in <Link to="/settings">Settings</Link>.</div>
+      )}
+
+      {stale && (
+        <div className="conn-banner conn-banner--stale" role="status">
+          The orchestrator's Redis is not answering — this page shows what was read before {formatDateTime(stale)}. Syncs already queued keep running; the page updates when it answers again.
+        </div>
       )}
 
       <div className="chrome">

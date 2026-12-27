@@ -52,7 +52,21 @@ func NewRedisNonceStoreWithOptions(opts *redis.Options) (*RedisNonceStore, error
 	opts.ReadTimeout = 1 * time.Second
 	opts.WriteTimeout = 1 * time.Second
 
-	client := redis.NewClient(opts)
+	return newRedisNonceStore(redis.NewClient(opts))
+}
+
+// NewRedisNonceStoreWithFailover connects to the master of a Redis Sentinel (see config.NonceRedisFailoverOptions):
+// the client asks the Sentinels who the master is, and again when a connection to it fails, so a failover costs the
+// deliveries that arrive while it lasts (they are answered 503 and sent again) and not the gateway's restart.
+func NewRedisNonceStoreWithFailover(opts *redis.FailoverOptions) (*RedisNonceStore, error) {
+	opts.DB = 1
+	opts.DialTimeout = 2 * time.Second
+	opts.ReadTimeout = 1 * time.Second
+	opts.WriteTimeout = 1 * time.Second
+	return newRedisNonceStore(redis.NewFailoverClient(opts))
+}
+
+func newRedisNonceStore(client *redis.Client) (*RedisNonceStore, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if err := client.Ping(ctx).Err(); err != nil {

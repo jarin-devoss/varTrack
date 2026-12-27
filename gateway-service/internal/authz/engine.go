@@ -246,6 +246,10 @@ type Engine struct {
 	admins map[string]bool // "platform:login", lower case
 	opa    *auth.OPAEvaluator
 	cache  *cache
+
+	staleFor time.Duration // WithStaleIfUnreachable, applied once every option has run
+	staleSet bool
+	onStale  func(platform string)
 }
 
 // Option configures an Engine.
@@ -258,6 +262,18 @@ func WithPolicy(opa *auth.OPAEvaluator) Option { return func(e *Engine) { e.opa 
 // WithCacheTTL sets how long the platforms' answers are kept (DefaultTTL when
 // unset); zero or less turns the cache off.
 func WithCacheTTL(ttl time.Duration) Option { return func(e *Engine) { e.cache = newCache(ttl) } }
+
+// WithStaleIfUnreachable sets how long an expired answer of a Git platform is kept for the case the platform cannot
+// be reached (DefaultStaleIfUnreachable when unset); zero turns it off. A token the platform rejected is never
+// answered from an old entry.
+func WithStaleIfUnreachable(d time.Duration) Option {
+	return func(e *Engine) { e.staleFor, e.staleSet = d, true }
+}
+
+// WithStaleAnswerHook is called, with the platform's name, for each answer given from an expired entry.
+func WithStaleAnswerHook(hook func(platform string)) Option {
+	return func(e *Engine) { e.onStale = hook }
+}
 
 // NormalizeAdmins turns the entries of config.cue's ui.auth.admins into the
 // "platform:login" the engine matches on. An entry that names no platform is that
@@ -300,6 +316,12 @@ func New(rules RuleSource, admins []string, opts ...Option) *Engine {
 	e := &Engine{rules: rules, admins: set, cache: newCache(DefaultTTL)}
 	for _, o := range opts {
 		o(e)
+	}
+	if e.cache != nil { // WithCacheTTL replaces the cache, so these are set after all the options have run
+		if e.staleSet {
+			e.cache.staleFor = e.staleFor
+		}
+		e.cache.onStale = e.onStale
 	}
 	return e
 }

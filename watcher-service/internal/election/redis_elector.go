@@ -50,7 +50,25 @@ func NewRedisElector(redisURL, instanceID string) (*RedisElector, error) {
 	opts.ReadTimeout = 2 * time.Second
 	opts.WriteTimeout = 2 * time.Second
 
-	client := redis.NewClient(opts)
+	return newRedisElector(redis.NewClient(opts), instanceID)
+}
+
+// NewSentinelElector elects on the master of a Redis Sentinel. The Sentinels say which server is the master, and say
+// so again after a failover: the lock is renewed on the new master, or lost and taken again, and the watcher is not
+// restarted. masterPassword is the master's; the Sentinels are asked without one.
+func NewSentinelElector(master string, sentinels []string, masterPassword, instanceID string) (*RedisElector, error) {
+	return newRedisElector(redis.NewFailoverClient(&redis.FailoverOptions{
+		MasterName:    master,
+		SentinelAddrs: sentinels,
+		Password:      masterPassword,
+		DB:            _redisLockDB,
+		DialTimeout:   5 * time.Second,
+		ReadTimeout:   2 * time.Second,
+		WriteTimeout:  2 * time.Second,
+	}), instanceID)
+}
+
+func newRedisElector(client *redis.Client, instanceID string) (*RedisElector, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := client.Ping(ctx).Err(); err != nil {

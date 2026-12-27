@@ -11,6 +11,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"gateway-service/internal/models"
+	enums "vartrack/libs/gen/vartrack/v1/enums"
 )
 
 // NonceRedisOptions are the connection settings of the Redis datasource config.cue names as
@@ -45,6 +46,48 @@ func NonceRedisOptions(ctx context.Context, b *models.Bundle) (string, *redis.Op
 		opts.TLSConfig = tlsConfig
 	}
 	return name, opts, nil
+}
+
+// NonceRedisFailoverOptions are the settings of the nonce datasource when it is a Redis Sentinel (mode: SENTINEL,
+// hosts the Sentinels, sentinel_master the master's name): the client then asks the Sentinels for the master, and
+// again after a failover, so the replay store survives a master that is replaced. It returns nil, with no error,
+// when no datasource is named or the one named is a single server (NonceRedisOptions has that).
+func NonceRedisFailoverOptions(ctx context.Context, b *models.Bundle) (*redis.FailoverOptions, error) {
+	name := b.GatewayNonceDatasource()
+	if name == "" {
+		return nil, nil
+	}
+	cfg, err := b.RedisDatasource(name)
+	if err != nil {
+		return nil, fmt.Errorf("gateway_nonce_datasource: %w", err)
+	}
+	if cfg.GetMode() != enums.DeploymentMode_SENTINEL {
+		return nil, nil
+	}
+	if cfg.GetSentinelMaster() == "" {
+		return nil, fmt.Errorf("gateway_nonce_datasource: redis datasource %q is in SENTINEL mode and names no sentinel_master", name)
+	}
+	if len(cfg.GetHosts()) == 0 {
+		return nil, fmt.Errorf("gateway_nonce_datasource: redis datasource %q names no Sentinel in hosts", name)
+	}
+	password, err := b.ResolveSecret(ctx, cfg.GetPassword())
+	if err != nil {
+		return nil, fmt.Errorf("gateway_nonce_datasource: the password of %q cannot be read: %w", name, err)
+	}
+	opts := &redis.FailoverOptions{
+		MasterName:    cfg.GetSentinelMaster(),
+		SentinelAddrs: cfg.GetHosts(),
+		Password:      password, // the master's: the Sentinels are asked without one
+		DB:            int(cfg.GetDatabase()),
+	}
+	if cfg.GetEnableTls() {
+		tlsConfig, err := redisTLS(cfg.GetTlsCaCert(), cfg.GetInsecureSkipVerify(), cfg.GetHosts()[0])
+		if err != nil {
+			return nil, fmt.Errorf("gateway_nonce_datasource: tls of %q: %w", name, err)
+		}
+		opts.TLSConfig = tlsConfig
+	}
+	return opts, nil
 }
 
 func redisTLS(ca string, insecureSkipVerify bool, addr string) (*tls.Config, error) {

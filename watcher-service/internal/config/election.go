@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"vartrack/libs/bundle"
+	enums "vartrack/libs/gen/vartrack/v1/enums"
 	dsv1 "vartrack/libs/gen/vartrack/v1/models/datasources"
 	utils "vartrack/libs/gen/vartrack/v1/utils"
 	"vartrack/libs/secrets"
@@ -27,12 +28,23 @@ import (
 // ElectionConfig carries the resolved connection parameters for leader election.
 // Exactly one of RedisURL or ZKHosts will be non-empty.
 type ElectionConfig struct {
-	// RedisURL is set when the election datasource is Redis.
+	// RedisURL is set when the election datasource is a Redis server.
 	RedisURL string
+
+	// Sentinel is set when the election datasource is a Redis in SENTINEL mode: the Sentinels name the master the
+	// lock lives on, and name the new one after a failover.
+	Sentinel *SentinelConfig
 
 	// ZKHosts and ZKPath are set when the election datasource is ZooKeeper.
 	ZKHosts []string
 	ZKPath  string
+}
+
+// SentinelConfig is how to reach the master of a Redis Sentinel.
+type SentinelConfig struct {
+	Master   string
+	Addrs    []string
+	Password string // the master's: the Sentinels are asked without one
 }
 
 // LeaderElection reads watcher_leader_election_datasource from the CUE bundle
@@ -77,6 +89,13 @@ func LeaderElection(configPath string) (*ElectionConfig, error) {
 			r := ds.GetRedis()
 			if r == nil || r.GetTag() != tag {
 				continue
+			}
+			if r.GetMode() == enums.DeploymentMode_SENTINEL {
+				sentinel, err := sentinelOf(r)
+				if err != nil {
+					return nil, fmt.Errorf("leader election: redis datasource %q: %w", dsName, err)
+				}
+				return &ElectionConfig{Sentinel: sentinel}, nil
 			}
 			redisURL, err := redisURL(r)
 			if err != nil {
@@ -142,6 +161,21 @@ func redisURL(r *dsv1.RedisConfig) (string, error) {
 		u.User = url.UserPassword("", password) // escaped: a password may hold @ or /
 	}
 	return u.String(), nil
+}
+
+// sentinelOf reads a Redis datasource in SENTINEL mode: hosts are the Sentinels, sentinel_master the master's name.
+func sentinelOf(r *dsv1.RedisConfig) (*SentinelConfig, error) {
+	if r.GetSentinelMaster() == "" {
+		return nil, errors.New("mode is SENTINEL and sentinel_master, the master's name, is not set")
+	}
+	if len(r.GetHosts()) == 0 {
+		return nil, errors.New("mode is SENTINEL and hosts names no Sentinel")
+	}
+	password, err := credential(r.GetPassword())
+	if err != nil {
+		return nil, fmt.Errorf("password: %w", err)
+	}
+	return &SentinelConfig{Master: r.GetSentinelMaster(), Addrs: r.GetHosts(), Password: password}, nil
 }
 
 // credential is a SecretRef's value: inline, or read from the file it names.

@@ -162,3 +162,21 @@ func TestSinkType(t *testing.T) {
 		}
 	}
 }
+
+func TestASentinelElectionNamesTheSentinelsAndTheMaster(t *testing.T) {
+	cfg, err := LeaderElection(cue(t, "redis-lock", `{redis: {tag: "lock", mode: "SENTINEL", sentinel_master: "vartrack",
+		hosts: ["s1:26379", "s2:26379", "s3:26379"], password: "p@ss/w"}}`))
+	if err != nil || cfg == nil || cfg.Sentinel == nil {
+		t.Fatalf("cfg=%+v err=%v", cfg, err)
+	}
+	if cfg.RedisURL != "" || cfg.Sentinel.Master != "vartrack" || len(cfg.Sentinel.Addrs) != 3 || cfg.Sentinel.Password != "p@ss/w" {
+		t.Errorf("got %+v", cfg.Sentinel)
+	}
+}
+
+func TestASentinelElectionWithoutAMasterNameStopsTheWatcher(t *testing.T) {
+	_, err := LeaderElection(cue(t, "redis-lock", `{redis: {tag: "lock", mode: "SENTINEL", hosts: ["s1:26379"]}}`))
+	if err == nil || !strings.Contains(err.Error(), "sentinel_master") {
+		t.Fatalf("got %v; want an error naming sentinel_master", err)
+	}
+}

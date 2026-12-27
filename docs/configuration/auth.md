@@ -138,6 +138,8 @@ Handler
 
 OPA is skipped if no `opa` block is configured. What the platforms said is remembered for `AUTHZ_CACHE_TTL` (default 60 seconds) and a revoked permission keeps working until then; a failure to reach a platform is never remembered.
 
+While a platform cannot be reached (a refused or timed-out connection, or a 5xx), an answer that has expired is still used for `AUTHZ_STALE_IF_UNREACHABLE` more (default 5 minutes; `0` turns it off), so reads do not fail one minute into a Git platform outage. A token the platform rejects is never answered from an old entry, and a platform that answers is always believed. The first answer given this way for each platform in a minute is logged, and each is counted in `gw_authz_stale_answers_total`. A revoked permission can keep working for that long, only while the platform is down.
+
 ---
 
 ## Web UI sign-in with your Git platform

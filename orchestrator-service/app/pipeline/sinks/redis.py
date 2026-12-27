@@ -69,7 +69,22 @@ class RedisSink(BaseSink):
         hosts = s.get("hosts") or ["localhost:6379"]
         password = s.secret("password")
 
-        if len(hosts) > 1:
+        mode = s.get("mode")       # unset: a cluster when several hosts are named, else one server
+        timeouts = {
+            # without these the client waits for ever on a server that hangs; None keeps that
+            "socket_connect_timeout": float(s.seconds("connection_timeout") or 0) or None,
+            "socket_timeout": float(s.seconds("read_timeout") or 0) or None,
+        }
+        clustered = mode == "CLUSTER" or (mode is None and len(hosts) > 1)
+        if mode == "SENTINEL":
+            # hosts are the Sentinels: they say which server is the master, and say so again after a failover
+            master = s.get("sentinel_master")
+            if not master:
+                raise ValueError("a redis datasource in SENTINEL mode needs sentinel_master, the master's name")
+            sentinels = [(h.partition(":")[0], int(h.partition(":")[2] or 26379)) for h in hosts]
+            self._redis = redislib.sentinel.Sentinel(sentinels, sentinel_kwargs=dict(timeouts), **timeouts).master_for(
+                master, password=password, db=int(s.get("database", 0)), decode_responses=True)
+        elif clustered:
             startup_nodes = []
             for h in hosts:
                 host, _, port = h.partition(":")
@@ -89,11 +104,9 @@ class RedisSink(BaseSink):
                 password=password,
                 db=int(s.get("database", 0)),
                 decode_responses=True,
-                # without these the client waits for ever on a server that hangs; None keeps that
-                socket_connect_timeout=float(s.seconds("connection_timeout") or 0) or None,
-                socket_timeout=float(s.seconds("read_timeout") or 0) or None,
+                **timeouts,
             )
-        self._clustered      = len(hosts) > 1
+        self._clustered      = clustered and mode != "SENTINEL"
         self._tenant_id      = tenant_id
         self._prefix         = s.get("key_prefix", "")
         # destination_template: prefix template, e.g. "{tenant}:{env}".

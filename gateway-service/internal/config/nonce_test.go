@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"gateway-service/internal/models"
+	enums "vartrack/libs/gen/vartrack/v1/enums"
 	pbm "vartrack/libs/gen/vartrack/v1/models"
 	pbds "vartrack/libs/gen/vartrack/v1/models/datasources"
 	pbu "vartrack/libs/gen/vartrack/v1/utils"
@@ -71,5 +72,45 @@ func TestNoDatasourceNamedIsNotAnError(t *testing.T) {
 	name, opts, err := NonceRedisOptions(context.Background(), nonceBundle("", &pbds.RedisConfig{Hosts: []string{"r:1"}}))
 	if name != "" || opts != nil || err != nil {
 		t.Fatalf("got %q, %+v, %v", name, opts, err)
+	}
+}
+
+func sentinelRedis() *pbds.RedisConfig {
+	master := "vartrack"
+	return &pbds.RedisConfig{Tag: tag("replay"), Hosts: []string{"s1:26379", "s2:26379", "s3:26379"},
+		Mode: enums.DeploymentMode_SENTINEL, SentinelMaster: &master, Database: 1,
+		Password: &pbu.SecretRef{Source: &pbu.SecretRef_Value{Value: "p@ss/word"}}}
+}
+
+// A Redis in SENTINEL mode is dialed through its Sentinels, which name the master; the password is the master's.
+func TestASentinelDatasourceIsFollowedThroughAFailover(t *testing.T) {
+	opts, err := NonceRedisFailoverOptions(context.Background(), nonceBundle("redis-replay", sentinelRedis()))
+	if err != nil || opts == nil {
+		t.Fatalf("got %+v, %v", opts, err)
+	}
+	if opts.MasterName != "vartrack" || len(opts.SentinelAddrs) != 3 || opts.SentinelAddrs[2] != "s3:26379" {
+		t.Fatalf("options = %+v", opts)
+	}
+	if opts.Password != "p@ss/word" || opts.SentinelPassword != "" {
+		t.Fatalf("the master's password must not be sent to the Sentinels: %+v", opts)
+	}
+}
+
+func TestASingleServerIsNotAFailoverClient(t *testing.T) {
+	redis := &pbds.RedisConfig{Tag: tag("replay"), Hosts: []string{"redis:6379"}, Mode: enums.DeploymentMode_STANDALONE}
+	if opts, err := NonceRedisFailoverOptions(context.Background(), nonceBundle("redis-replay", redis)); opts != nil || err != nil {
+		t.Fatalf("got %+v, %v", opts, err)
+	}
+	if opts, err := NonceRedisFailoverOptions(context.Background(), nonceBundle("", redis)); opts != nil || err != nil {
+		t.Fatalf("with no datasource named got %+v, %v", opts, err)
+	}
+}
+
+func TestASentinelDatasourceThatNamesNoMasterIsAnError(t *testing.T) {
+	redis := sentinelRedis()
+	redis.SentinelMaster = nil
+	_, err := NonceRedisFailoverOptions(context.Background(), nonceBundle("redis-replay", redis))
+	if err == nil || !strings.Contains(err.Error(), "sentinel_master") {
+		t.Fatalf("got %v; want an error naming sentinel_master", err)
 	}
 }

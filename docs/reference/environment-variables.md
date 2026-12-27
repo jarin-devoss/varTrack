@@ -32,6 +32,7 @@ the directories above its code).
 | `INTERNAL_AUTH_INSECURE` | `false` | Production only: start without `INTERNAL_AUTH_SECRET` on purpose |
 | `AUTHZ_ADDR` | — | Where the permission engine is served to the orchestrator's web UI (e.g. `:5658`). Unset serves nothing: the CLI API still asks the engine in-process, but a web UI with sign-in on then answers `503`. In production it needs `INTERNAL_AUTH_SECRET` and `GATEWAY_TLS_CERT`/`GATEWAY_TLS_KEY`. See [Internal authentication](../operations/internal-auth.md#the-permission-engine) |
 | `INTERNAL_AUTH_AUTHZ_SECRET` (or `*_FILE`) | `INTERNAL_AUTH_SECRET` | Optional separate key for the grants the orchestrator presents to `AUTHZ_ADDR`; 32+ characters |
+| `AUTHZ_STALE_IF_UNREACHABLE` | `5m` | How long past its expiry the engine may use what a Git platform said, only while the platform cannot be reached (a duration; `0` turns it off). A token the platform rejects is never answered from an old entry |
 | `AUTHZ_CACHE_TTL` | `60s` | How long the engine remembers what a Git platform said (a duration; `0` turns the cache off). A revoked permission keeps working for up to this long |
 
 The replay store for several replicas is set in `config.cue` (`gateway_nonce_datasource`),
@@ -61,6 +62,7 @@ Set the same values on the API and on every Celery worker.
 | `INTERNAL_AUTH_AUTHZ_SECRET` (or `*_FILE`) | `INTERNAL_AUTH_SECRET` | Optional separate key for the grants this service presents to the gateway's engine |
 | `CELERY_BROKER_URL` | `redis://localhost:6379/0` | Celery broker; also the Redis that holds the sync ledger, the locks and the UI's tasks and events |
 | `CELERY_RESULT_BACKEND` | `redis://localhost:6379/0` | Celery results |
+| `CELERY_SENTINEL_MASTER`, `CELERY_BACKEND_SENTINEL_MASTER` | — | The name of the master when `CELERY_BROKER_URL`, or `CELERY_RESULT_BACKEND`, is a Redis Sentinel (`sentinel://s1:26379;sentinel://s2:26379;sentinel://s3:26379/0`). The backend falls back to the broker's name. [High availability](../operations/high-availability.md#orchestrator) |
 | `GIT_CACHE_DIR` | `/tmp/vt_gitcache` | Bare mirrors of the config repositories; share it between the API and the workers of a host |
 | `GIT_CACHE_MAX_ENTRIES` | `20` | Mirrors kept; the least recently used go first, never one in use |
 | `SCHEMA_CACHE_DIR` | `/tmp/schema_registry` | Clones of the tenants' schema repositories; share it too |

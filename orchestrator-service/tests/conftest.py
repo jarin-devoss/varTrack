@@ -66,3 +66,14 @@ def _nothing_held_between_tests():
     yield
     for held in (snapshot.forget, views.forget_views, access.forget_answers):
         held()
+
+
+@pytest.fixture(autouse=True)
+def _redis_client_is_the_stub(request, monkeypatch):
+    """redis is a MagicMock here (above), so the guarded client class cannot be built from it: a test that reaches
+    app.utils.redis_client.connect gets a MagicMock, as it did when the code called redis.from_url. Only the tests of
+    the client itself (test_redis_client.py) build the real class."""
+    if request.node.fspath.basename == "test_redis_client.py":
+        return
+    from app.utils import redis_client
+    monkeypatch.setattr(redis_client, "guarded_class", lambda: MagicMock())

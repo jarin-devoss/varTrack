@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"gateway-service/internal/middlewares"
 	"gateway-service/internal/models"
@@ -22,10 +24,14 @@ type pusher struct {
 	pb.OrchestratorClient
 	got    []*pb.ProcessPushRequest
 	queued []*pb.QueuedSync
+	err    error // what the call fails with
 }
 
 func (p *pusher) ProcessPush(_ context.Context, in *pb.ProcessPushRequest, _ ...grpc.CallOption) (*pb.ProcessPushResponse, error) {
 	p.got = append(p.got, in)
+	if p.err != nil {
+		return nil, p.err
+	}
 	msg := "accepted"
 	if len(p.queued) == 0 {
 		msg = "no rule reads acme/configs"
@@ -186,5 +192,28 @@ func TestAPlatformWithNoSecretTakesAnUnsignedDeliveryInProduction(t *testing.T) 
 		map[string]string{"X-GitHub-Event": "push", "X-GitHub-Delivery": "d-unsigned"})
 	if status != http.StatusAccepted {
 		t.Fatalf("status = %d, want 202: a platform with no secret signs nothing", status)
+	}
+}
+
+// An orchestrator that cannot be reached, or that cannot queue the sync (its Redis is down), is a delivery to send
+// again, after a pause: 503 with Retry-After, not a 502 the sender may take for a refusal.
+func TestAPushThatCannotBeQueuedIsAskedToBeSentAgain(t *testing.T) {
+	orch := &pusher{err: status.Error(codes.Unavailable, "the sync queue cannot be reached")}
+	h := routes.WebhookRoutes(bundleWith(rule("github", "mongo")), orch,
+		middlewares.NewCircuitBreaker(middlewares.DefaultCircuitBreakerConfig()), nil, false)
+	srv := httptest.NewServer(http.StripPrefix("/webhooks", h))
+	defer srv.Close()
+
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/webhooks/platform/github", strings.NewReader(push))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-GitHub-Event", "push")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusServiceUnavailable || resp.Header.Get("Retry-After") == "" {
+		t.Fatalf("status %d, Retry-After %q; want 503 with a Retry-After", resp.StatusCode, resp.Header.Get("Retry-After"))
 	}
 }
