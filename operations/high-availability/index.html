@@ -2799,6 +2799,22 @@ it is fine.</p>
 </ul>
 <p>The rate limiter counts per replica, so the limit a client meets grows with the number of
 replicas.</p>
+<p><strong>Several orchestrator API replicas.</strong> The gateway dials <code>dns:///&lt;ORCHESTRATOR_ADDR&gt;</code>, opens a connection to every address
+the name resolves to, and sends each call to the next one (round robin). A call that did not reach a server
+(<code>UNAVAILABLE</code>: a refused or lost connection) is made again, up to three times with 0.2 s to 1 s between, on another
+replica; a call that ran out of time is not made again. When one replica dies, the calls in flight on it are made again
+and the others take what follows; the circuit breaker counts a call after its retries, so it opens when every replica is
+down, not when one is. The watcher's calls to the orchestrator are made the same way.</p>
+<p>On Kubernetes, <code>ORCHESTRATOR_ADDR</code> must be a <strong>headless</strong> Service (<code>clusterIP: None</code>): its name resolves to every API pod. A
+Service with a cluster IP is one address, and balances connections, not calls, so one gateway would send everything to one
+pod. A gateway looks the name up again when a connection to one of the addresses is lost, so a pod that is added is
+used from then on; until then (or until the gateway restarts) the pods it already had take the calls.</p>
+<p><strong>A Git platform outage.</strong> What the permission engine learned from a platform is kept 60 s (<code>AUTHZ_CACHE_TTL</code>). While the
+platform cannot be reached (a refused or timed-out connection, or a 5xx), an answer that has expired is used for
+<code>AUTHZ_STALE_IF_UNREACHABLE</code> more (5 minutes by default; <code>0</code> turns it off), so reads do not start to fail a minute into the
+outage. A token the platform rejects is never answered from an old entry, and a platform that answers is always believed.
+The first such answer for each platform in a minute is logged, and every one is counted (<code>gw_authz_stale_answers_total</code>).
+A permission that was withdrawn can keep working for that long, only while the platform is down.</p>
 <h2 id="orchestrator">orchestrator<a class="headerlink" href="#orchestrator" title="Permanent link">&para;</a></h2>
 <p>The API receives webhooks and CLI requests over gRPC and queues a task; Celery workers run
 the syncs. Scale the workers for throughput.</p>
@@ -2828,6 +2844,32 @@ the API and in every worker on a host:</p>
 should hold, per file), the web UI's tasks and events, and the locks. Losing it loses that
 history and the inventory prune works from: the next sync of a target prunes nothing, as on a
 first sync. Run Redis with persistence (AOF) in production.</p>
+<p><strong>Redis failing over.</strong> Name Redis Sentinels instead of a Redis, and every client follows a failover with no restart:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>bundle: {
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>  datasources: [{redis: {
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>    tag:             &quot;broker&quot;
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>    mode:            &quot;SENTINEL&quot;
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>    hosts:           [&quot;sentinel-1:26379&quot;, &quot;sentinel-2:26379&quot;, &quot;sentinel-3:26379&quot;]
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>    sentinel_master: &quot;vartrack&quot;
+</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>  }}]
+</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a>  celery_broker_datasource:         &quot;redis-broker&quot;   // the broker, the ledger, the locks, the sessions
+</span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>  gateway_nonce_datasource:         &quot;redis-broker&quot;   // the gateway&#39;s replay store
+</span><span id="__span-1-10"><a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a>  watcher_leader_election_datasource: &quot;redis-broker&quot; // the watcher&#39;s leader lock
+</span><span id="__span-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a>}
+</span></code></pre></div>
+<p>(or, in the environment, <code>CELERY_BROKER_URL=sentinel://s1:26379;sentinel://s2:26379;sentinel://s3:26379/0</code> with
+<code>CELERY_SENTINEL_MASTER=vartrack</code>). The Redis sink takes the same block. Run three Sentinels, and AOF on the master and on
+the replicas. A failover costs the calls in flight: a sync that cannot reach Redis while it lasts fails and is repeated by
+the next push or the Git poll; a webhook that cannot be queued is answered <code>503</code> with <code>Retry-After</code>, and the platform
+delivers it again. What the old master had not yet copied to the replica is lost with it, which is what AOF on the replicas
+and a short replication lag are for. The e2e compose has a <code>sentinel</code> profile
+that shuts a master down under the orchestrator's clients (<code>e2e/sentinel/failover.py</code>; its CI job is <em>sentinel failover</em>).</p>
+<p><strong>When Redis does not answer.</strong> The orchestrator's Redis clients wait 0.5 s to connect and 1 s for an answer, and after three
+failures in a row stop asking for 5 s, so a call fails at once and a page does not wait a timeout for each of the
+eight calls it makes. A process that already holds the ledger (the web UI's reads, below) keeps answering from it, and the
+answer carries <code>stale</code>, the time since the process stopped checking: the web UI shows a bar. A process that holds nothing
+answers with an error, as the ledger's own read would. Syncs need Redis (the locks, the broker): they wait and are
+repeated.</p>
 <p><strong>What the web UI's reads cost.</strong> The API keeps what it read of the ledger (the environments, the newest tasks and events)
 and reads it again only when something was written: each write raises a count in Redis, and a request that finds the
 count it already holds answers from memory. A rule's page is built once for as long as nothing it shows changed, for at
@@ -2851,9 +2893,9 @@ warning that names the other.</p>
 <p>Every replica asks the orchestrator for the rules to watch, but only the leader polls and
 heals; the others stay idle until it stops. Leader election needs a lock in Redis or
 ZooKeeper:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>bundle: {
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>  watcher_leader_election_datasource: &quot;redis&quot;   // or &quot;zookeeper&quot;, or a tagged one
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>}
+<div class="language-text highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>bundle: {
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>  watcher_leader_election_datasource: &quot;redis&quot;   // or &quot;zookeeper&quot;, or a tagged one
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>}
 </span></code></pre></div>
 <p>If the leader stops, another replica takes over within one lock period (15 s with Redis).
 The watcher keeps no state of its own, so a new leader starts where the last one stopped.</p>
@@ -2864,7 +2906,7 @@ The watcher keeps no state of its own, so a new leader starts where the last one
 <li><strong>Processes in a container:</strong> <code>workers.concurrency</code> in <code>config.cue</code> (default 4, 1 to 64). A machine that needs another number sets <code>VARTRACK_WORKER_CONCURRENCY</code> in its environment, which is over <code>config.cue</code>. The worker logs where its number came from when it starts. See <a href="../../configuration/bundle/#workers"><code>workers</code></a>.</li>
 <li><strong>Containers:</strong> this is not set in <code>config.cue</code>, because varTrack does not start its own containers. With Docker Compose:</li>
 </ul>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--scale<span class="w"> </span>orchestrator-worker<span class="o">=</span><span class="m">3</span><span class="w">    </span><span class="c1"># three containers, 12 syncs at once with the default 4</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--scale<span class="w"> </span>orchestrator-worker<span class="o">=</span><span class="m">3</span><span class="w">    </span><span class="c1"># three containers, 12 syncs at once with the default 4</span>
 </span></code></pre></div>
 <p>On Kubernetes it is the worker Deployment's <code>replicas</code>, which you write: varTrack ships no chart.</p>
 <p><strong>A limit per store.</strong> <code>workers.concurrency</code> and the number of containers say how many syncs run at once in all; <a href="../../configuration/bundle/#sync_limits"><code>sync_limits</code></a> say how many of them may write to one store (or one server behind several datasources) at once, however many workers there are. The two apply together: a sync that finds its store's slots taken waits a few seconds and then goes back on the queue, so it does not hold a worker process while it waits.</p>

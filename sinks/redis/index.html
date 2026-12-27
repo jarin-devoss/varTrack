@@ -2909,9 +2909,9 @@
 </span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>  }
 </span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>}]
 </span></code></pre></div>
-<div class="admonition warning">
-<p class="admonition-title">Only standalone is implemented</p>
-<p>The sink connects to the first of <code>hosts</code> as a single instance. <code>mode</code>, <code>sentinel_master</code>, the connection pool, <code>write_timeout</code>, <code>enable_pipeline</code> and the other options marked in <a href="https://github.com/jarin-devoss/varTrack/blob/main/proto/vartrack/v1/models/datasources/redis.proto"><code>redis.proto</code></a> with <code>unused_reason</code> are accepted by the loader but read by nothing yet: set in <code>config.cue</code> they have no effect, and the orchestrator logs that once per datasource.</p>
+<div class="admonition note">
+<p class="admonition-title">What is read</p>
+<p><code>mode: "STANDALONE"</code> connects to the first of <code>hosts</code>; <code>"CLUSTER"</code> to the cluster the hosts name; <code>"SENTINEL"</code> to the master the Sentinels in <code>hosts</code> name (see below). Left unset, several hosts mean a cluster and one host a single server. The connection pool, <code>write_timeout</code>, <code>enable_pipeline</code> and the other options marked in <a href="https://github.com/jarin-devoss/varTrack/blob/main/proto/vartrack/v1/models/datasources/redis.proto"><code>redis.proto</code></a> with <code>unused_reason</code> are accepted by the loader but read by nothing yet: set in <code>config.cue</code> they have no effect, and the orchestrator logs that once per datasource.</p>
 <p><code>connection_timeout</code> and <code>read_timeout</code> are read: they bound how long the sink waits to connect and for the server's answer to a command (without them a Redis that hangs leaves the worker waiting for ever).</p>
 </div>
 <table>
@@ -2954,6 +2954,8 @@
 </span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>  }
 </span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>}]
 </span></code></pre></div>
+<p><code>hosts</code> are the Sentinels and <code>sentinel_master</code> is the master's name. The client asks the Sentinels who the master is, and asks again when a connection to it fails, so a failover costs the writes in flight and not a restart. <code>password</code> is the master's: the Sentinels are asked without one.</p>
+<p>The same datasource can be the Celery broker (<code>celery_broker_datasource</code>), the gateway's replay store (<code>gateway_nonce_datasource</code>) and the watcher's leader lock (<code>watcher_leader_election_datasource</code>): all of them follow a failover. See <a href="../../operations/high-availability/#orchestrator">high availability</a>.</p>
 <hr />
 <h2 id="data-structures">Data structures<a class="headerlink" href="#data-structures" title="Permanent link">&para;</a></h2>
 <p>The rule's <code>data_structure</code> says how its values are stored; the datasource is the server. Two rules on one Redis may store differently, each under its own <code>destination_template</code>:</p>

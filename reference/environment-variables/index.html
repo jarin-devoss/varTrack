@@ -2822,6 +2822,11 @@ the directories above its code).</p>
 <td>Optional separate key for the grants the orchestrator presents to <code>AUTHZ_ADDR</code>; 32+ characters</td>
 </tr>
 <tr>
+<td><code>AUTHZ_STALE_IF_UNREACHABLE</code></td>
+<td><code>5m</code></td>
+<td>How long past its expiry the engine may use what a Git platform said, only while the platform cannot be reached (a duration; <code>0</code> turns it off). A token the platform rejects is never answered from an old entry</td>
+</tr>
+<tr>
 <td><code>AUTHZ_CACHE_TTL</code></td>
 <td><code>60s</code></td>
 <td>How long the engine remembers what a Git platform said (a duration; <code>0</code> turns the cache off). A revoked permission keeps working for up to this long</td>
@@ -2930,6 +2935,11 @@ not in the environment — see <a href="../../operations/high-availability/#gate
 <td><code>CELERY_RESULT_BACKEND</code></td>
 <td><code>redis://localhost:6379/0</code></td>
 <td>Celery results</td>
+</tr>
+<tr>
+<td><code>CELERY_SENTINEL_MASTER</code>, <code>CELERY_BACKEND_SENTINEL_MASTER</code></td>
+<td>—</td>
+<td>The name of the master when <code>CELERY_BROKER_URL</code>, or <code>CELERY_RESULT_BACKEND</code>, is a Redis Sentinel (<code>sentinel://s1:26379;sentinel://s2:26379;sentinel://s3:26379/0</code>). The backend falls back to the broker's name. <a href="../../operations/high-availability/#orchestrator">High availability</a></td>
 </tr>
 <tr>
 <td><code>GIT_CACHE_DIR</code></td>
