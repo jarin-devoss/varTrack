@@ -2197,6 +2197,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#what-an-error-says" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What an error says
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#a-push-was-not-synced" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2718,6 +2729,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#what-an-error-says" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What an error says
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#a-push-was-not-synced" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2891,6 +2913,52 @@ found, with the log line or event that confirms each one.</p>
 </table>
 <p>Logs are JSON lines. <code>LOG_LEVEL=DEBUG</code> on a service adds the steps of each decision — for
 example which branch rule chose a sync's environment (<code>env_resolve via=branch_map …</code>).</p>
+<hr />
+<h2 id="what-an-error-says">What an error says<a class="headerlink" href="#what-an-error-says" title="Permanent link">&para;</a></h2>
+<p>The web UI and the CLI never show a driver's own error text, because it can hold a host, a
+port, a user name or a path. A failure of a store, the network or the disk is shown as one
+sentence of a few kinds:</p>
+<table>
+<thead>
+<tr>
+<th>Says</th>
+<th>Means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>can't connect to &lt;store&gt;</code></td>
+<td>Nothing answered at the address varTrack is configured with</td>
+</tr>
+<tr>
+<td><code>&lt;store&gt; did not answer in time</code></td>
+<td>It answered too slowly, or not at all</td>
+</tr>
+<tr>
+<td><code>&lt;store&gt; refused varTrack's credentials</code></td>
+<td>The user, password or token is wrong or expired</td>
+</tr>
+<tr>
+<td><code>&lt;store&gt; did not allow it</code></td>
+<td>The credentials are right and the account may not do this</td>
+</tr>
+<tr>
+<td><code>the TLS connection to &lt;store&gt; failed</code></td>
+<td>The certificate or the protocol was refused</td>
+</tr>
+<tr>
+<td><code>&lt;doing&gt; failed (error &lt;id&gt;)</code></td>
+<td>Anything else</td>
+</tr>
+</tbody>
+</table>
+<p><code>&lt;store&gt;</code> names the kind of store (<code>MongoDB</code>, <code>PostgreSQL</code>, <code>Redis</code>), never its address. A
+database's own message about a statement (a missing table, a violated constraint) is shown,
+with the detail lines that can quote a row left out.</p>
+<p>When something was left out, the text ends with <code>(error &lt;id&gt;)</code>. Search the orchestrator's log
+for that id: the line holds the full error, with its stack, and <code>error_kind</code> and <code>store</code> say
+what failed. With <code>OTEL_ENABLED</code> the id is the trace id, so the trace shows the same failure.
+There is no setting that turns the full text on in an answer; the log is where it is.</p>
 <hr />
 <h2 id="a-push-was-not-synced">A push was not synced<a class="headerlink" href="#a-push-was-not-synced" title="Permanent link">&para;</a></h2>
 <p>Check the webhook delivery's status code first:</p>

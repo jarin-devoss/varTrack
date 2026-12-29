@@ -3245,6 +3245,14 @@ drift with the web UI's <strong>Environments</strong> page and the <code>DriftDe
 </tbody>
 </table>
 <p>All variables are in <a href="../../reference/environment-variables/">Environment variables</a>.</p>
+<p><strong>Fields in a log line.</strong> Every orchestrator line written while a request runs carries its
+<code>request_id</code> and <code>correlation_id</code> (the <code>X-Request-ID</code> and <code>X-Correlation-ID</code> the response
+echoes). Every line a task writes carries its <code>task_id</code>, the id <code>vt task list</code> shows. When a
+failure is shown to a person, the line that holds the whole error carries <code>error_id</code>,
+<code>error_kind</code> and, when a store failed, <code>store</code>. With <code>OTEL_ENABLED</code> the same failure is also
+recorded as an exception event on the current span, and <code>error_id</code> is that span's trace id,
+so a trace leads to the log line and the log line to the trace. See
+<a href="../troubleshooting/#what-an-error-says">What an error says</a>.</p>
 
 
 
