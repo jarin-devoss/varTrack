@@ -13,6 +13,7 @@ Each dependency is ``ok``, ``stale`` (a last good value is still in use) or ``un
 """
 from __future__ import annotations
 
+import functools
 import os
 import re
 import threading
@@ -24,9 +25,36 @@ from typing import Optional
 _URL_CREDENTIALS = re.compile(r"(://[^:@/\s]+:)[^@/\s]+(@)")
 
 
+def _own_paths() -> tuple[str, ...]:
+    """The orchestrator's own directories (the schema and git caches, the temp directory): where a person has no reason
+    to be told its files are."""
+    import tempfile
+
+    paths = [tempfile.gettempdir()]
+    try:
+        from app.config import settings
+        paths += [str(settings.SCHEMA_CACHE_DIR), str(getattr(settings, "GIT_CACHE_DIR", "") or "")]
+    except Exception:
+        pass
+    return tuple(sorted({p for p in paths if len(p.replace("\\", "/").strip("/")) > 1}, key=len, reverse=True))
+
+
+@functools.lru_cache(maxsize=8)
+def _paths_regex(paths: tuple[str, ...]) -> "re.Pattern[str] | None":
+    if not paths:
+        return None
+    forms: set[str] = set()
+    for path in paths:
+        forms.add(re.escape(path.replace("\\", "/")).replace("/", r"[\\/]"))
+    return re.compile("(?:" + "|".join(sorted(forms, key=len, reverse=True)) + r")(?:[\\/][^\s'\"]*)?", re.IGNORECASE)
+
+
 def scrub(text: object) -> str:
-    """*text* with the password of any URL in it hidden: a failed clone's message can carry one."""
-    return _URL_CREDENTIALS.sub(r"\1***\2", str(text))
+    """*text* with the password of any URL in it hidden (a failed clone's message can carry one), and the orchestrator's
+    own cache and temp paths replaced with <cache>."""
+    out = _URL_CREDENTIALS.sub(r"\1***\2", str(text))
+    pattern = _paths_regex(_own_paths())
+    return pattern.sub("<cache>", out) if pattern else out
 
 
 class DependencyError(RuntimeError):
