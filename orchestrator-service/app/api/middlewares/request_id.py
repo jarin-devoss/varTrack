@@ -16,6 +16,7 @@ import itertools
 import os
 import threading
 
+from structlog.contextvars import bind_contextvars, unbind_contextvars
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
@@ -45,6 +46,12 @@ class RequestIDMiddleware(BaseHTTPMiddleware):
         # Inject into scope so downstream handlers can read it.
         request.state.request_id = req_id
 
-        response = await call_next(request)
+        # Every log line this request writes carries the id, so the id in an
+        # answer or a response header finds them.
+        bind_contextvars(request_id=req_id)
+        try:
+            response = await call_next(request)
+        finally:
+            unbind_contextvars("request_id")
         response.headers["X-Request-ID"] = req_id
         return response

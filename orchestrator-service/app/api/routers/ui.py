@@ -48,6 +48,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
+from app import errors
 from app.pipeline import environment_compare as compare_report
 from app.pipeline.rule_layers import rule_name
 from app.ui import access, ledger, recorder, sessions, snapshot, views
@@ -378,12 +379,14 @@ def definition_change(request: Request, platform: str, name: str, env: str, defi
     try:
         sink = create_sink(datasource=rule.get("datasource", ""), rule_config=rule, tenant_id=tenant)
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"can't connect to {views.sink_type(rule)}: {exc}") from exc
+        raise HTTPException(status_code=502, detail=errors.public(
+            exc, doing=f"connect to {views.sink_type(rule)}", store=views.sink_type(rule))) from exc
     try:
         found = sink.definition_change(env, definition)
     except Exception as exc:
-        logger.info("definition %s of %s/%s not read: %s", definition, name, env, type(exc).__name__)
-        raise HTTPException(status_code=502, detail=f"can't read {definition} in {env}: {exc}") from exc
+        raise HTTPException(status_code=502, detail=errors.public(
+            exc, doing=f"read {definition} in {env} from {views.sink_type(rule)}",
+            store=views.sink_type(rule))) from exc
     finally:
         try:
             sink.close()
@@ -422,11 +425,13 @@ def _contents_of(rule: dict, tenant: str, env: str) -> dict[str, str]:
     try:
         sink = create_sink(datasource=rule.get("datasource", ""), rule_config=rule, tenant_id=tenant)
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"can't connect to {views.sink_type(rule)}: {exc}") from exc
+        raise HTTPException(status_code=502, detail=errors.public(
+            exc, doing=f"connect to {views.sink_type(rule)}", store=views.sink_type(rule))) from exc
     try:
         found = sink.contents(env)
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"can't read {env}: {exc}") from exc
+        raise HTTPException(status_code=502, detail=errors.public(
+            exc, doing=f"read {env} from {views.sink_type(rule)}", store=views.sink_type(rule))) from exc
     finally:
         try:
             sink.close()
@@ -491,8 +496,8 @@ def database_history(request: Request, platform: str, name: str, env: str, limit
             except Exception:
                 pass
     except Exception as exc:
-        logger.info("history of %s/%s not read: %s", name, env, type(exc).__name__)
-        failure = f"can't read the history of {env}: {exc}"
+        failure = errors.public(
+            exc, doing=f"read the history of {env} from {views.sink_type(rule)}", store=views.sink_type(rule))
     if found is None and failure is None:
         return {"supported": False, "rows": [], "total": 0, "shape": None, "error": None}
     return {"supported": True, "rows": [], "total": 0, "shape": None, **(found or {}), "error": failure}
@@ -552,7 +557,8 @@ def sync_rule(request: Request, platform: str, datasource: str, body: SyncReques
             # fresh: the sync is what the person pressed after their push, so it reads the branch as it is now
             sha = extractor.get_commit_sha(repo_url, branch, token=credential_for(rule, repo_url), fresh=True)
         except Exception as exc:
-            raise HTTPException(status_code=502, detail=f"can't read {branch} from Git: {exc}") from exc
+            raise HTTPException(status_code=502, detail=errors.public(
+                exc, doing=f"read {branch} from Git", store="the Git server")) from exc
         task = process_webhook_task.apply_async(
             kwargs={
                 "platform": platform,

@@ -60,8 +60,8 @@ describe('In the database', () => {
     page(vi.fn().mockResolvedValue(history({})));
     expect(await screen.findByText(/holds no history yet/)).toBeTruthy();
     cleanup();
-    page(vi.fn().mockResolvedValue(history({ error: "can't read the history of taken: down" })));
-    expect(await screen.findByText("can't read the history of taken: down")).toBeTruthy();
+    page(vi.fn().mockResolvedValue(history({ error: "read the history of taken from MongoDB failed (error 3fa91c0d)" })));
+    expect(await screen.findByText("read the history of taken from MongoDB failed (error 3fa91c0d)")).toBeTruthy();
   });
 
   it('shows nothing for a rule that keeps no history table', async () => {

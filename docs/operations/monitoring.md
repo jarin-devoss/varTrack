@@ -139,3 +139,12 @@ The label values (`outcome`, `status`) are the ones the services emit; look at a
 | Log level | `LOG_LEVEL` | `LOG_LEVEL` | `LOG_LEVEL` |
 
 All variables are in [Environment variables](../reference/environment-variables.md).
+
+**Fields in a log line.** Every orchestrator line written while a request runs carries its
+`request_id` and `correlation_id` (the `X-Request-ID` and `X-Correlation-ID` the response
+echoes). Every line a task writes carries its `task_id`, the id `vt task list` shows. When a
+failure is shown to a person, the line that holds the whole error carries `error_id`,
+`error_kind` and, when a store failed, `store`. With `OTEL_ENABLED` the same failure is also
+recorded as an exception event on the current span, and `error_id` is that span's trace id,
+so a trace leads to the log line and the log line to the trace. See
+[What an error says](troubleshooting.md#what-an-error-says).

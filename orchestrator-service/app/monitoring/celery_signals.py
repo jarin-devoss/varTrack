@@ -53,18 +53,28 @@ def connect_signals() -> None:
         task_revoked,
     )
 
-    @task_prerun.connect
+    # weak=False: these handlers are local functions, and a signal holds its
+    # receivers weakly by default, so they would be collected as soon as this
+    # function returned and never run.
+    @task_prerun.connect(weak=False)
     def _on_task_prerun(task_id=None, task=None, args=None, kwargs=None, **kw):
         """Record task start time on the request object for later duration calc."""
+        # Every log line the task writes carries its id, which the ledger
+        # and the Celery tools show too.
+        if task_id:
+            from structlog.contextvars import bind_contextvars
+            bind_contextvars(task_id=task_id)
         if task is not None and hasattr(task, "request"):
             task.request._vt_start = time.perf_counter()
 
-    @task_postrun.connect
+    @task_postrun.connect(weak=False)
     def _on_task_postrun(
         task_id=None, task=None, args=None, kwargs=None,
         retval=None, state=None, **kw,
     ):
         """Record task duration and success counter."""
+        from structlog.contextvars import unbind_contextvars
+        unbind_contextvars("task_id")
         metrics = _get_metrics()
         if metrics is None or task is None:
             return
@@ -78,7 +88,7 @@ def connect_signals() -> None:
         if state and state.upper() == "SUCCESS":
             metrics.inc_task(task_name, queue, "success")
 
-    @task_failure.connect
+    @task_failure.connect(weak=False)
     def _on_task_failure(
         task_id=None, exception=None, args=None, kwargs=None,
         traceback=None, einfo=None, sender=None, **kw,
@@ -103,7 +113,7 @@ def connect_signals() -> None:
         else:
             metrics.inc_task(task_name, queue, "failure")
 
-    @task_retry.connect
+    @task_retry.connect(weak=False)
     def _on_task_retry(request=None, reason=None, einfo=None, **kw):
         """Record a retry attempt."""
         metrics = _get_metrics()
@@ -114,7 +124,7 @@ def connect_signals() -> None:
         queue = _task_queue(request)
         metrics.inc_task(task_name, queue, "retry")
 
-    @task_revoked.connect
+    @task_revoked.connect(weak=False)
     def _on_task_revoked(request=None, terminated=None, signum=None, expired=None, **kw):
         """Record revoked (aborted) tasks as failures."""
         metrics = _get_metrics()
