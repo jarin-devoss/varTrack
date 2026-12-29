@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import uuid
 
+from structlog.contextvars import bind_contextvars, unbind_contextvars
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
@@ -32,6 +33,10 @@ class CorrelationIDMiddleware(BaseHTTPMiddleware):
 
         request.state.correlation_id = correlation_id
 
-        response = await call_next(request)
+        bind_contextvars(correlation_id=correlation_id)
+        try:
+            response = await call_next(request)
+        finally:
+            unbind_contextvars("correlation_id")
         response.headers["X-Correlation-ID"] = correlation_id
         return response
