@@ -16,6 +16,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from app import errors
+
 logger = logging.getLogger(__name__)
 
 _ServicerBase: Any  # the generated base class, or object without the stubs
@@ -143,8 +145,8 @@ class CLIServicer(_ServicerBase):
                 platform=request.platform,
             )
         except Exception as exc:
-            logger.exception("CLIService.SyncFile: failed to enqueue")
-            context.abort(grpc.StatusCode.UNAVAILABLE, f"could not queue the sync: {exc}")
+            context.abort(grpc.StatusCode.UNAVAILABLE, "could not queue the sync: " + errors.public(
+                exc, doing="queue the sync (CLIService.SyncFile)", store="the sync queue"))
 
         return cli_pb2.SyncFileResponse(task_id=task_id, message="sync task enqueued", dry_run=request.dry_run)
 
@@ -197,6 +199,6 @@ class CLIServicer(_ServicerBase):
         except ValueError as exc:
             context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(exc))
         except Exception as exc:
-            logger.warning("CLIService.ListTasks: task ledger unavailable: %s", exc)
-            context.abort(grpc.StatusCode.UNAVAILABLE, f"task ledger unavailable: {exc}")
+            context.abort(grpc.StatusCode.UNAVAILABLE, "task ledger unavailable: " + errors.public(
+                exc, doing="read the tasks (CLIService.ListTasks)", store="Redis"))
         return cli_pb2.ListCliTasksResponse(tasks=[_task_message(v, tenant_id) for v in views], next_cursor=following)

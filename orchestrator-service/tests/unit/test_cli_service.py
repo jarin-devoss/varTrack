@@ -388,3 +388,32 @@ def test_validate_config_names_missing_fields():
     with pytest.raises(_Aborted, match="file_path, content"):
         CLIServicer().ValidateConfig(cli_pb2.ValidateConfigRequest(file_path="vartrack.json"), ctx)
     assert ctx.code == cli_servicer.grpc.StatusCode.INVALID_ARGUMENT
+
+
+def test_a_broker_that_cannot_be_reached_is_not_quoted_to_the_cli(monkeypatch):
+    from vartrack.v1.services import cli_pb2
+
+    def broken(**kw):
+        raise OSError("Error 111 connecting to redis-prod.internal:6379. Connection refused")
+
+    monkeypatch.setattr(cli_ops, "enqueue_sync", broken)
+    ctx = FakeContext()
+    with pytest.raises(_Aborted) as refused:
+        CLIServicer().SyncFile(
+            cli_pb2.SyncFileRequest(rule="mongo", env="staging", file_path="a.yaml", content="a: 1"), ctx)
+    assert "could not queue the sync" in str(refused.value)
+    assert "redis-prod" not in str(refused.value) and "6379" not in str(refused.value)
+
+
+def test_a_ledger_that_cannot_be_read_is_not_quoted_to_the_cli(monkeypatch):
+    from vartrack.v1.services import cli_pb2
+
+    def broken(*a, **kw):
+        raise OSError("Error 111 connecting to redis-prod.internal:6379. Connection refused")
+
+    monkeypatch.setattr(cli_ops, "list_tasks_page", broken)
+    ctx = FakeContext()
+    with pytest.raises(_Aborted) as refused:
+        CLIServicer().ListTasks(cli_pb2.ListCliTasksRequest(rules=["gitea/mongo"]), ctx)
+    assert "task ledger unavailable" in str(refused.value)
+    assert "redis-prod" not in str(refused.value) and "6379" not in str(refused.value)
