@@ -3012,6 +3012,11 @@ not in the environment — see <a href="../../operations/high-availability/#gate
 <td>API only. How long the permission engine's answers are kept for the session they were asked for. <code>0</code> keeps none</td>
 </tr>
 <tr>
+<td><code>UI_SESSION_STALE_SECONDS</code></td>
+<td><code>300</code></td>
+<td>API only. How long a signed-in session this process already read is used while Redis does not answer, so an outage does not sign everyone out. Only while Redis is unreachable; <code>0</code> keeps none</td>
+</tr>
+<tr>
 <td><code>WORKER_CONCURRENCY</code></td>
 <td>—</td>
 <td><strong>Deprecated</strong>: the old name of <code>VARTRACK_WORKER_CONCURRENCY</code>, read for one release with a warning</td>
