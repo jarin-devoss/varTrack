@@ -19,6 +19,32 @@ example which branch rule chose a sync's environment (`env_resolve via=branch_ma
 
 ---
 
+## What an error says
+
+The web UI and the CLI never show a driver's own error text, because it can hold a host, a
+port, a user name or a path. A failure of a store, the network or the disk is shown as one
+sentence of a few kinds:
+
+| Says | Means |
+|---|---|
+| `can't connect to <store>` | Nothing answered at the address varTrack is configured with |
+| `<store> did not answer in time` | It answered too slowly, or not at all |
+| `<store> refused varTrack's credentials` | The user, password or token is wrong or expired |
+| `<store> did not allow it` | The credentials are right and the account may not do this |
+| `the TLS connection to <store> failed` | The certificate or the protocol was refused |
+| `<doing> failed (error <id>)` | Anything else |
+
+`<store>` names the kind of store (`MongoDB`, `PostgreSQL`, `Redis`), never its address. A
+database's own message about a statement (a missing table, a violated constraint) is shown,
+with the detail lines that can quote a row left out.
+
+When something was left out, the text ends with `(error <id>)`. Search the orchestrator's log
+for that id: the line holds the full error, with its stack, and `error_kind` and `store` say
+what failed. With `OTEL_ENABLED` the id is the trace id, so the trace shows the same failure.
+There is no setting that turns the full text on in an answer; the log is where it is.
+
+---
+
 ## A push was not synced
 
 Check the webhook delivery's status code first:
