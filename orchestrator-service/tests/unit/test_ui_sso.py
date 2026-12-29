@@ -186,6 +186,7 @@ def cfg(gitea, github, engine, monkeypatch):
                                secure_cookies=False, session_ttl=3600,
                                key=sessions._derive_key("secret"))
     monkeypatch.setattr(sessions, "config", lambda: conf)
+    sessions.forget_held()
     return conf
 
 
@@ -466,6 +467,65 @@ class TestSessions:
         other = sessions.AuthConfig(**{**cfg.__dict__, "key": sessions._derive_key("other")})
         sid2, _ = _session(cfg, "gitea", "tok-alice")
         assert sessions.get_session(other, sid2) is None
+
+    def test_a_session_read_before_is_used_while_redis_does_not_answer(self, cfg, monkeypatch):
+        sid, _ = _session(cfg, "gitea", "tok-alice")
+        assert sessions.get_session(cfg, sid)["identities"]["gitea"]["accessToken"] == "tok-alice"
+
+        def down():
+            raise ConnectionError("redis is down")
+        monkeypatch.setattr(ledger, "_redis", down)
+        assert sessions.get_session(cfg, sid)["identities"]["gitea"]["accessToken"] == "tok-alice"
+        assert access.viewer(sid).user["login"] == "alice"
+
+    def test_a_session_this_process_never_read_is_not_made_up_while_redis_is_down(self, cfg, monkeypatch):
+        sid, _ = _session(cfg, "gitea", "tok-alice")
+        sessions.forget_held()
+
+        def down():
+            raise ConnectionError("redis is down")
+        monkeypatch.setattr(ledger, "_redis", down)
+        with pytest.raises(ConnectionError):
+            sessions.get_session(cfg, sid)
+
+    def test_a_held_session_is_not_used_after_the_stale_window_or_when_it_is_switched_off(self, cfg, monkeypatch):
+        sid, _ = _session(cfg, "gitea", "tok-alice")
+        sessions.get_session(cfg, sid)
+
+        def down():
+            raise ConnectionError("redis is down")
+        monkeypatch.setattr(ledger, "_redis", down)
+        monkeypatch.setenv("UI_SESSION_STALE_SECONDS", "0")
+        with pytest.raises(ConnectionError):
+            sessions.get_session(cfg, sid)
+        monkeypatch.setenv("UI_SESSION_STALE_SECONDS", "300")
+        key = sessions._session_key(sid)
+        at, data = sessions._held[key]
+        sessions._held[key] = (at - 301, data)
+        with pytest.raises(ConnectionError):
+            sessions.get_session(cfg, sid)
+
+    def test_a_signed_out_or_expired_session_is_not_kept(self, cfg):
+        sid, _ = _session(cfg, "gitea", "tok-alice")
+        sessions.get_session(cfg, sid)
+        assert sessions._session_key(sid) in sessions._held
+        sessions.delete_session(sid)
+        assert sessions._session_key(sid) not in sessions._held
+        sid2, _ = _session(cfg, "gitea", "tok-bob", login="bob")
+        sessions.get_session(cfg, sid2)
+        ledger._redis().kv.clear()
+        assert sessions.get_session(cfg, sid2) is None
+        assert sessions._session_key(sid2) not in sessions._held
+
+    def test_an_error_that_is_not_redis_being_unreachable_is_raised(self, cfg, monkeypatch):
+        sid, _ = _session(cfg, "gitea", "tok-alice")
+        sessions.get_session(cfg, sid)
+
+        def broken():
+            raise ValueError("a bug")
+        monkeypatch.setattr(ledger, "_redis", broken)
+        with pytest.raises(ValueError):
+            sessions.get_session(cfg, sid)
 
     def test_a_session_from_before_several_platforms_still_works(self, cfg):
         sid = "old-session"
