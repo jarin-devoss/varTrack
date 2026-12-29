@@ -74,8 +74,11 @@ BREAKER = Breaker()
 
 def is_unreachable(exc: BaseException) -> bool:
     """Whether *exc* is Redis not answering (a refused or lost connection, a timeout) and not a command it refused."""
-    from redis.exceptions import ConnectionError as RedisConnectionError
-    from redis.exceptions import TimeoutError as RedisTimeoutError
+    try:
+        from redis.exceptions import ConnectionError as RedisConnectionError
+        from redis.exceptions import TimeoutError as RedisTimeoutError
+    except ImportError:  # no redis library: only the built-in network errors can be it
+        return isinstance(exc, (ConnectionError, TimeoutError))
     return isinstance(exc, (RedisConnectionError, RedisTimeoutError, ConnectionError, TimeoutError))
 
 

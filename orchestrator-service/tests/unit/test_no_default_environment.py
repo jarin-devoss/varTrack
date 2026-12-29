@@ -82,7 +82,7 @@ RULE = {"platform": "gitea", "datasource": "redis", "branch_map": {"develop": "s
 class TestALeftoversKeysAreNotComparedWithGit:
     def test_the_keys_of_an_environment_nothing_feeds_answer_409_with_the_reason(self, monkeypatch):
         monkeypatch.setattr(ui, "_resolve_rule", lambda *a, **k: ("acme", RULE, access.FULL_ACCESS, []))
-        monkeypatch.setattr(ledger, "get_target", lambda tenant, ds, env: {"env": env, "datasource": "redis"})
+        monkeypatch.setattr(snapshot, "get_target", lambda tenant, ds, env: {"env": env, "datasource": "redis"})
         with pytest.raises(HTTPException) as caught:
             ui.list_keys(None, "gitea", "redis", "main", None, access.Viewer())
         assert caught.value.status_code == 409
@@ -90,7 +90,7 @@ class TestALeftoversKeysAreNotComparedWithGit:
 
     def test_the_keys_of_an_environment_a_branch_feeds_are_compared(self, monkeypatch):
         monkeypatch.setattr(ui, "_resolve_rule", lambda *a, **k: ("acme", RULE, access.FULL_ACCESS, []))
-        monkeypatch.setattr(ledger, "get_target", lambda tenant, ds, env: {"env": env, "datasource": "redis"})
+        monkeypatch.setattr(snapshot, "get_target", lambda tenant, ds, env: {"env": env, "datasource": "redis"})
         monkeypatch.setattr(views, "key_entries", lambda rule, tenant, record: [{"key": "a"}])
         assert ui.list_keys(None, "gitea", "redis", "staging", None, access.Viewer()) == {"keys": [{"key": "a"}]}
 

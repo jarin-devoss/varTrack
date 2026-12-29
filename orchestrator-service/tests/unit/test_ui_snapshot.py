@@ -359,3 +359,13 @@ def test_the_tasks_a_page_shows_while_redis_is_down_are_the_last_it_read(redis):
     redis.down = True
     answer = _page("list_tasks", limit=100)
     assert [t["taskId"] for t in answer["tasks"]] == ["t1"] and "stale" in answer
+
+
+def test_one_target_is_read_from_the_snapshot_while_redis_is_down(redis):
+    _target(env="production", datasource="mongo")
+    _target(env="staging", datasource="mongo")
+    assert snapshot.get_target("acme", "mongo", "staging")["env"] == "staging"
+    redis.down = True
+    assert snapshot.get_target("acme", "mongo", "staging")["env"] == "staging"
+    assert snapshot.get_target("acme", "mongo", "qa") is None
+    assert snapshot.get_target("acme", "redis", "staging") is None

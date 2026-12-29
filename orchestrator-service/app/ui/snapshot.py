@@ -125,6 +125,14 @@ def list_targets(tenant: str) -> list[dict[str, Any]]:
     return list(_current(tenant, "targets", lambda _previous: ledger.list_targets(tenant)))
 
 
+def get_target(tenant: str, datasource: str, env: str) -> dict[str, Any] | None:
+    """One target, from the snapshot of the tenant's targets (ledger.get_target reads Redis for it). Do not change it."""
+    for record in _current(tenant, "targets", lambda _previous: ledger.list_targets(tenant)):
+        if record.get("datasource") == datasource and record.get("env") == env:
+            return record
+    return None
+
+
 # ── Tasks ─────────────────────────────────────────────────────────────────────
 
 def _read_tasks(tenant: str, previous: list[dict[str, Any]] | None) -> list[dict[str, Any]]:

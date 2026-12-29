@@ -37,6 +37,7 @@ never in the browser.
 from __future__ import annotations
 
 import base64
+import copy
 import hashlib
 import json
 import logging
@@ -49,6 +50,7 @@ from pathlib import Path
 from typing import Any
 
 from app.ui import ledger, scm
+from app.utils import redis_client
 
 logger = logging.getLogger(__name__)
 
@@ -436,12 +438,64 @@ def connect_identity(cfg: AuthConfig, session_id: str, session: dict, *, platfor
     update_session(cfg, session_id, session)
 
 
+# The sessions this process read, kept so that a Redis that does not answer does not sign everyone out: a session
+# read within UI_SESSION_STALE_SECONDS (300; 0 keeps none) is used while Redis is unreachable, and only then. A
+# sign-out or an expiry that happens during the outage takes effect when Redis is back.
+_HELD_MAX = 2000
+_held: dict[str, tuple[float, dict]] = {}
+_held_lock = threading.Lock()
+
+
+def _stale_seconds() -> float:
+    try:
+        return max(0.0, float(os.getenv("UI_SESSION_STALE_SECONDS", "300")))
+    except ValueError:
+        return 300.0
+
+
+def _hold(key: str, data: dict) -> None:
+    if _stale_seconds() <= 0:
+        return
+    with _held_lock:
+        if len(_held) >= _HELD_MAX and key not in _held:
+            _held.pop(next(iter(_held)), None)
+        _held[key] = (time.monotonic(), copy.deepcopy(data))
+
+
+def _drop(key: str) -> None:
+    with _held_lock:
+        _held.pop(key, None)
+
+
+def _held_for(key: str) -> dict | None:
+    with _held_lock:
+        held = _held.get(key)
+    if held is None or time.monotonic() - held[0] >= _stale_seconds():
+        return None
+    return copy.deepcopy(held[1])
+
+
+def forget_held() -> None:
+    with _held_lock:
+        _held.clear()
+
+
 def get_session(cfg: AuthConfig, session_id: str | None) -> dict | None:
     if not session_id:
         return None
-    blob = ledger._redis().get(_session_key(session_id))
+    key = _session_key(session_id)
+    try:
+        blob = ledger._redis().get(key)
+    except Exception as exc:
+        if redis_client.is_unreachable(exc):
+            held = _held_for(key)
+            if held is not None:
+                logger.warning("Redis does not answer: a session is read from this process's memory (%s)", exc)
+                return held
+        raise
     data = _open(cfg.key, blob) if blob else None
     if not data:
+        _drop(key)
         return None
     if "identities" not in data and data.get("platform"):  # one-platform session from before
         data = {"identities": {data["platform"]: {k: data[k] for k in ("user", "accessToken", "refreshToken")}},
@@ -452,6 +506,7 @@ def get_session(cfg: AuthConfig, session_id: str | None) -> dict | None:
         return None
     if data.get("primary") not in data["identities"]:
         data["primary"] = next(iter(data["identities"]))
+    _hold(key, data)
     return data
 
 
@@ -461,6 +516,7 @@ def update_session(cfg: AuthConfig, session_id: str, data: dict) -> None:
 
 def delete_session(session_id: str | None) -> None:
     if session_id:
+        _drop(_session_key(session_id))
         ledger._redis().delete(_session_key(session_id))
 
 

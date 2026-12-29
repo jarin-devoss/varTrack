@@ -139,6 +139,11 @@ most five seconds. The permission engine's answers are kept for each signed-in s
 them, and a page asks for all of a rule's environments in one call. While Redis does not answer, a process that already
 holds the ledger keeps answering from it.
 
+**Sessions while Redis is down.** A signed-in session lives in Redis. A process keeps the sessions it read for
+`UI_SESSION_STALE_SECONDS` (300) and uses them only while Redis does not answer, so the web UI's reads go on being answered
+(with `stale`) instead of asking everyone to sign in again. A sign-out or an expiry that happens during the outage takes
+effect when Redis is back; a session this process never read is refused.
+
 **Several API processes.** One API process answers on one core, about 13 ms of it for a page of the web UI. Set
 `api.processes` ([`api`](../configuration/bundle.md#api), or `VARTRACK_API_PROCESSES`) and start the API with
 `python -m app.api` to serve HTTP from more. The first process runs the gRPC server on `GRPC_PORT`, the admin port
@@ -203,6 +208,35 @@ Replicas share Redis, so a task goes to whichever worker is free. Each pool proc
 - Every sync finished in every run.
 
 These are one laptop's numbers and say how the settings compare, not what your hosts will do. To find yours: start at the default, raise `workers.concurrency` while syncs wait in the queue and the machine has CPU and memory to spare, and stop when a single sync's own time starts to rise. `e2e/load/sweep.py` repeats this measurement on the e2e stack.
+
+**What reads, webhooks and outages cost.** The same load campaign was run before and after the work on reads, webhook
+intake, commit to live and outages. varTrack ran from source on one Windows laptop, each process pinned to the same 4
+physical cores, the load from k6 in Docker with a fixed arrival rate and a 10 s timeout. One API, one gateway, one worker
+of 4 threads unless it says otherwise:
+
+| | Before | After |
+|---|---|---|
+| Reads at 30 a second with 2 webhooks a second, p95 | 27.6 ms | 9.2 ms |
+| The same for 15 minutes, p95 / p99.9 | 92 / 981 ms | 16.5 / 1059 ms, no read failed |
+| Highest rate with p95 up to 200 ms, rules list / one rule | 50 / 100 a second | 100 / 100 a second |
+| Reads at 4 times the load (stress), p95 of the answers | 33.5 s | 0.41 s |
+| Share of requests that failed in the stress and the spike | 9% and 78% | 37% and 41% (connections that timed out, and refused webhooks) |
+| Unsigned webhooks refused at 20 / 40 / 80 / 160 a second | 41 / 87 / 97 / 99% | 0 / 65 / 94 / 92% |
+| A commit to every rule live, 1 a second, p50 / p95 | 5.6 / 48 s | 2.2 / 4.9 s |
+| The same with 4 workers | 8.9 / 20 s | 4.1 / 7.0 s |
+| Redis down 60 s: reads failed | 36% | 0% (the reads said `stale`; the webhooks were answered 503) |
+| The Git platform down 60 s: reads failed | 10.1% | 0% |
+| The API down 60 s: requests failed | 42% | 42% |
+| The API crashing and starting again: requests failed | not measured | 3.4% |
+| A worker, the watcher or the scheduler crashing: requests failed | 0% | 0% |
+
+What the table does not show. One API process still answers on one core: it keeps p95 under 200 ms to 100 requests a
+second, and above that requests wait for the core, or are refused. Webhooks that carry no signature all count against
+their sender in the rate limiter, which is the reason for the refusals above; a signed delivery does not, but this run did
+not measure signed deliveries. With two API processes behind a client that spreads the calls, a crash of the one the
+gateway dials is not hidden: the gateway needs a name that resolves to every API (the headless Service above) to spread
+its calls, which one laptop with one address could not show. These are one laptop's numbers: they say how the settings
+compare, not what your hosts will do.
 
 ## Sizing notes
 
