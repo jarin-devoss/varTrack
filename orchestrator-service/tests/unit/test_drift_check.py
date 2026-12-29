@@ -119,3 +119,23 @@ def test_the_unmanaged_look_is_given_the_keys_git_holds():
           patch.object(views, "_unmanaged", side_effect=unmanaged)):
         views._compare_now({"datasource": "redis"}, "default", RECORD, ("default", "redis", "production"))
     assert seen == [["A", "B", "TOKEN"]]
+
+
+def test_a_store_that_cannot_be_read_is_not_quoted_to_the_page():
+    from app.pipeline.sinks import base
+
+    class Down(base.BaseSink):
+        def _write(self, *a, **kw):
+            pass
+
+        def close(self):
+            pass
+
+        def read_values(self, keys, identity, env):
+            raise OSError("connection to server at db-prod.internal (10.0.4.7), port 5432 failed")
+
+    rule = {"datasource": "d", "sink": {"type": "postgres"}}
+    with patch("app.pipeline.sinks.create_sink", return_value=Down.__new__(Down)):
+        values, why = views._read_current(rule, "default", "live", ["A"])
+    assert values is None
+    assert "db-prod" not in why and "10.0.4.7" not in why and "5432" not in why

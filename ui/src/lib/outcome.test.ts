@@ -104,9 +104,9 @@ describe('dryRunVerdict', () => {
   });
 
   it('says when the sink could not be compared, and not that nothing would change', () => {
-    const out = dryRunVerdict(task({ files: [ran({ error: "can't connect to redis: refused" })] }));
+    const out = dryRunVerdict(task({ files: [ran({ error: "can't connect to Redis (error 3fa91c0d)" })] }));
     expect(out.tone).toBe('warning');
-    expect(out.text).toContain("the sink could not be compared (can't connect to redis: refused)");
+    expect(out.text).toContain("the sink could not be compared (can't connect to Redis (error 3fa91c0d))");
     expect(out.totals).toBeUndefined();
   });
 

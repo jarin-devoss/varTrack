@@ -19,6 +19,7 @@ from collections.abc import Collection
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from app import errors
 from app.pipeline import repo_scope
 from app.pipeline.sinks.base import strategy_of
 from app.pipeline.rule_layers import rule_name as _rule_identity
@@ -199,14 +200,14 @@ def _read_current(rule: dict, tenant: str, env: str, keys: list[str]) -> tuple[d
     try:
         sink = create_sink(datasource=datasource, rule_config=rule, tenant_id=tenant)
     except Exception as exc:
-        return None, f"can't connect to {sink_type(rule)}: {exc}"
+        return None, errors.public(exc, doing=f"connect to {sink_type(rule)}", store=sink_type(rule))
     try:
         if type(sink).read_values is BaseSink.read_values:
             return None, f"reading current values from {sink_type(rule)} isn't supported yet"
         sink.strict_reads = True  # a failed read is "can't tell", not "every key is missing"
         return sink.read_values(keys, _rule_identity(rule), env), None
     except Exception as exc:
-        return None, f"read failed: {exc}"
+        return None, errors.public(exc, doing=f"read {env} from {sink_type(rule)}", store=sink_type(rule))
     finally:
         try:
             sink.close()

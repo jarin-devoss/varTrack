@@ -5,6 +5,7 @@ kept in memory (MongoDB) or a stand-in engine (SQL); tests/integration/test_sql_
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 
 import pytest
@@ -102,7 +103,8 @@ def test_a_database_that_cannot_be_read_says_so_without_its_credentials(monkeypa
     _route(monkeypatch, sink)
     found = _call()
     assert found["supported"] is True and found["rows"] == []
-    assert found["error"] == "can't read the history of live: cannot connect to database shop on db.internal"
+    assert "db.internal" not in found["error"] and "shop" not in found["error"]
+    assert re.fullmatch(r".* \(error [0-9a-f]{8}\)", found["error"])
     assert sink.closed
 
 
@@ -215,10 +217,11 @@ def test_an_environment_not_visible_is_not_found_and_an_unreadable_database_is_a
     with pytest.raises(HTTPException) as refused:
         _definition(env="secret")
     assert refused.value.status_code == 404
-    _route(monkeypatch, _Definitions(fail=OSError("down")))
+    _route(monkeypatch, _Definitions(fail=OSError("down at db.internal:5432")))
     with pytest.raises(HTTPException) as down:
         _definition()
-    assert down.value.status_code == 502 and "down" in down.value.detail
+    assert down.value.status_code == 502 and "db.internal" not in down.value.detail
+    assert re.search(r"\(error [0-9a-f]{8}\)$", down.value.detail)
 
 
 def test_a_key_row_of_a_definition_changed_by_hand_says_so(monkeypatch):
