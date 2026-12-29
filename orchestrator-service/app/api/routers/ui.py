@@ -402,7 +402,7 @@ def list_keys(request: Request, platform: str, datasource: str, env: str, tenant
     from app.pipeline import repo_scope
 
     tenant, rule, _, _ = _resolve_rule(request, viewer, platform, datasource, tenant)
-    record = ledger.get_target(tenant, datasource, env)
+    record = snapshot.get_target(tenant, datasource, env)
     if record is None or not viewer.can_see_target(rule, record):
         raise HTTPException(status_code=404, detail=f"{env} has not been synced yet")
     if not repo_scope.branch_for(rule, env):
