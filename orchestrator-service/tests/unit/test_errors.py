@@ -239,3 +239,8 @@ def test_a_refused_push_says_why_and_keeps_what_the_server_printed_in_the_log(ca
 
 def test_a_permission_error_of_the_disk_is_a_denial():
     assert errors.kind_of(PermissionError(13, f"Permission denied: '/etc/{HOST}'")) == "denied"
+
+
+def test_a_sinks_refusal_of_a_file_is_told_as_it_is():
+    own = "app.yaml has secrets in it (password): the git sink does not store them"
+    assert errors.public(ValueError(own), doing="write app.yaml", store="git") == own

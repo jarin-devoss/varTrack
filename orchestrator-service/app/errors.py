@@ -179,9 +179,13 @@ def shown(exc: BaseException) -> bool:
 
     # SqlSyncError, SqlBusy and SchemaSyncError are raised by the sinks with text they built: their own, or a statement's
     # answer already cleaned by errors.public / errors.primary.
-    return isinstance(exc, (dependencies.DependencyError, tenants.InvalidTenant, repo_scope.RepositoryNotAllowed,
-                            tokens.GrantError, sql_schema.SchemaFileError, mongo_schema.SchemaFileError,
-                            sql_schema.SqlSyncError, sql_schema.SqlBusy, mongo_schema.SchemaSyncError))
+    if isinstance(exc, (dependencies.DependencyError, tenants.InvalidTenant, repo_scope.RepositoryNotAllowed,
+                        tokens.GrantError, sql_schema.SchemaFileError, mongo_schema.SchemaFileError,
+                        sql_schema.SqlSyncError, sql_schema.SqlBusy, mongo_schema.SchemaSyncError)):
+        return True
+    # A ValueError is how the sinks and the rules say "this file or this setting cannot be used": their own sentence.
+    # No driver wraps its error in one.
+    return isinstance(exc, ValueError) and (type(exc) is ValueError or type(exc).__module__.startswith("app."))
 
 
 def statement_text(text: str) -> tuple[str, bool]:
