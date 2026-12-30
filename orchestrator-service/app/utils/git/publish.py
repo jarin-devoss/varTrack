@@ -35,7 +35,12 @@ _FILE_MODES = ("100644", "100755")
 
 
 class PublishError(RuntimeError):
-    """The commit did not reach the repository. The message never holds a credential."""
+    """The commit did not reach the repository. ``str()`` holds what git printed, never a credential, for the log;
+    ``told`` is what a person is shown."""
+
+    def __init__(self, message: str, told: str = "") -> None:
+        super().__init__(message)
+        self.told = told or message
 
 
 @dataclass(frozen=True)
@@ -81,14 +86,15 @@ def _git(target: Target, args: list[str], *, env: dict[str, str], cwd: str | Non
         raise PublishError(f"git {verb} could not run: {type(exc).__name__}") from None
     if check and proc.returncode != 0:
         said = _masked(proc.stderr.decode(errors="replace").strip(), target)
-        raise PublishError(f"git {verb} failed: {said}")
+        raise PublishError(f"git {verb} failed: {said}", told=f"git {verb} failed")
     return proc
 
 
 def _has_branch(target: Target, branch: str, env: dict[str, str]) -> bool:
     proc = _git(target, ["ls-remote", "--exit-code", "--", target.url, f"refs/heads/{branch}"], env=env, check=False)
     if proc.returncode not in (0, 2):              # 2: the repository answered, and has no such ref
-        raise PublishError(f"git ls-remote failed: {_masked(proc.stderr.decode(errors='replace').strip(), target)}")
+        raise PublishError(f"git ls-remote failed: {_masked(proc.stderr.decode(errors='replace').strip(), target)}",
+                           told="git ls-remote failed")
     return proc.returncode == 0
 
 
@@ -177,7 +183,7 @@ def publish(target: Target, *, branch: str, push_branch: str, changes: Mapping[s
                 return commit
             said = _masked((push.stdout + push.stderr).decode(errors="replace").strip(), target)
             if not any(mark in said for mark in _MOVED):
-                raise PublishError(f"{_why(said)} ({push_branch}): {said[-600:]}")
+                raise PublishError(f"{_why(said)} ({push_branch}): {said[-600:]}", told=f"{_why(said)} ({push_branch})")
             logger.info("publish: %s moved while it was written (attempt %d of %d)", push_branch, attempt + 1, ATTEMPTS)
         finally:
             _remove(tmp)

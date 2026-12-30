@@ -161,6 +161,11 @@ class FakeClient:
         pass
 
 
+# What pymongo raises when the server refuses a command (code 85: an index that conflicts): the answer is about the
+# user's own file, so a person is shown it.
+_STATEMENT_ERROR = type("OperationFailure", (Exception,), {"__module__": "pymongo.errors", "code": 85})
+
+
 def _sink(client=None, *, prune=None, template="shop_{env}"):
     rule = {"platform": "gh", "datasource": "mongo", "destination_template": template,
             "update_strategy": "STRATEGY_SCHEMA"}
@@ -331,7 +336,7 @@ def test_a_rebuild_that_fails_leaves_the_index_it_had():
 
     def create_index(keys, name, **options):
         if keys == [("other", 1)]:
-            raise ValueError("cannot build")
+            raise _STATEMENT_ERROR("cannot build")
         original(keys, name, **options)
 
     db["users"].create_index = create_index
@@ -437,7 +442,7 @@ def test_a_failing_migration_takes_back_the_structure_and_says_where_it_stopped(
 
     def update_many(selection, update, session=None):
         if update == {"$set": {"a": 1}}:
-            raise ValueError("boom")
+            raise _STATEMENT_ERROR("boom")
         return original(selection, update, session)
 
     db["users"].update_many = update_many

@@ -39,6 +39,9 @@ logger = logging.getLogger(__name__)
 # A line the database adds to its message, and the lines indented under it. They can hold a row's values.
 _EXTRA = re.compile(r"^[ \t]*(DETAIL|HINT|CONTEXT|STATEMENT|LOCATION|QUERY):.*(?:\n[ \t]+.*)*\n?", re.M)
 
+# MongoDB's duplicate key error quotes the value: E11000 duplicate key error collection: db.c index: i dup key: { email: "a@b" }
+_DUP_KEY = re.compile(r"\s*dup key:.*$", re.S)
+
 _SENTENCES = {
     "unreachable": "can't connect to {store}",
     "timeout": "{store} did not answer in time",
@@ -96,6 +99,11 @@ _STATEMENT_CLASSES = {("psycopg", "ProgrammingError"), ("psycopg", "IntegrityErr
                       ("pymysql", "DataError"), ("pymysql", "NotSupportedError")}
 
 
+class StoreAnswer(RuntimeError):
+    """The store's own answer to a command varTrack ran for the user's file (Redis refusing a write because the key holds
+    another type): a person is shown it as it is."""
+
+
 def _classes(exc: BaseException) -> set[tuple[str, str]]:
     return {(c.__module__.split(".")[0], c.__name__) for c in type(exc).__mro__}
 
@@ -138,6 +146,9 @@ def kind_of(exc: BaseException) -> str:
             return "credentials"
         if errno in _MYSQL_DENIED:
             return "denied"
+        # 1000-1999 are the server's answers to a statement (a duplicate column); 2000 and up are the client's, about the
+        # connection.
+        return "statement" if 1000 <= errno < 2000 else "unreachable"
     for key in classes:
         if key in _BY_CLASS:
             return _BY_CLASS[key]
@@ -157,6 +168,8 @@ def kind_of(exc: BaseException) -> str:
         return "unreachable"
     if isinstance(exc, (socket.gaierror, ConnectionError)):
         return "unreachable"
+    if isinstance(exc, PermissionError):
+        return "denied"
     if isinstance(exc, TimeoutError):
         return "timeout"
     return ""
@@ -169,14 +182,27 @@ def shown(exc: BaseException) -> bool:
     from app.pipeline import repo_scope
     from app.pipeline.sinks import mongo_schema, sql_schema
 
-    return isinstance(exc, (dependencies.DependencyError, tenants.InvalidTenant, repo_scope.RepositoryNotAllowed,
-                            tokens.GrantError, sql_schema.SchemaFileError, mongo_schema.SchemaFileError))
+    # SqlSyncError, SqlBusy and SchemaSyncError are raised by the sinks with text they built: their own, or a statement's
+    # answer already cleaned by errors.public / errors.primary.
+    if isinstance(exc, (StoreAnswer, dependencies.DependencyError, tenants.InvalidTenant, repo_scope.RepositoryNotAllowed,
+                        tokens.GrantError, sql_schema.SchemaFileError, mongo_schema.SchemaFileError,
+                        sql_schema.SqlSyncError, sql_schema.SqlBusy, mongo_schema.SchemaSyncError)):
+        return True
+    # A ValueError is how the sinks and the rules say "this file or this setting cannot be used": their own sentence.
+    # No driver wraps its error in one.
+    return isinstance(exc, ValueError) and (type(exc) is ValueError or type(exc).__module__.startswith("app."))
 
 
 def statement_text(text: str) -> tuple[str, bool]:
     """A database's message without its DETAIL, HINT and CONTEXT lines, and whether any was there."""
-    cleaned = _EXTRA.sub("", text).strip()
+    cleaned = _DUP_KEY.sub(" dup key: {...}", _EXTRA.sub("", text)).strip()
     return cleaned, cleaned != text.strip()
+
+
+def primary(exc: BaseException) -> str:
+    """The first line of a database's message about a statement, without what quotes a row, and without its secrets."""
+    text, _ = statement_text(_message(exc))
+    return dependencies.scrub(text.splitlines()[0] if text else "the statement failed")
 
 
 def _trace_id() -> str:
@@ -220,7 +246,13 @@ def public(exc: BaseException, *, doing: str, store: str = "") -> str:
     kind = kind_of(exc)
     error_id = _trace_id() or secrets.token_hex(4)
     hidden = True
-    if kind == "statement":
+    own = getattr(exc, "told", None)
+    if isinstance(own, str) and own:
+        # An error that says, for a person, what it means (a refused push: "the branch is protected"); what the
+        # other side printed stays in the log.
+        told = dependencies.scrub(own)
+        hidden = own != str(exc)
+    elif kind == "statement":
         text, hidden = statement_text(_message(exc))
         state = _sqlstate(exc)
         told = dependencies.scrub(text.splitlines()[0] if text else "the statement failed")
@@ -237,5 +269,8 @@ def public(exc: BaseException, *, doing: str, store: str = "") -> str:
 
 
 def _message(exc: BaseException) -> str:
-    """The text of the database's error, without the class name some drivers add in front."""
+    """The text of the database's error. pymysql's is a pair, (errno, message)."""
+    args: tuple[Any, ...] = getattr(exc, "args", ())
+    if len(args) == 2 and isinstance(args[0], int) and isinstance(args[1], str):
+        return args[1]
     return str(exc)

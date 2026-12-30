@@ -24,6 +24,7 @@ import logging
 
 import grpc
 
+from app import dependencies
 from app.api import tokens
 
 logger = logging.getLogger(__name__)
@@ -58,7 +59,8 @@ class DependencyInterceptor(grpc.ServerInterceptor):
                 return inner(request, context)
             except DependencyError as exc:
                 logger.error("gRPC %s: %s unavailable: %s", handler_call_details.method, exc.dependency, exc.reason)
-                context.abort(grpc.StatusCode.UNAVAILABLE, f"{exc.dependency} unavailable: {exc.reason}")
+                context.abort(grpc.StatusCode.UNAVAILABLE,
+                              dependencies.scrub(f"{exc.dependency} unavailable: {exc.reason}"))
 
         return grpc.unary_unary_rpc_method_handler(
             _guarded,

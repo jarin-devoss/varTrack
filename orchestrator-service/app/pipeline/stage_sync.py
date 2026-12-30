@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Iterator
 
+from app import errors
 from app.pipeline import push_attempts, write_order
 from app.pipeline.rule_layers import rule_name
 from app.pipeline.models import PayloadContext, ETLResult, SyncResult
@@ -112,11 +113,13 @@ def _take(place: str, label: str) -> Any:
     except Exception as exc:  # Redis unreachable: the broker is too
         from app import dependencies
 
-        dependencies.down("redis", f"the sync lock for {label} cannot be taken: {exc}")
+        why = f"the sync lock for {label} cannot be taken: " + errors.public(
+            exc, doing=f"take the sync lock for {label}", store="Redis")
+        dependencies.down("redis", why)
         if dependencies.production():
             # Two tenants (or two replicas of one) writing a place must not be allowed to
             # race because the thing that keeps them apart is down.
-            raise dependencies.LockUnavailable(f"the sync lock for {label} cannot be taken: {exc}") from None
+            raise dependencies.LockUnavailable(why) from None
         logger.warning("sync lock for %s not taken (no lock outside production): %s", label, exc)
         return None
     _lock_waited.set(_lock_waited.get() + (time.monotonic() - asked))
@@ -394,7 +397,8 @@ def _prune_environment(
         pruned = sink.delete_keys(to_delete, datasource=datasource, env=env) if to_delete else 0
     except Exception as exc:
         logger.exception("prune: %s/%s failed", datasource, env)
-        return PruneOutcome(pending=to_delete, skipped=skipped, error=str(exc), shared_with=shared)
+        return PruneOutcome(pending=to_delete, skipped=skipped, shared_with=shared,
+                            error=errors.public(exc, doing=f"prune {env}", store=_sink_kind(sink)))
     return PruneOutcome(pruned=pruned, deleted=to_delete, pending=[], skipped=skipped, shared_with=shared)
 
 
@@ -435,7 +439,8 @@ def _prune_files(
             deleted.add(name)
         except Exception as exc:
             logger.warning("prune: the document of %s in %s/%s was not deleted: %s", file, datasource, env, exc)
-            kept[name] = f"could not be deleted: {exc}"
+            kept[name] = "could not be deleted: " + errors.public(
+                exc, doing=f"delete {file}", store=_sink_kind(sink))
     return deleted, kept
 
 
@@ -646,7 +651,8 @@ def _commit(sink: Any, written: list, results: list[SyncResult]) -> Iterator[lis
             _count(lambda m: (m.inc_sink_error(kind, "commit"), m.inc_etl_file("error")))
             failed = f"the commit of {env} failed"
             for *_, res in mine:
-                res.status, res.written, res.error = "error", 0, str(exc)
+                res.status, res.written, res.error = "error", 0, errors.public(
+                    exc, doing=f"commit {env}", store=kind)
                 res.transient = push_attempts.is_passing(exc)
                 res.let_go, res.pruned = [], 0
             continue
@@ -841,19 +847,19 @@ def run_stage_sync(
                     logger.exception("sync error file=%s — rolling back %d previously written file(s)",
                                      etl_file.file_path, len(written_files))
                     sync_result.status = "error"
-                    sync_result.error  = str(exc)
+                    kind = _sink_kind(sink)
+                    sync_result.error  = errors.public(exc, doing=f"write {etl_file.file_path}", store=kind)
                     sync_result.transient = push_attempts.is_passing(exc)
                     results.append(sync_result)
 
-                    kind = _sink_kind(sink)
                     _count(lambda m: (m.inc_sink_error(kind, "write"), m.inc_etl_file("error")))
 
                     # ── Rollback: put back what this sink can, say what it cannot ──
                     if _commits_once(sink):
-                        _not_committed(written_files, f"{etl_file.file_path} failed — {exc}")
+                        _not_committed(written_files, f"{etl_file.file_path} failed — {sync_result.error}")
                         written_by_env.clear()
                     else:
-                        _roll_back(sink, written_files, failed_file=etl_file.file_path, reason=str(exc))
+                        _roll_back(sink, written_files, failed_file=etl_file.file_path, reason=sync_result.error)
 
                     # Mark all remaining un-attempted files as aborted
                     for remaining in files_iter[idx + 1:]:

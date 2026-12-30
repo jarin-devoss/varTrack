@@ -110,7 +110,8 @@ def test_redis_that_cannot_be_read_gets_every_key_and_says_so():
     store.hmget = MagicMock(side_effect=ConnectionError("redis went away"))
     out = redis_sink(store)._write(flat_data=FIFTY, sync_mode=SMART, labels=LABELS, **WRITE)
     assert out["written"] == 50 and out["unchanged"] == 0
-    assert out["sync_mode"] == "GIT_UPSERT_ALL" and "redis went away" in out["note"] and "wrote every key" in out["note"]
+    assert out["sync_mode"] == "GIT_UPSERT_ALL" and "redis went away" not in out["note"]
+    assert "can't connect to Redis (error " in out["note"] and "wrote every key" in out["note"]
 
 
 # ── ZooKeeper ─────────────────────────────────────────────────────────────────
@@ -173,7 +174,8 @@ def test_zookeeper_that_cannot_be_read_gets_every_znode_and_says_so(zk_sink):
     zk = _zk_with({"a": "1"})
     zk.get = MagicMock(side_effect=OSError("session expired"))
     out = zk_sink(zk)._write(flat_data={"a": "1", "b": "2"}, sync_mode=SMART, labels=LABELS, **WRITE)
-    assert out["written"] == 2 and out["sync_mode"] == "GIT_UPSERT_ALL" and "session expired" in out["note"]
+    assert out["written"] == 2 and out["sync_mode"] == "GIT_UPSERT_ALL" and "session expired" not in out["note"]
+    assert "could not read the store" in out["note"] and "(error " in out["note"]
 
 
 # ── S3 ────────────────────────────────────────────────────────────────────────
@@ -224,7 +226,8 @@ def test_s3_that_cannot_be_read_puts_the_object_and_says_so():
     sink = _s3({"a": "1"})
     sink._s3.get_object.side_effect = OSError("endpoint unreachable")
     out = sink._write(flat_data={"a": "1"}, sync_mode=SMART, labels=LABELS, **WRITE)
-    assert out["written"] == 1 and out["sync_mode"] == "GIT_UPSERT_ALL" and "endpoint unreachable" in out["note"]
+    assert out["written"] == 1 and out["sync_mode"] == "GIT_UPSERT_ALL" and "endpoint unreachable" not in out["note"]
+    assert "could not read the store" in out["note"] and "(error " in out["note"]
 
 
 def test_s3_one_object_per_key_puts_only_the_keys_that_differ():
@@ -292,7 +295,8 @@ def test_linux_file_that_cannot_be_read_is_written_and_says_so(tmp_path):
     target.write_text("# vartrack\n\x00\x01 not a file we can read\n")
     sink._fs = MagicMock(read=MagicMock(side_effect=PermissionError("denied")))
     out = _write_env(sink, {"a": "1"}, SMART)
-    assert out["sync_mode"] == "GIT_UPSERT_ALL" and "denied" in out["note"]
+    assert out["sync_mode"] == "GIT_UPSERT_ALL" and "denied" not in out["note"].replace("did not allow", "")
+    assert "S3" not in out["note"] and "Linux" in out["note"] and "did not allow it (error " in out["note"]
 
 
 def test_linux_compares_first_so_auto_leaves_an_unchanged_file_and_its_commands_alone(tmp_path):
@@ -450,7 +454,8 @@ def test_helm_that_cannot_read_the_release_upgrades_and_says_so(tmp_path):
     sink._release_values = MagicMock(side_effect=RuntimeError("helm get values: forbidden"))
     out = sink._write(flat_data={"a": "1"}, sync_mode=SMART, labels=HELM_LABELS, **WRITE)
     assert sink._strategy.apply.call_count == 1
-    assert out["sync_mode"] == "GIT_UPSERT_ALL" and "forbidden" in out["note"]
+    assert out["sync_mode"] == "GIT_UPSERT_ALL" and "forbidden" not in out["note"]
+    assert "could not read the release" in out["note"] and "(error " in out["note"]
 
 
 # ── what the sync says about it ───────────────────────────────────────────────

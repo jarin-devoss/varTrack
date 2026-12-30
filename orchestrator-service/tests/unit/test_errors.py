@@ -188,3 +188,64 @@ def test_statement_text_drops_the_lines_that_can_hold_a_rows_values():
     text, hid = errors.statement_text("ERROR: bad\nDETAIL:  Key (a)=(1) exists.\n  more\nHINT:  try\nCONTEXT: x")
     assert text == "ERROR: bad" and hid
     assert errors.statement_text("plain") == ("plain", False)
+
+
+# ── what a sync records (the sinks and the git writer) ─────────────────────────────────────────────────────────────────
+
+def test_a_connection_the_sql_sink_could_not_make_does_not_name_its_host():
+    from app.pipeline.sinks.sql_schema import SqlUnreachable
+
+    exc = SqlUnreachable(f"cannot connect to database shop on {HOST}: OperationalError: connection refused {IP}")
+    told = errors.public(exc, doing="sync db/x.yaml", store="postgres")
+    assert told.startswith("can't connect to postgres (error ")
+    assert HOST not in told and IP not in told
+
+
+def test_a_sql_sync_error_keeps_the_text_the_sink_built():
+    from app.pipeline.sinks.sql_schema import SqlBusy, SqlSyncError
+
+    own = "applied 1 of 2, failed at 0002_add_phone: column already exists (42701)"
+    assert errors.public(SqlSyncError(own), doing="sync") == own
+    assert errors.public(SqlBusy("lock not available"), doing="sync") == "lock not available"
+
+
+def test_a_mysql_error_is_a_statement_below_2000_and_a_connection_from_2000():
+    operational = _driver("pymysql.err", "OperationalError")
+    assert errors.kind_of(operational(1060, "Duplicate column name 'x'")) == "statement"
+    assert errors.kind_of(operational(2003, f"Can't connect to MySQL server on '{HOST}'")) == "unreachable"
+    assert errors.kind_of(operational(2055, "Lost connection")) == "unreachable"
+    assert errors.kind_of(operational(1045, "Access denied for user 'vartrack'")) == "credentials"
+    told = errors.public(operational(1060, "Duplicate column name 'x'"), doing="sync", store="mysql")
+    assert told == "Duplicate column name 'x'"
+
+
+def test_a_duplicate_key_does_not_quote_the_value():
+    failure = _driver("pymongo.errors", "OperationFailure", Exception, code=11000)(
+        'E11000 duplicate key error collection: shop.users index: email_1 dup key: { email: "alice@example.com" }')
+    told = errors.public(failure, doing="sync", store="mongo")
+    assert "alice" not in told and told.startswith("E11000 duplicate key error")
+
+
+def test_a_refused_push_says_why_and_keeps_what_the_server_printed_in_the_log(caplog):
+    from app.utils.git.publish import PublishError
+
+    exc = PublishError("the branch is protected (main): remote: error at git.internal:3000 token ***",
+                       told="the branch is protected (main)")
+    with caplog.at_level(logging.WARNING, logger="app.errors"):
+        told = errors.public(exc, doing="commit production", store="git")
+    assert told.startswith("the branch is protected (main) (error ") and "git.internal" not in told
+    assert "git.internal" in caplog.text
+
+
+def test_a_permission_error_of_the_disk_is_a_denial():
+    assert errors.kind_of(PermissionError(13, f"Permission denied: '/etc/{HOST}'")) == "denied"
+
+
+def test_a_sinks_refusal_of_a_file_is_told_as_it_is():
+    own = "app.yaml has secrets in it (password): the git sink does not store them"
+    assert errors.public(ValueError(own), doing="write app.yaml", store="git") == own
+
+
+def test_a_write_the_store_refused_is_told_with_the_stores_own_words():
+    own = "Redis refused 1 of 2 commands of the write: WRONGTYPE Operation against a key holding the wrong kind of value"
+    assert errors.public(errors.StoreAnswer(own), doing="write app.yaml", store="redis") == own

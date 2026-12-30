@@ -193,8 +193,12 @@ def try_acquire(limit: Limit, holder: str, *, client: Any = None, lease: float |
         script = client.register_script(_ACQUIRE)
         granted, held = script(keys=[limit.key], args=[holder, limit.max_at_once, lease])
     except Exception as exc:
-        dependencies.down("redis", f"sync limit {limit.name} cannot be checked: {exc}")
-        raise dependencies.LockUnavailable(f"sync limit {limit.name} cannot be checked: {exc}") from None
+        from app import errors
+
+        why = f"sync limit {limit.name} cannot be checked: " + errors.public(
+            exc, doing=f"check the sync limit {limit.name}", store="Redis")
+        dependencies.down("redis", why)
+        raise dependencies.LockUnavailable(why) from None
     held = int(held)
     if not granted:
         return None, held

@@ -28,6 +28,7 @@ import logging
 from collections.abc import Collection
 from typing import Any, TYPE_CHECKING
 
+from app.errors import StoreAnswer
 from app.pipeline.sinks.base import BaseSink
 from app.pipeline.sinks.labels import VarTrackLabels
 from app.pipeline.sinks.key_formatter import (
@@ -202,7 +203,7 @@ class RedisSink(BaseSink):
         replies = pipe.execute(raise_on_error=False)
         failed = [r for r in replies if isinstance(r, Exception)]
         if failed:
-            raise RuntimeError(
+            raise StoreAnswer(
                 f"Redis refused {len(failed)} of {len(replies)} commands of the write: "
                 f"{'; '.join(str(f) for f in failed[:3])}"
             )

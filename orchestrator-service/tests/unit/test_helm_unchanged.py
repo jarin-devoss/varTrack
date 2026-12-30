@@ -7,6 +7,7 @@ configured chart, applied the same way, and holding Git's values; anything that 
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -227,7 +228,10 @@ def test_a_release_that_cannot_be_read_is_applied_and_says_so(helm, redis, verb)
     helm.fail[verb] = "forbidden"
     out = sync(sink())
     assert out["written"] == 2 and helm.upgrades() == 2
-    assert out["sync_mode"] == "GIT_UPSERT_ALL" and out["note"] == "could not read the release: forbidden; upgraded"
+    assert out["sync_mode"] == "GIT_UPSERT_ALL"
+    # What helm printed stays in the log; the note says what failed, and the id that finds it.
+    assert re.fullmatch(r"could not read the release: read release \S+ failed \(error [0-9a-f]{8}\); upgraded", out["note"])
+    assert "forbidden" not in out["note"]
 
 
 def test_upsert_all_upgrades_every_time(helm, redis):

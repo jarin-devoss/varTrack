@@ -390,10 +390,10 @@ def test_a_failed_statement_rolls_the_transaction_back_and_is_raised_as_a_class_
     _write(sink, {"a": "1"})
 
     def broken(sql, args):
-        raise RuntimeError("Data too long")
+        raise type("DataError", (Exception,), {"__module__": "pymysql.err"})(1406, "Data too long for column 'a'")
 
     driver.answer("INSERT INTO", broken)
-    with pytest.raises(SqlSyncError, match="Data too long"):
+    with pytest.raises(SqlSyncError, match="Data too long for column 'a'"):
         sink.commit(ENV)
     assert driver.transactions == ["begin", "rollback"]
     assert driver.with_("RELEASE_LOCK")                # the lock is freed

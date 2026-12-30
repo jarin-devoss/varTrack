@@ -172,8 +172,9 @@ class HelmSink(BaseSink):
                     return Plan({}, len(flat_data), f"release {release} left at revision {newest['revision']}")
                 why = "its values differ from Git's"
         except Exception as exc:
-            logger.warning("HelmSink: could not read release %s (%s); upgrading", release, exc)
-            return Plan(flat_data, 0, f"could not read the release: {exc}; upgraded", SyncMode.GIT_UPSERT_ALL.name)
+            from app import errors
+            told = errors.public(exc, doing=f"read release {release}", store="Helm")
+            return Plan(flat_data, 0, f"could not read the release: {told}; upgraded", SyncMode.GIT_UPSERT_ALL.name)
         logger.info("HelmSink: upgrading %s: %s", release, why)
         return Plan(flat_data)
 

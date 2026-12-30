@@ -8,6 +8,7 @@ nothing.
 """
 from __future__ import annotations
 
+import re
 from unittest.mock import MagicMock, patch
 
 from app.pipeline.models import ETLFile, ETLResult
@@ -57,7 +58,8 @@ class TestTheReportSaysWhatASyncWouldChange:
                 patch("app.ui.views.would_change", side_effect=RuntimeError("boom")):
             report = etl._build_dry_run_report("t1", _ctx(), _etl(_file()), 0.0, "redis", "demo")
         assert report["state"] == "SUCCEEDED"
-        assert report["files"][0]["would_change"] == {"error": "read failed: boom"}
+        assert re.fullmatch(r"compare app.yaml in production with the sink failed \(error [0-9a-f]{8}\)",
+                        report["files"][0]["would_change"]["error"])
 
     def test_the_schema_warning_is_in_the_report(self):
         f = _file(validation="warn")

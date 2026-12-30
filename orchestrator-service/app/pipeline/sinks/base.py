@@ -338,9 +338,10 @@ class BaseSink(IFactory, ABC):
         try:
             live = read()
         except Exception as exc:
+            from app import errors
             what = type(self).__name__
-            logger.warning("%s: could not read what the store holds (%s); writing every key", what, exc)
-            return Plan(flat_data, 0, f"could not read the store: {exc}; wrote every key", SyncMode.GIT_UPSERT_ALL.name)
+            told = errors.public(exc, doing="read what the store holds", store=what.removesuffix("Sink") or what)
+            return Plan(flat_data, 0, f"could not read the store: {told}; wrote every key", SyncMode.GIT_UPSERT_ALL.name)
         write, unchanged = compare(live)
         return Plan(write, unchanged)
 

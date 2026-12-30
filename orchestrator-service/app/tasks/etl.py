@@ -21,10 +21,12 @@ from typing import Any, Callable
 
 from celery.exceptions import Retry
 
+from app import errors
 from app.worker.celery import celery
 from app.tasks.result import ok, fail
 from app.pipeline import rule_layers
 from app.pipeline.schema_utils import rules_from_bundle_all
+from app import dependencies
 from app.dependencies import DependencyError
 from app.pipeline.env_resolver import heal_branches
 from app.pipeline.repo_scope import RepositoryNotAllowed
@@ -145,7 +147,7 @@ def _would_change(rule: dict, tenant_id: str, f: Any) -> dict[str, Any]:
         return views.would_change(rule, tenant_id, f.env, f.flat_data, f.secret_fields)
     except Exception as exc:
         logger.warning("dry run: could not compare %s in %s with the sink", f.file_path, f.env, exc_info=True)
-        return {"error": f"read failed: {exc}"}
+        return {"error": errors.public(exc, doing=f"compare {f.file_path} in {f.env} with the sink")}
 
 
 def _failed_message(etl: Any) -> str:
@@ -535,7 +537,7 @@ def process_webhook_task(
     except DependencyError as exc:
         # Something the sync needs could not be read: the task failed, and says what and why.
         span.end(exc)
-        message = f"{exc.dependency} unavailable: {exc.reason}"
+        message = dependencies.scrub(f"{exc.dependency} unavailable: {exc.reason}")
         logger.error("task=%s failed: %s", task_id, message)
         ui_recorder.task_errored(ui_task, tenant=tenant_id, error=message)
         noted(push_attempts.RETRY)
@@ -553,7 +555,7 @@ def process_webhook_task(
     except Exception as exc:
         span.end(exc)
         logger.exception("task=%s unhandled error: %s", task_id, exc)
-        ui_recorder.task_errored(ui_task, tenant=tenant_id, error=str(exc))
+        ui_recorder.task_errored(ui_task, tenant=tenant_id, error=errors.public(exc, doing="sync"))
         noted(push_attempts.RETRY)
         raise
 
@@ -972,8 +974,9 @@ def process_cli_sync_task(
         return fail(task_id, "task exceeded time limit", tenant_id=tenant_id)
     except Exception as exc:
         logger.exception("cli_sync error task=%s", task_id)
-        ui_recorder.task_errored(ui_task, tenant=tenant_id, error=str(exc))
-        return fail(task_id, str(exc), tenant_id=tenant_id)
+        told = errors.public(exc, doing="sync the file")
+        ui_recorder.task_errored(ui_task, tenant=tenant_id, error=told)
+        return fail(task_id, told, tenant_id=tenant_id)
     finally:
         if span:
             span.end()
