@@ -244,3 +244,8 @@ def test_a_permission_error_of_the_disk_is_a_denial():
 def test_a_sinks_refusal_of_a_file_is_told_as_it_is():
     own = "app.yaml has secrets in it (password): the git sink does not store them"
     assert errors.public(ValueError(own), doing="write app.yaml", store="git") == own
+
+
+def test_a_write_the_store_refused_is_told_with_the_stores_own_words():
+    own = "Redis refused 1 of 2 commands of the write: WRONGTYPE Operation against a key holding the wrong kind of value"
+    assert errors.public(errors.StoreAnswer(own), doing="write app.yaml", store="redis") == own

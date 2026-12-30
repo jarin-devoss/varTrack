@@ -99,6 +99,11 @@ _STATEMENT_CLASSES = {("psycopg", "ProgrammingError"), ("psycopg", "IntegrityErr
                       ("pymysql", "DataError"), ("pymysql", "NotSupportedError")}
 
 
+class StoreAnswer(RuntimeError):
+    """The store's own answer to a command varTrack ran for the user's file (Redis refusing a write because the key holds
+    another type): a person is shown it as it is."""
+
+
 def _classes(exc: BaseException) -> set[tuple[str, str]]:
     return {(c.__module__.split(".")[0], c.__name__) for c in type(exc).__mro__}
 
@@ -179,7 +184,7 @@ def shown(exc: BaseException) -> bool:
 
     # SqlSyncError, SqlBusy and SchemaSyncError are raised by the sinks with text they built: their own, or a statement's
     # answer already cleaned by errors.public / errors.primary.
-    if isinstance(exc, (dependencies.DependencyError, tenants.InvalidTenant, repo_scope.RepositoryNotAllowed,
+    if isinstance(exc, (StoreAnswer, dependencies.DependencyError, tenants.InvalidTenant, repo_scope.RepositoryNotAllowed,
                         tokens.GrantError, sql_schema.SchemaFileError, mongo_schema.SchemaFileError,
                         sql_schema.SqlSyncError, sql_schema.SqlBusy, mongo_schema.SchemaSyncError)):
         return True
