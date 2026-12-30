@@ -261,7 +261,7 @@ def public(exc: BaseException, *, doing: str, store: str = "") -> str:
 
 def _message(exc: BaseException) -> str:
     """The text of the database's error. pymysql's is a pair, (errno, message)."""
-    args = getattr(exc, "args", ())
+    args: tuple[Any, ...] = getattr(exc, "args", ())
     if len(args) == 2 and isinstance(args[0], int) and isinstance(args[1], str):
         return args[1]
     return str(exc)
