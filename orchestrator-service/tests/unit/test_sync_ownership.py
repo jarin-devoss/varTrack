@@ -9,6 +9,7 @@ something else changed is left alone.
 from __future__ import annotations
 
 import json
+import re
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -475,7 +476,7 @@ def test_a_failed_delete_keeps_the_writes_and_retries_next_sync(redis):
 
     results = _sync(sink, [_file("a.yaml", "production", a="2")])
 
-    assert results[-1].status == "ok" and results[-1].prune_error == "delete refused"
+    assert results[-1].status == "ok" and re.fullmatch(r"can't connect to \w+ \(error [0-9a-f]{8}\)", results[-1].prune_error)
     assert sink.store["production"]["a"] == "2"            # the write stands
     assert list(_target("production")["pendingPrune"]) == ["old"]
     assert any(c.kwargs["reason"] == "PruneFailed" for c in redis.events.call_args_list)
