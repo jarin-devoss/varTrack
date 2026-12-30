@@ -268,6 +268,18 @@ def public(exc: BaseException, *, doing: str, store: str = "") -> str:
     return f"{told} (error {error_id})" if hidden else told
 
 
+def sentence(exc: BaseException, *, doing: str, store: str = "") -> str:
+    """Like ``public``, for a page that only reads: nothing of the exception's text is in the answer, not even a
+    database's message about a statement. The sentence is chosen by the kind of error, and ends with the id."""
+    kind = kind_of(exc)
+    error_id = _trace_id() or secrets.token_hex(4)
+    told = _SENTENCES[kind].format(store=store or "the store") if kind in _SENTENCES else f"{doing} failed"
+    _record_on_span(exc, error_id, kind)
+    with _bound(error_id=error_id, error_kind=kind or "other", store=store):
+        logger.warning("%s failed: %s", doing, dependencies.scrub(exc), exc_info=exc)
+    return f"{told} (error {error_id})"
+
+
 def _message(exc: BaseException) -> str:
     """The text of the database's error. pymysql's is a pair, (errno, message)."""
     args: tuple[Any, ...] = getattr(exc, "args", ())

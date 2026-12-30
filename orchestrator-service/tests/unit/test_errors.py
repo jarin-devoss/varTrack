@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import socket
 import ssl
 
@@ -249,3 +250,13 @@ def test_a_sinks_refusal_of_a_file_is_told_as_it_is():
 def test_a_write_the_store_refused_is_told_with_the_stores_own_words():
     own = "Redis refused 1 of 2 commands of the write: WRONGTYPE Operation against a key holding the wrong kind of value"
     assert errors.public(errors.StoreAnswer(own), doing="write app.yaml", store="redis") == own
+
+
+def test_a_reading_page_is_told_a_sentence_and_never_the_text_of_the_error():
+    failure = _driver("psycopg.errors", "UndefinedTable", Exception, sqlstate="42P01")(
+        'relation "users" does not exist\nDETAIL: Key (email)=(alice@example.com)')
+    told = errors.sentence(failure, doing="read the history of live", store="postgres")
+    assert re.fullmatch(r"read the history of live failed \(error [0-9a-f]{8}\)", told)
+    refused = errors.sentence(_driver("psycopg.errors", "InvalidPassword", Exception, sqlstate="28P01")(f"user vartrack at {HOST}"),
+                              doing="read", store="postgres")
+    assert refused.startswith("postgres refused varTrack's credentials (error ") and HOST not in refused

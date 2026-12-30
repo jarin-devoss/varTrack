@@ -34,9 +34,10 @@ sentence of a few kinds:
 | `the TLS connection to <store> failed` | The certificate or the protocol was refused |
 | `<doing> failed (error <id>)` | Anything else |
 
-`<store>` names the kind of store (`MongoDB`, `PostgreSQL`, `Redis`), never its address. A
-database's own message about a statement (a missing table, a violated constraint) is shown,
-with the detail lines that can quote a row left out.
+`<store>` names the kind of store (`MongoDB`, `PostgreSQL`, `Redis`), never its address. When a
+sync's migration is refused, the database's own message about the statement (a missing table, a
+violated constraint) is shown, with the detail lines that can quote a row left out. A page that
+only reads (history, compare, a definition) shows the sentence and the id alone.
 
 When something was left out, the text ends with `(error <id>)`. Search the orchestrator's log
 for that id: the line holds the full error, with its stack, and `error_kind` and `store` say
