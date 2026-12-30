@@ -379,12 +379,12 @@ def definition_change(request: Request, platform: str, name: str, env: str, defi
     try:
         sink = create_sink(datasource=rule.get("datasource", ""), rule_config=rule, tenant_id=tenant)
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=errors.public(
+        raise HTTPException(status_code=502, detail=errors.sentence(
             exc, doing=f"connect to {views.sink_type(rule)}", store=views.sink_type(rule))) from exc
     try:
         found = sink.definition_change(env, definition)
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=errors.public(
+        raise HTTPException(status_code=502, detail=errors.sentence(
             exc, doing=f"read {definition} in {env} from {views.sink_type(rule)}",
             store=views.sink_type(rule))) from exc
     finally:
@@ -425,12 +425,12 @@ def _contents_of(rule: dict, tenant: str, env: str) -> dict[str, str]:
     try:
         sink = create_sink(datasource=rule.get("datasource", ""), rule_config=rule, tenant_id=tenant)
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=errors.public(
+        raise HTTPException(status_code=502, detail=errors.sentence(
             exc, doing=f"connect to {views.sink_type(rule)}", store=views.sink_type(rule))) from exc
     try:
         found = sink.contents(env)
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=errors.public(
+        raise HTTPException(status_code=502, detail=errors.sentence(
             exc, doing=f"read {env} from {views.sink_type(rule)}", store=views.sink_type(rule))) from exc
     finally:
         try:
@@ -496,7 +496,7 @@ def database_history(request: Request, platform: str, name: str, env: str, limit
             except Exception:
                 pass
     except Exception as exc:
-        failure = errors.public(
+        failure = errors.sentence(
             exc, doing=f"read the history of {env} from {views.sink_type(rule)}", store=views.sink_type(rule))
     if found is None and failure is None:
         return {"supported": False, "rows": [], "total": 0, "shape": None, "error": None}
@@ -557,7 +557,7 @@ def sync_rule(request: Request, platform: str, datasource: str, body: SyncReques
             # fresh: the sync is what the person pressed after their push, so it reads the branch as it is now
             sha = extractor.get_commit_sha(repo_url, branch, token=credential_for(rule, repo_url), fresh=True)
         except Exception as exc:
-            raise HTTPException(status_code=502, detail=errors.public(
+            raise HTTPException(status_code=502, detail=errors.sentence(
                 exc, doing=f"read {branch} from Git", store="the Git server")) from exc
         task = process_webhook_task.apply_async(
             kwargs={

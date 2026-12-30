@@ -22,7 +22,7 @@ ANSWER_CALLS = {"HTTPException", "abort", "task_errored", "fail", "PruneOutcome"
                 "SchemaSyncError", "SqlUnreachable", "SqlBusy", "PublishError", "DependencyError", "LockUnavailable"}
 ANSWER_KEYWORDS = {"error", "reason", "message", "detail", "note"}
 # Wrapping that makes the text fit to show, or that only asks what the exception is.
-SAFE_CALLS = {"public", "scrub", "type", "isinstance", "issubclass", "primary", "statement_text", "id", "repr_type"}
+SAFE_CALLS = {"public", "sentence", "scrub", "type", "isinstance", "issubclass", "primary", "statement_text", "id", "repr_type"}
 # Calls that only write to a log.
 LOG_CALLS = {"debug", "info", "warning", "warn", "error", "exception", "critical", "log"}
 
