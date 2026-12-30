@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from app import errors
 from app.pipeline.sinks import sql_definitions, sql_shape, sql_text, sql_warnings
 from app.pipeline.sinks.base import UNREADABLE, BaseSink
 from app.pipeline.sinks.key_formatter import resolve_destination
@@ -274,6 +275,11 @@ class _Engine:
         """The driver's message, without the password."""
         text = f"{type(exc).__name__}: {exc}".strip()
         return text.replace(self.password, "***") if self.password else text
+
+    def told(self, exc: BaseException) -> str:
+        """What a person is told about a statement the database refused: its message without the lines that quote a row,
+        or a sentence and an id. The full text is in the log under the id."""
+        return errors.public(exc, doing="run the statement", store=self.name or "the database")
 
     def connect(self) -> None:
         if self.conn is not None:
@@ -642,10 +648,10 @@ class _Postgres(_Engine):
 
     def failure(self, exc: Exception, elapsed: float) -> tuple[type[Exception], str]:
         if getattr(exc, "sqlstate", None) in _BUSY_SQLSTATES:
-            return SqlBusy, self.said(exc)
+            return SqlBusy, errors.primary(exc)
         if getattr(self.conn, "broken", False) is True or getattr(self.conn, "closed", False) is True:
             return SqlUnreachable, self.said(exc)
-        return SqlSyncError, self.said(exc)
+        return SqlSyncError, self.told(exc)
 
 
 class _MySql(_Engine):
@@ -784,13 +790,13 @@ class _MySql(_Engine):
     def failure(self, exc: Exception, elapsed: float) -> tuple[type[Exception], str]:
         errno = exc.args[0] if exc.args and isinstance(exc.args[0], int) else None
         if errno in _BUSY_ERRNOS:
-            return SqlBusy, self.said(exc)
+            return SqlBusy, errors.primary(exc)
         if errno in _LOST_ERRNOS:
             if elapsed >= self.statement_seconds:
                 self.end_session()
                 return SqlSyncError, f"ran longer than statement_timeout ({self.statement_seconds}s)"
             return SqlUnreachable, self.said(exc)
-        return SqlSyncError, self.said(exc)
+        return SqlSyncError, self.told(exc)
 
     def end_session(self) -> None:
         """Stop the statement this client gave up on: the server goes on with it otherwise."""

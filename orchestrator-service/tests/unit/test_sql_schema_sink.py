@@ -333,10 +333,17 @@ def test_a_migration_removed_from_git_is_reported_and_stays(database):
 
 @pytest.mark.parametrize("engine", ENGINES)
 def test_a_failed_migration_stops_the_file_and_the_earlier_ones_stay(database, engine):
-    database.fail["ADD COLUMN"] = DriverError("column already exists")
+    # What each driver raises when the database refuses the statement: the answer is about the user's own file.
+    database.fail["ADD COLUMN"] = {
+        "postgres": type("DuplicateColumn", (Exception,), {"__module__": "psycopg.errors", "sqlstate": "42701"})(
+            "column already exists\nDETAIL: Key (email)=(alice@example.com) is there"),
+        "mysql": type("OperationalError", (Exception,), {"__module__": "pymysql.err"})(1060, "column already exists"),
+    }[engine]
     with pytest.raises(SqlSyncError) as failure:
         _sync(_sink(engine))
-    assert str(failure.value).startswith("applied 1 of 2, failed at 0002_add_phone: DriverError: column already exists")
+    want = "column already exists" + (" (42701)" if engine == "postgres" else "")
+    assert str(failure.value).startswith(f"applied 1 of 2, failed at 0002_add_phone: {want}")
+    assert "alice" not in str(failure.value)
     assert "stay applied" in str(failure.value)
     assert "0001_init" in database.history and "0002_add_phone" not in database.history
     assert push_attempts.is_passing(failure.value) is False

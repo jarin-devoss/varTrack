@@ -44,6 +44,7 @@ from datetime import datetime, timezone
 from functools import partial
 from typing import Any, Optional
 
+from app import errors
 from app.pipeline import readings, schema_paths, transformer
 from app.pipeline.sinks.base import UNREADABLE, BaseSink
 from app.pipeline.sinks.key_formatter import resolve_destination
@@ -437,7 +438,8 @@ class MongoSchemaSink(BaseSink):
             run = subprocess.run([binary, "mongo-validator", schema], capture_output=True, text=True, timeout=30,
                                  cwd=str(root.resolve()))
         except (OSError, subprocess.TimeoutExpired) as exc:
-            raise SchemaSyncError(f"vartrack-bundle could not read {schema}: {exc}") from exc
+            raise SchemaSyncError(errors.public(
+                exc, doing=f"read {schema} with vartrack-bundle", store="vartrack-bundle")) from exc
         if run.returncode != 0:
             raise SchemaFileError(run.stderr.strip() or f"{schema} cannot be a MongoDB validator")
         try:
@@ -729,7 +731,7 @@ class MongoSchemaSink(BaseSink):
 
     @staticmethod
     def _failure(exc: Exception, plan: _Plan, ran: list[str], undone: list[str]) -> str:
-        message = f"{exc}"
+        message = errors.public(exc, doing="run the migration", store="mongo")
         if plan.migrations:
             message += f" (ran {len(ran)} of {len(plan.migrations)} migrations"
             message += f"; failed at {plan.migrations[len(ran)].id})" if len(ran) < len(plan.migrations) else ")"
