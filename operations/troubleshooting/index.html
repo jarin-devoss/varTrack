@@ -3113,9 +3113,14 @@ rate, come from <code>e2e/load/commit_to_live.py</code>.</p>
 <td>Look at what holds the slots (the Tasks page shows who is waiting); raise <code>max_at_once</code> if the store can take more. A slot of a worker that died frees itself after <code>SYNC_SLOT_LEASE_SECONDS</code> (60 s)</td>
 </tr>
 <tr>
-<td><code>redis unavailable: sync limit &lt;name&gt; cannot be checked: …</code></td>
+<td><code>redis unavailable: sync limit &lt;name&gt; cannot be checked: can't connect to Redis (error &lt;id&gt;)</code></td>
 <td>Redis does not answer, so the slots of the limit cannot be taken. The sync stops rather than write without the check</td>
 <td>Restore Redis</td>
+</tr>
+<tr>
+<td><code>write &lt;file&gt; failed (error &lt;id&gt;)</code>, <code>can't connect to &lt;store&gt; (error &lt;id&gt;)</code>, <code>&lt;store&gt; refused varTrack's credentials (error &lt;id&gt;)</code>, <code>commit &lt;env&gt; failed (error &lt;id&gt;)</code></td>
+<td>The store of the rule failed while the file was written, committed or pruned. A file is not told the driver's text, which can hold the host, the user or a path: the id finds it, with its stack, in the worker's log (<a href="#what-an-error-says">What an error says</a>). A database's own answer to a migration (<em>relation "users" already exists (42P07)</em>) is shown, without the row values its DETAIL line can quote</td>
+<td>Search the worker's log for the id; fix the store or the credentials the line names</td>
 </tr>
 <tr>
 <td>a push was not synced and the Git server shows its delivery failed</td>
