@@ -37,27 +37,32 @@ func TestCorrelationID_PreservesExistingID(t *testing.T) {
 	}
 }
 
-func TestCorrelationID_TruncatesOverlongID(t *testing.T) {
-	// 200-char ID should be truncated to 128.
-	longID := strings.Repeat("a", 200)
-	handler := middlewares.CorrelationID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+func TestCorrelationID_ReplacesWhatIsNotAnID(t *testing.T) {
+	// A cut can split a character, and a space, a control byte or invalid UTF-8 would reach a span and the logs.
+	for name, sent := range map[string]string{
+		"too long":       strings.Repeat("a", 129),
+		"a space":        "my id",
+		"invalid UTF-8":  "id-\xff\xfe",
+		"a multibyte id": strings.Repeat("é", 64),
+		"a newline":      "id\r\nx",
+	} {
+		t.Run(name, func(t *testing.T) {
+			handler := middlewares.CorrelationID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+			rr := httptest.NewRecorder()
+			req := httptest.NewRequest("GET", "/", nil)
+			req.Header.Set(middlewares.HeaderCorrelationID, sent)
+			handler.ServeHTTP(rr, req)
 
-	rr := httptest.NewRecorder()
-	req := httptest.NewRequest("GET", "/", nil)
-	req.Header.Set(middlewares.HeaderCorrelationID, longID)
-	handler.ServeHTTP(rr, req)
-
-	got := rr.Header().Get(middlewares.HeaderCorrelationID)
-	if len(got) != 128 {
-		t.Errorf("expected truncated length 128, got %d", len(got))
-	}
-	if got != longID[:128] {
-		t.Errorf("truncated ID mismatch: got %q", got)
+			got := rr.Header().Get(middlewares.HeaderCorrelationID)
+			if got == sent || len(got) != 36 {
+				t.Errorf("expected a new UUID instead of %q, got %q", sent, got)
+			}
+		})
 	}
 }
 
-func TestCorrelationID_ExactlyMaxLength_NotTruncated(t *testing.T) {
-	// Exactly 128 chars should NOT be truncated.
+func TestCorrelationID_ExactlyMaxLength_IsKept(t *testing.T) {
+	// Exactly 128 chars is still an id.
 	id128 := strings.Repeat("b", 128)
 	handler := middlewares.CorrelationID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 
