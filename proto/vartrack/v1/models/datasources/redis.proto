@@ -68,8 +68,8 @@ message RedisConfig {
   ];
   bool enable_tls = 20 [(google.api.field_behavior) = OPTIONAL];
   optional string tls_ca_cert = 21 [(google.api.field_behavior) = OPTIONAL];
-  optional string tls_client_cert = 22 [(google.api.field_behavior) = OPTIONAL];
-  optional string tls_client_key = 23 [(google.api.field_behavior) = OPTIONAL];
+  optional string tls_client_cert = 22 [(google.api.field_behavior) = OPTIONAL, (vartrack.v1.config) = {unused_reason: "no service presents a client certificate to Redis yet, so set in config.cue it has no effect"}];
+  optional string tls_client_key = 23 [(google.api.field_behavior) = OPTIONAL, (vartrack.v1.config) = {unused_reason: "no service presents a client certificate to Redis yet, so set in config.cue it has no effect"}];
   bool insecure_skip_verify = 24 [(google.api.field_behavior) = OPTIONAL];
   int32 max_retries = 25 [
     (buf.validate.field).int32.gte = 0,
