@@ -1,6 +1,9 @@
 version: 2
 
-# One pull request per ecosystem each week, merged when CI is green. An update is offered
+# One pull request per ecosystem each week, merged when CI is green. A security update is not a weekly one:
+# Dependabot opens it when the advisory is published, one pull request for each package and directory unless a group says
+# applies-to: security-updates. Each ecosystem below has one, so that an advisory against a library that several
+# modules use (the OpenTelemetry exporters were 17 alerts in two modules) is one pull request, not seven. An update is offered
 # only after it has been out for four days, so a release that is pulled the next day is
 # never proposed (security updates are not delayed). Every directory that builds something
 # that ships, or the tools that check it, is listed.
@@ -33,6 +36,9 @@ updates:
     groups:
       go:
         patterns: ["*"]
+      go-security:
+        applies-to: security-updates
+        patterns: ["*"]
 
   # Python, one pull request per area, so that a major update in one never holds back another.
   # Every lock is compiled from the input beside it (scripts/lock-python.sh).
@@ -50,6 +56,9 @@ updates:
       prefix: "build(orchestrator)"
     groups:
       orchestrator:
+        patterns: ["*"]
+      orchestrator-security:
+        applies-to: security-updates
         patterns: ["*"]
 
   # The two seed images, of the e2e and of the demo
@@ -90,6 +99,9 @@ updates:
     groups:
       ui:
         patterns: ["*"]
+      ui-security:
+        applies-to: security-updates
+        patterns: ["*"]
 
   # Base images, by digest. A new Python or Node line is a decision of its own, so only
   # its digests and patch releases are proposed.
@@ -116,4 +128,7 @@ updates:
         update-types: ["version-update:semver-major"]
     groups:
       images:
+        patterns: ["*"]
+      images-security:
+        applies-to: security-updates
         patterns: ["*"]
