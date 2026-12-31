@@ -1028,14 +1028,27 @@ def check_schema_commit(result: "SuiteResult", outcome: TaskOutcome, label: str 
                      f"task={outcome.schema_commit[:12] or '(none)'} pushed={want[:12]}")
 
 
-def check_synced(result: "SuiteResult", outcome: TaskOutcome, label: str = "") -> bool:
+def _applied_by_another_sync(outcome: TaskOutcome) -> bool:
+    """The push found its commit written already, as the task's own message says (a self-heal got there first)."""
+    return ((outcome.message.startswith("nothing to do:") and outcome.message.endswith("is already applied"))
+            or "an earlier sync applied it" in outcome.message)
+
+
+def check_synced(result: "SuiteResult", outcome: TaskOutcome, label: str = "", heal_may_win: bool = False) -> bool:
     """The task finished SUCCEEDED, every file it synced is ok with keys written, and it ran on the
-    schemas the suite pushed. Returns whether the task finished at all (more to check if so)."""
+    schemas the suite pushed. Returns whether the task finished at all (more to check if so).
+
+    *heal_may_win*: for a suite whose rule is its own copy, the watcher that registers for it right after the
+    warm-up finds the emptied destination drifted and heals it, and a heal that writes the commit first leaves the
+    push nothing to write (it says so). The suite then still reads the destination to see what was written, so
+    that is told apart from a push that wrote nothing."""
     result.add_check(f"{label}Task finished SUCCEEDED", outcome.state == "SUCCEEDED", outcome.said())
     if not outcome.finished:
         return False
     synced = bool(outcome.files) and all(
         f.get("status") == "ok" and f.get("written", 0) > 0 for f in outcome.files)
+    if heal_may_win and not synced and outcome.state == "SUCCEEDED" and _applied_by_another_sync(outcome):
+        synced = True
     result.add_check(f"{label}Every file synced (status ok, keys written)", synced, _files_summary(outcome.files))
     check_schema_commit(result, outcome, label)
     return True
@@ -1054,7 +1067,8 @@ def check_rejected(result: "SuiteResult", outcome: TaskOutcome, reason: str, lab
 
 
 def sync_and_wait(result: "SuiteResult", orchestrator: str, datasource: str, tenant: str,
-                  commit_sha: str, gitea_url: str, label: str = "") -> TaskOutcome | None:
+                  commit_sha: str, gitea_url: str, label: str = "",
+                  heal_may_win: bool = False) -> TaskOutcome | None:
     """Push webhook for *commit_sha*, wait for its task, check it synced. None when nothing was accepted."""
     task_id = trigger_webhook(orchestrator, datasource, tenant, commit_sha, gitea_url)
     result.add_check(f"{label}Webhook accepted (task_id returned)", task_id is not None, str(task_id))
@@ -1062,7 +1076,7 @@ def sync_and_wait(result: "SuiteResult", orchestrator: str, datasource: str, ten
         return None
     result.task_id = task_id
     outcome = wait_for_task(orchestrator, task_id)
-    check_synced(result, outcome, label)
+    check_synced(result, outcome, label, heal_may_win)
     return outcome
 
 
@@ -1188,8 +1202,10 @@ def run_suite(
     return result
 
 
-def _default_etl_check(result, rule, orchestrator, gitea_url, commit_sha, tenant, datasource):
-    outcome = sync_and_wait(result, orchestrator, datasource, tenant, commit_sha, gitea_url)
+def _default_etl_check(result, rule, orchestrator, gitea_url, commit_sha, tenant, datasource,
+                       heal_may_win: bool = False):
+    outcome = sync_and_wait(result, orchestrator, datasource, tenant, commit_sha, gitea_url,
+                            heal_may_win=heal_may_win)
 
     verifier = SINK_VERIFIERS.get(datasource)
     if verifier:
@@ -1394,7 +1410,7 @@ def suite_13_cue_schema_valid(orchestrator, gitea, gitea_url, rules):
     own = _variant(rules, destination_template="e2e-cue-valid-{env}")
 
     def _fn(result, rule, orchestrator, gitea_url, commit_sha, tenant, datasource):
-        sync_and_wait(result, orchestrator, datasource, tenant, commit_sha, gitea_url)
+        sync_and_wait(result, orchestrator, datasource, tenant, commit_sha, gitea_url, heal_may_win=True)
         verify_mongo(rule, result)
         if HAS_MONGO:
             try:
@@ -1842,7 +1858,7 @@ def suite_21_structured_prune(orchestrator, gitea, gitea_url, rules):
 
     def _fn(result, rule, orchestrator, gitea_url, commit_sha, tenant, datasource):
         # First write.
-        _default_etl_check(result, rule, orchestrator, gitea_url, commit_sha, tenant, datasource)
+        _default_etl_check(result, rule, orchestrator, gitea_url, commit_sha, tenant, datasource, heal_may_win=True)
 
         # Second write — confirms prune doesn't corrupt existing data.
         r = redis_lib.Redis(host="redis", port=6379, db=0, socket_timeout=5, decode_responses=True)
@@ -1852,7 +1868,7 @@ def suite_21_structured_prune(orchestrator, gitea, gitea_url, rules):
             r.close()
         sha2 = gitea.get_head_sha(CONFIG_REPO)
         sync_and_wait(result, orchestrator, datasource, tenant, sha2, gitea_url,
-                      label="Second push (structured prune): ")
+                      label="Second push (structured prune): ", heal_may_win=True)
         verify_mongo(rule, result)
 
     return run_suite(21, "Structured prune config",
