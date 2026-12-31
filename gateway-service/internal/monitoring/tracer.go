@@ -2,8 +2,11 @@ package monitoring
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -27,8 +30,9 @@ func (s *Span) End(err error) {
 	dur := time.Since(s.startTime)
 	if s.otelSpan != nil {
 		if err != nil {
-			s.otelSpan.RecordError(err)
-			s.otelSpan.SetStatus(codes.Error, err.Error())
+			clean := cleanError(err)
+			s.otelSpan.RecordError(clean)
+			s.otelSpan.SetStatus(codes.Error, clean.Error())
 		} else {
 			s.otelSpan.SetStatus(codes.Ok, "")
 		}
@@ -47,7 +51,7 @@ func (s *Span) End(err error) {
 // SetAttr attaches a key-value attribute to the span.
 func (s *Span) SetAttr(key string, value any) {
 	if s.otelSpan != nil {
-		s.otelSpan.SetAttributes(attribute.String(key, asString(value)))
+		s.otelSpan.SetAttributes(attribute.String(key, cleanText(asString(value))))
 		return
 	}
 	if s.attrs == nil {
@@ -87,6 +91,31 @@ func StartOrchestratorSpan(ctx context.Context, rpcMethod string) (context.Conte
 	span.SetAttr("rpc.method", rpcMethod)
 	span.SetAttr("rpc.service", "vartrack.v1.Orchestrator")
 	return ctx, span
+}
+
+// maxAttrBytes caps what one span attribute or status carries.
+const maxAttrBytes = 256
+
+// cleanText makes s fit for an exported span: valid UTF-8 (the OTLP encoder rejects a whole batch for one invalid
+// string, and the text can be a header a caller sent), and at most maxAttrBytes, cut on a character boundary.
+func cleanText(s string) string {
+	s = strings.ToValidUTF8(s, "\uFFFD")
+	if len(s) <= maxAttrBytes {
+		return s
+	}
+	cut := maxAttrBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
+}
+
+// cleanError is err with a message cleanText accepts; err itself when it already does.
+func cleanError(err error) error {
+	if msg := err.Error(); cleanText(msg) != msg {
+		return errors.New(cleanText(msg))
+	}
+	return err
 }
 
 func asString(v any) string {
