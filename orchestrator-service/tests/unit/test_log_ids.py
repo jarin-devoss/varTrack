@@ -70,3 +70,19 @@ def test_a_task_id_is_bound_from_prerun_to_postrun():
         retval=None, state="SUCCESS",
     )
     assert "task_id" not in get_contextvars()
+
+
+@pytest.mark.parametrize("sent", ["a" * 129, "my id", "id/x", "id;x"])
+def test_a_correlation_id_that_is_not_an_id_is_replaced_not_cut(sent):
+    seen: list[dict] = []
+    client = TestClient(_app(seen))
+    response = client.get("/ping", headers={"X-Correlation-ID": sent})
+    got = response.headers["X-Correlation-ID"]
+    assert got != sent and len(got) == 36 and seen[0]["correlation_id"] == got
+
+
+def test_a_correlation_id_of_128_valid_characters_is_kept():
+    seen: list[dict] = []
+    sent = "b" * 128
+    response = TestClient(_app(seen)).get("/ping", headers={"X-Correlation-ID": sent})
+    assert response.headers["X-Correlation-ID"] == sent

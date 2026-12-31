@@ -4,12 +4,14 @@ app/api/middlewares/correlation.py
 X-Correlation-ID propagation for distributed tracing.
 
   • If header absent  → generate a new UUID
-  • If header present → use as-is, but truncate to 128 chars to cap memory
-    (deliberately truncate rather than reject so legitimate long IDs survive)
+  • If header present → use it when it is 1 to 128 characters of letters, digits and . _ : - (what the
+    gateway accepts); anything else is replaced by a new UUID, not cut, and not rejected, so a webhook is
+    never refused for a header a proxy added
   • Echo in response header so callers can correlate across services
 """
 from __future__ import annotations
 
+import re
 import uuid
 
 from structlog.contextvars import bind_contextvars, unbind_contextvars
@@ -18,7 +20,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 _HEADER          = "x-correlation-id"
-_MAX_CORRELATION = 128   # cap correlation ID length to bound memory usage
+_VALID = re.compile(r"[A-Za-z0-9._:-]{1,128}")   # the same rule as the gateway's
 
 
 class CorrelationIDMiddleware(BaseHTTPMiddleware):
@@ -26,10 +28,7 @@ class CorrelationIDMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next) -> Response:
         raw = request.headers.get(_HEADER)
-        if raw:
-            correlation_id = raw[:_MAX_CORRELATION]
-        else:
-            correlation_id = str(uuid.uuid4())
+        correlation_id = raw if raw and _VALID.fullmatch(raw) else str(uuid.uuid4())
 
         request.state.correlation_id = correlation_id
 
