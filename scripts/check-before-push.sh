@@ -102,7 +102,7 @@ check_tidy() {
         if ! git -C "$tree" diff --quiet -- $(for f in $files; do printf '%s/%s ' "$dir" "$f"; done); then
             # shellcheck disable=SC2086
             git -C "$tree" diff --stat -- $(for f in $files; do printf '%s/%s ' "$dir" "$f"; done)
-            fail "$dir is not tidy: run go mod tidy in $dir and commit $files"
+            fail "$dir is not tidy: run sh scripts/go-tidy.sh and commit $files"
         fi
     done
     echo "ok"

@@ -24,6 +24,9 @@ Versions already in a lock stay as they are. `sh scripts/lock-python.sh --upgrad
 Dependabot's grouped pull requests are merged each week, once CI is green. One that fails is fixed that week, not
 left open: an update that is not merged keeps every fix in it from shipping.
 
+A Go group that fails only on `go.sum` ("Tidy") is fixed with `sh scripts/go-tidy.sh` and a commit on the same pull
+request: Dependabot tidies each directory alone, and the gateway and the watcher read `libs/go` through a `replace`.
+
 ## The Go version
 
 The images name it, in the tag of the golang image in their Dockerfiles, and nothing else does: CI's `govulncheck`
